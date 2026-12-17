@@ -2,3 +2,4 @@ logs/
 shot.png
 *.console.log
 __pycache__/
+game/cfg/server.cfg

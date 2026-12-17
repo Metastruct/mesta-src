@@ -1,0 +1,59 @@
+#!/bin/sh
+# Install or update the mesta dedicated server. Run as root on the server (Debian/Ubuntu):
+#   sh install_server.sh /path/to/mesta.bundle [user]
+# The bundle comes from `git bundle create mesta.bundle main` (or pass a git URL).
+# Sets up: ~user/mesta (git checkout), headless LÖVR build, cfg/server.cfg with a random
+# rcon_password (first install only), a systemd user service with linger, and nginx on TCP 27016.
+set -e
+src=${1:?usage: install_server.sh <bundle-or-url> [user]}
+user=${2:-srcds}
+home=$(getent passwd "$user" | cut -d: -f6)
+dir="$home/mesta"
+as_user() { runuser -u "$user" -- "$@"; }
+
+if [ -d "$dir/.git" ]; then
+  as_user git -C "$dir" fetch "$src" main
+  as_user git -C "$dir" checkout -q --detach FETCH_HEAD
+else
+  as_user git clone -q "$src" "$dir"
+fi
+as_user git -C "$dir" submodule set-url engine/lovr https://github.com/bjornbytes/lovr >/dev/null 2>&1 || true
+
+# headless LÖVR (skipped when the engine commit is unchanged)
+want=$(git -C "$dir" ls-tree HEAD engine/lovr | awk '{print $3}')
+have=$(cat "$dir/engine/lovr/build-server/.built" 2>/dev/null || true)
+if [ "$want" != "$have" ]; then
+  as_user sh "$dir/tools/build_server_linux.sh"
+  echo "$want" | as_user tee "$dir/engine/lovr/build-server/.built" >/dev/null
+fi
+
+cfg="$dir/game/cfg/server.cfg"
+if [ ! -f "$cfg" ]; then
+  pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
+  as_user sh -c "cat > '$cfg'" <<CFG
+// mesta server config (not in git)
+hostname "mesta @ meta3"
+rcon_password "$pass"
+CFG
+  chmod 600 "$cfg"
+  echo "created $cfg (rcon_password is in there)"
+fi
+
+# systemd user service, running without a login session
+loginctl enable-linger "$user"
+uid=$(id -u "$user")
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "/run/user/$uid/bus" ] && break; sleep 1; done
+as_user mkdir -p "$home/.config/systemd/user"
+as_user cp "$dir/tools/deploy/mesta.service" "$home/.config/systemd/user/mesta.service"
+chmod +x "$dir/tools/run_server.sh"
+systemctl --user -M "$user@" daemon-reload
+systemctl --user -M "$user@" enable mesta.service
+systemctl --user -M "$user@" restart mesta.service
+
+# nginx downloads on TCP 27016
+if command -v nginx >/dev/null; then
+  cp "$dir/tools/deploy/nginx-mesta.conf" /etc/nginx/sites-available/mesta
+  ln -sf /etc/nginx/sites-available/mesta /etc/nginx/sites-enabled/mesta
+  nginx -t && systemctl reload nginx
+fi
+systemctl --user -M "$user@" --no-pager status mesta.service | head -5

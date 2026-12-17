@@ -1,0 +1,18 @@
+# systemd user unit for the mesta dedicated server.
+# Installed to ~/.config/systemd/user/mesta.service by tools/deploy/install_server.sh.
+#   systemctl --user status|restart|stop mesta      journalctl --user -u mesta -f
+[Unit]
+Description=mesta dedicated server
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/mesta
+ExecStart=%h/mesta/tools/run_server.sh
+Restart=always
+RestartSec=3
+# the server reads console commands from stdin; nothing is attached here
+StandardInput=null
+
+[Install]
+WantedBy=default.target
