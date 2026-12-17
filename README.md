@@ -150,6 +150,7 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
 - `lovr game --test all`: headless tests (byte buffers, JSON, asset credits, level loading and collision, movement, net library).
 - `powershell -File tools\test_mp.ps1 -Seconds 10 -Bots 2 -BotMode 2 -ViewerArgs "+thirdperson 1 +net_graph 2"`:
   starts a server, bots (`cl_bot 1` wanders, `cl_bot 2` aims and shoots) and a viewer, then saves a screenshot of the viewer.
+  Test clients run with `--noconfig`, so they don't read or change your `config.cfg`.
 - `tools/fix_glb.py in.glb out.glb`: adds smooth normals and RGBA vertex colors to glTF files that lack them.
 
 ## Deployment (public test server)

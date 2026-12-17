@@ -6,6 +6,8 @@ local function hasArg(name)
 end
 
 MESTA_SERVER = hasArg('--server') or hasArg('-server')
+-- --noconfig: don't read or write config.cfg (test clients and bots, so they don't change the player's settings)
+MESTA_NOCONFIG = hasArg('--noconfig')
 MESTA_TEST = nil
 for i = 1, #arg do if arg[i] == '--test' then MESTA_TEST = arg[i + 1] or 'all' end end
 

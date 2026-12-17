@@ -27,6 +27,7 @@ require 'client.admin'
 local CONFIG = 'config.cfg'
 
 local function saveConfig()
+  if MESTA_NOCONFIG then return end
   con.save(CONFIG)
   local existing = lovr.filesystem.read(CONFIG) or ''
   lovr.filesystem.write(CONFIG, existing .. table.concat(input.saveLines(), '\n') .. '\n')
@@ -62,7 +63,7 @@ function lovr.load(args)
 
   con.print('mesta client - lovr ' .. table.concat({ lovr.getVersion() }, '.', 1, 3))
   con.loadDefaults('cfg/client_defaults.cfg')
-  con.load(CONFIG)
+  if not MESTA_NOCONFIG then con.load(CONFIG) end
   if lovr.filesystem.isFile('cfg/autoexec.cfg') then con.exec('exec autoexec') end
 
   -- +convar value / +connect host style command line

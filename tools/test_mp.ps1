@@ -12,10 +12,10 @@ $server = Start-Process $lovr -ArgumentList "$game --server $ServerArgs" -PassTh
 Start-Sleep 2
 $botProcs = @()
 for ($i = 1; $i -le $Bots; $i++) {
-  $botProcs += Start-Process $lovr -ArgumentList "$game +name bot$i +cl_bot $BotMode +cl_autoconnect 1 +cl_defaultserver localhost:27016 +cl_autoquit $($Seconds + 6) $BotArgs" -PassThru -RedirectStandardOutput "$logs\bot$i.log"
+  $botProcs += Start-Process $lovr -ArgumentList "$game --noconfig +name bot$i +cl_bot $BotMode +cl_autoconnect 1 +cl_defaultserver localhost:27016 +cl_autoquit $($Seconds + 6) $BotArgs" -PassThru -RedirectStandardOutput "$logs\bot$i.log"
 }
 Start-Sleep 2
-$viewer = Start-Process $lovr -ArgumentList "$game +name viewer +cl_defaultserver localhost:27016 +cl_autoquit $($Seconds + 3) $ViewerArgs" -PassThru -RedirectStandardOutput "$logs\viewer.log"
+$viewer = Start-Process $lovr -ArgumentList "$game --noconfig +name viewer +cl_defaultserver localhost:27016 +cl_autoquit $($Seconds + 3) $ViewerArgs" -PassThru -RedirectStandardOutput "$logs\viewer.log"
 Start-Sleep $Seconds
 & powershell -NoProfile -File "$PSScriptRoot\capture_window.ps1" -ProcessId $viewer.Id -Out $Out
 Start-Sleep 4
