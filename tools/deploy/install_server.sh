@@ -20,9 +20,9 @@ fi
 as_user git -C "$dir" submodule set-url engine/lovr https://github.com/bjornbytes/lovr >/dev/null 2>&1 || true
 
 # headless LÖVR (skipped when the engine commit is unchanged)
-want=$(git -C "$dir" ls-tree HEAD engine/lovr | awk '{print $3}')
+want=$(as_user git -C "$dir" ls-tree HEAD engine/lovr | awk '{print $3}')
 have=$(cat "$dir/engine/lovr/build-server/.built" 2>/dev/null || true)
-if [ "$want" != "$have" ]; then
+if [ -z "$want" ] || [ "$want" != "$have" ]; then
   as_user sh "$dir/tools/build_server_linux.sh"
   echo "$want" | as_user tee "$dir/engine/lovr/build-server/.built" >/dev/null
 fi
