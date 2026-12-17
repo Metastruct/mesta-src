@@ -152,6 +152,26 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
   starts a server, bots (`cl_bot 1` wanders, `cl_bot 2` aims and shoots) and a viewer, then saves a screenshot of the viewer.
 - `tools/fix_glb.py in.glb out.glb`: adds smooth normals and RGBA vertex colors to glTF files that lack them.
 
+## Deployment (public test server)
+
+The public test server runs on `meta3.duckdns.org` (Debian), as the `srcds` user's systemd user service, with linger enabled:
+
+- Game: UDP 27016. HTTP downloads (`addons/` and `assets/` only, for the future `sv_downloadurl`): nginx on TCP 27016.
+- Install or update from the dev machine (Windows OpenSSH; the Git Bash ssh doesn't use the Windows ssh-agent):
+
+  ```powershell
+  git bundle create $env:TEMP\mesta.bundle HEAD main
+  scp $env:TEMP\mesta.bundle root@meta3.duckdns.org:/tmp/mesta.bundle
+  ssh root@meta3.duckdns.org "git clone -q -b main /tmp/mesta.bundle /tmp/mesta-inst; sh /tmp/mesta-inst/tools/deploy/install_server.sh /tmp/mesta.bundle srcds; rm -rf /tmp/mesta-inst"
+  ```
+
+  `tools/deploy/install_server.sh` updates `~srcds/mesta`, builds headless LÖVR when the engine commit changed
+  (`tools/build_server_linux.sh`, which applies `engine/patches/*.patch`), writes `game/cfg/server.cfg` with a random
+  `rcon_password` on the first install (not in git), installs `tools/deploy/mesta.service` and the nginx site.
+- Manage it: `ssh root@meta3.duckdns.org systemctl --user -M srcds@ status mesta` (or `restart`, `stop`);
+  logs in `~srcds/mesta/logs/server.console.log` and `journalctl --user -M srcds@ -u mesta`.
+- Admin: copy `rcon_password` from `~srcds/mesta/game/cfg/server.cfg` into your client (`rcon_password ...`), then use `lua_run` / `rcon`.
+
 ## Ideas / roadmap (notes to continue later)
 
 Priority: keep multiplayer solid first.
