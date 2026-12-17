@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build a headless LÖVR for the dedicated server (Linux). No window, graphics, audio or headset.
-# Needs: git, cmake, a C compiler (gcc/clang), make or ninja.
+# Needs: git, cmake, a C compiler (gcc/clang), make or ninja, and xcb headers even though no window opens:
+#   apt install libxcb1-dev libxcb-xkb-dev libxcb-xinput-dev libxkbcommon-dev libxkbcommon-x11-dev
 # usage: tools/build_server_linux.sh [jobs]
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
