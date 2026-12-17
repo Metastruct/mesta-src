@@ -22,6 +22,7 @@ local autoquit = con.var({ name = 'cl_autoquit', default = 0, help = 'Quit after
 local fpsMax = con.var({ name = 'fps_max', default = 300, flags = { archive = true }, help = 'Frame rate cap (0 = none)' })
 
 con.luaenv = setmetatable({ cl = cl, con = con, view = view, hud = hud }, { __index = _G })
+require 'client.admin'
 
 local CONFIG = 'config.cfg'
 
@@ -35,7 +36,7 @@ con.cmd('quit', function() lovr.event.quit() end, 'Quit')
 con.cmds.exit = con.cmds.quit
 con.cmd('host_writeconfig', function() saveConfig() con.print('saved ' .. CONFIG) end, 'Save config.cfg')
 con.cmd('screenshot', function() view.wantScreenshot = true end, 'Save a screenshot')
-con.cmd('clear', function() console.lines = {} end, 'Clear console')
+con.cmd('clear', function() console.lines = {} console.segments = {} end, 'Clear console')
 con.cmd('toggleconsole', function() console.toggle() end, 'Toggle console')
 
 -- events that touch both view and hud
@@ -60,6 +61,7 @@ function lovr.load(args)
   view.init()
 
   con.print('mesta client - lovr ' .. table.concat({ lovr.getVersion() }, '.', 1, 3))
+  con.loadDefaults('cfg/client_defaults.cfg')
   con.load(CONFIG)
   if lovr.filesystem.isFile('cfg/autoexec.cfg') then con.exec('exec autoexec') end
 

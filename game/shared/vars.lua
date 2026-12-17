@@ -21,7 +21,7 @@ vars.friction = movevar('sv_friction', 'friction', 'Ground friction')
 vars.jumpspeed = movevar('sv_jumpspeed', 'jumpspeed', 'Jump launch speed, m/s')
 
 vars.tickrate = con.var({ name = 'sv_tickrate', default = 66, min = 10, max = 256, flags = { replicated = true }, help = 'Server simulation ticks per second' })
-vars.sky = con.var({ name = 'sv_skyname', default = 'dusk', flags = { replicated = true }, help = 'Sky shader (clients may override with r_sky)' })
+vars.sky = con.var({ name = 'sv_skyname', default = 'night', flags = { replicated = true }, help = 'Sky shader (clients may override with r_sky)' })
 vars.cheats = con.var({ name = 'sv_cheats', default = 0, flags = { replicated = true }, help = 'Allow cheat commands (noclip)' })
 
 return vars

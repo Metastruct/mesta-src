@@ -7,6 +7,7 @@ local pm = require 'shared.pmove'
 local level = require 'shared.level'
 local vars = require 'shared.vars'
 local weapons = require 'shared.weapons'
+local net = require 'shared.net'
 local util = require 'shared.util'
 
 local sv = {
@@ -213,6 +214,15 @@ local function onHello(p, r)
   end
   for _, other in pairs(sv.players) do
     if other.ready then send(p, playerInfoMsg(other)) end
+  end
+  -- net library string table
+  do
+    local ids = {}
+    for id in pairs(net.names) do ids[#ids + 1] = id end
+    table.sort(ids)
+    local w = W:reset():u8(proto.S_NETSTRINGS):u16(#ids)
+    for _, id in ipairs(ids) do w:u16(id):str(net.names[id]) end
+    send(p, w:tostring())
   end
   p.ready = true
   broadcast(playerInfoMsg(p))
@@ -447,6 +457,33 @@ handlers[proto.C_RCON] = function(p, r)
   if out ~= '' then msgPrint(p, out) end
 end
 
+-- net library transport
+net.transport = {
+  header = proto.S_NET,
+  send = function(list, data, unreliable)
+    local ch, flag = proto.CH_RELIABLE, 'reliable'
+    if unreliable then ch, flag = proto.CH_STATE, 'unreliable' end
+    if list == nil then
+      for _, p in pairs(sv.players) do if p.ready then send(p, data, ch, flag) end end
+    else
+      for _, p in ipairs(list) do if p.ready and sv.players[p.id] == p then send(p, data, ch, flag) end end
+    end
+  end,
+  all = function()
+    local out = {}
+    for _, p in pairs(sv.players) do if p.ready then out[#out + 1] = p end end
+    return out
+  end,
+  player = function(id) return sv.players[id] end,
+  playerId = function(p) return p.id end,
+  onNewString = function(id, name)
+    for _, p in pairs(sv.players) do
+      if p.ready then send(p, W:reset():u8(proto.S_NETSTRINGS):u16(1):u16(id):str(name):tostring()) end
+    end
+  end,
+}
+handlers[proto.C_NET] = function(p, r) net.Incoming(r:rest(), p) end
+
 local function onReceive(peer, data)
   sv.stats.inBytes = sv.stats.inBytes + #data
   local p = sv.players[peer:index()]
@@ -577,6 +614,7 @@ end
 -- console commands
 ---------------------------------------------------------------------------
 con.luaenv = setmetatable({ sv = sv, con = con, players = sv.players }, { __index = _G })
+require 'server.admin'
 
 con.cmd('status', function()
   con.printf('hostname: %s', hostname.value)

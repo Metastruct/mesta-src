@@ -1,0 +1,5 @@
+# The model is not redistributed with mesta: build it locally (see README.md).
+assets/avatars/*.glb
+assets/avatars/*.gltf
+assets/avatars/*.vrm
+build/

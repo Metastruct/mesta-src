@@ -49,8 +49,10 @@ powershell -File tools\run_client.ps1 +name yourname
 ```
 
 - The server listens on UDP **27016** (`sv_port`). It runs `cfg/server.cfg` if it exists. `+convar value` on the command line sets convars.
-- The client connects to `cl_defaultserver` (default `localhost:27016`) on start when `cl_autoconnect 1`.
-  Use `connect host[:port]`, `disconnect` and `retry` in the console.
+- The client connects to `cl_defaultserver` on start when `cl_autoconnect 1`. The shipped default is the public test server
+  `meta3.duckdns.org:27016`, set in `game/cfg/client_defaults.cfg`. Your own `config.cfg` and `+cl_defaultserver localhost`
+  on the command line override it. Use `connect host[:port]`, `disconnect` and `retry` in the console.
+- Your name: `name yourname` in the console (sent to the server and saved in `config.cfg`), or `+name yourname`.
 - The server reads commands from stdin: `status`, `say`, `kick`, `slay`, `resetprops`, `quit`, `lua <code>`, `= <expr>`, and any convar.
 - Logs: `logs/server.console.log`, `logs/client[.name].console.log`, with Source-style timestamps.
 
@@ -79,6 +81,17 @@ When you die, press jump to respawn after `sv_respawn_time` seconds.
 Convars work like Source/GMod: they have a help text, flags (`archive`, `replicated`, `readonly`), and optional min and max values.
 The server sends replicated convars to clients (`sv_gravity`, `sv_speed`, `sv_tickrate`, `sv_skyname`, `sv_cheats`, ...).
 Useful commands: `help <name>`, `find <text>`, `cvarlist`, `cmdlist`, `lua <code>`, `= <expr>` (client REPL), `lua_sv` / `rcon` (server, needs `rcon_password`).
+
+Remote Lua, like GMod:
+
+- `lua_run_cl <code>` runs Lua on the client.
+- `lua_run <code>` on the client runs Lua on the server and prints what it returns as JSON, plus anything it printed.
+  It works only when the server's `rcon_password` is set and yours matches; 5 wrong passwords lock you out for a minute.
+  In the code, `me` is your player. On the server console `lua_run` runs locally.
+
+Logging (`lib/log.lua`): `Msg`, `MsgN`, `MsgC(Color(255, 0, 0), 'red', ...)` and `ErrorNoHalt` globals, colored in the console,
+plain text in the log file. Named loggers: `local log = require('lib.log').new('mything')`, then `log.debug/info/warn/error(fmt, ...)`.
+Filter them with `log_level debug|info|warn|error`, `log_channels name1,name2` and `developer 1`.
 
 Selected convars:
 
@@ -119,10 +132,22 @@ GMod-style libraries:
 - `hook.Add(event, id, fn)`, `hook.Remove`, `hook.Run`. Events: `Initialize`, `Think`, `Tick`, `PreDrawOpaque`, `PostDrawOpaque`, `HUDPaint`,
   `OnPlayerChat` (client); `PlayerInitialSpawn`, `PlayerSpawn`, `PlayerDeath`, `PlayerSay`, `PlayerDisconnected`, `Tick` (server).
 - `timer.Simple(delay, fn)`, `timer.Create(name, delay, reps, fn)`, `timer.Remove`, `timer.Adjust`, `timer.Pause`, and the rest of the GMod API.
+- `net` (`shared/net.lua`), modeled on GMod's and Metastruct's net extension: `util.AddNetworkString` (server),
+  `net.Start(name[, unreliable])`, `net.Write*`/`net.Read*` (String, UInt, Int, Bool, Bit, Float, Double, Data, Vector, Angle,
+  Color, Player, Entity, Type, Table), `net.Send(ply|list)`, `net.Broadcast`, `net.SendOmit`, `net.SendToServer`,
+  `net.Receive(name, fn(len, ply))`, `net.ReceiveSafe(name, fn, keepOnError)` (receiver is dropped when it errors or leaves data unread),
+  `net.BytesLeft`, `net.BytesWritten`. Hooks: `netincoming` (return false to drop), and `net.Start` / `net.Send` / `net.Broadcast` /
+  `net.SendOmit` / `net.SendToServer` when `net.need_hooks = true`. Unlike GMod, values are byte aligned and a message can be up to 64 KB.
+  The server sends the name table to clients when they join and whenever a name is added.
+- `SetupLights` client hook: add point lights for the frame (`lights[#lights + 1] = { x, y, z, color = {r, g, b}, intensity, range }`, 8 max).
+
+Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show up in `models`. Set face blend shapes with
+`require('client.avatar').faces.<model> = { blink = 'Blink', mouth = 'JawDrop' }` (common VRChat/VRM names are found automatically).
+`game/addons/toastacuga` is an example: the model itself isn't in the repo; its README says where to get it and how to build it.
 
 ### Testing
 
-- `lovr game --test all`: headless tests (byte buffers, JSON, asset credits, level loading and collision, movement).
+- `lovr game --test all`: headless tests (byte buffers, JSON, asset credits, level loading and collision, movement, net library).
 - `powershell -File tools\test_mp.ps1 -Seconds 10 -Bots 2 -BotMode 2 -ViewerArgs "+thirdperson 1 +net_graph 2"`:
   starts a server, bots (`cl_bot 1` wanders, `cl_bot 2` aims and shoots) and a viewer, then saves a screenshot of the viewer.
 - `tools/fix_glb.py in.glb out.glb`: adds smooth normals and RGBA vertex colors to glTF files that lack them.
@@ -133,6 +158,27 @@ Priority: keep multiplayer solid first.
 
 - **Console outside the game**: an MCP server and/or a separate console window, so the in-game console isn't the only way in.
   The console could be its own app, like [GTerm](https://github.com/Earu/GTerm) (an external console for Garry's Mod).
+  **Server MCP on localhost**: LÖVR has no TCP sockets (only enet), so: a small TCP listener via LuaJIT FFI (winsock / BSD sockets,
+  non-blocking, polled in the server tick), bound to 127.0.0.1 only and protected by a token file. It speaks MCP over streamable
+  HTTP with tools `run_command` (console output), `lua_run` (JSON result, same code path as `server/admin.lua`), `status` and `get_log`.
+  The same listener could serve `sv_downloadurl` files in development.
+- **Chat in the world** (try out the `net` API with it): port Metastruct's `srvaddons/Chat/lua/autorun/rtchat.lua` and
+  `client/coh.lua`. Show what people are typing as they type, above their heads in the world, so VR players don't need a HUD,
+  and keep the sent text there for a while after Enter. The chatbox could use Dear ImGui or a custom UI.
+- **Q menu** (press Q once, GMod spawn menu style): a basic UI with name, playermodel, sky and settings. Dear ImGui via
+  [cimgui](https://github.com/cimgui/cimgui) + LuaJIT FFI, drawn into a LÖVR pass (needs a renderer backend for LÖVR), or a custom UI.
+  Q is currently the "last weapon" key; quick tap vs. hold can decide.
+- **Lighting and shaders**: the lit shader is a placeholder (sun, hemisphere ambient, fog, 8 point lights). Goals: proper PBR,
+  e.g. port [filamented](https://github.com/vrclearn/filamented) (Filament's PBR for VRChat/Unity) to LÖVR GLSL, or integrate
+  [Filament](https://github.com/google/filament) itself (a big C++ dependency; porting the shading model is likelier).
+  Shadows for the sun and point lights, tonemapping, and baked lighting (lightmaps baked in Blender, a second UV set in the glTF).
+  The map is night by default with one lamp post (`lights` in the level definition).
+- **Indoor building** in the map to try lights in (point lights, light falloff, baked vs dynamic).
+- **Map editor**: levels are glTF now. Options: Blender as the editor (`.blend` → glTF export, custom properties for spawns,
+  lights and entities, read from node `extras`); or Source-style brush editing with [J.A.C.K.](https://jack.hlfx.ru/) or
+  [Sledge](https://github.com/LogicAndTrick/sledge), exporting `.vmf`/`.map` and converting brushes to meshes and colliders here.
+  Blender probably comes first since the pipeline already uses it.
+- **Logging**: `lib/log.lua` exists. Next: log rotation, per-channel files, and sending server log lines to admins.
 - **Source references**: `x:\do\GMod\kisakstrike\repo` has Source engine code to borrow from (movement, prediction,
   lag compensation, physics pickup) and may help make sense of GTerm.
 - **Physics pickup with the hands weapon**: predicted pick up and throw of physics objects with mouse click or use (E), like GMod.
@@ -143,16 +189,18 @@ Priority: keep multiplayer solid first.
 - **LuaJIT FFI for native bindings** (Opus, CEF, etc.) instead of the Lua C API, which is slower.
 - **Voice**: Opus via FFI instead of mu-law. WebRTC transport later (ENet for now).
 - **Media player using CEF** (far future).
-- **Dedicated server on `iriz@platinum.local`** (Linux): use `tools/build_server_linux.sh`. SSH from the dev machine was refused (no key set up yet).
-- Playermodels: a proper humanoid retarget/animation set (only a procedural walk now).
-  Toastacuga (`X:\g\...\garrysmod\addons\scratch\toastacuga`, FBX + Blender pipeline): convert to glTF with a proper rig.
-  Its license only allows use in "social games" with the author's permission, so keep it local or ask Toastador first.
+- **Dedicated server on `meta3.duckdns.org`** (see Deployment).
+- Playermodels: a proper humanoid retarget/animation set (only a procedural walk now). Toastacuga has face flexes (blink, jaw,
+  visemes, expressions) that could drive lip sync from voice visemes and expressions from chat emotes.
 - Port 27017 for a second server.
 - More footstep surfaces (only sand and stone now; the level picks one with `surface`, physics props sound like stone).
   Per-material surfaces from the level model would be better.
 
 Far future:
 
+- **Entity system modeled on Source / Garry's Mod**: networked entities with ids, `ENT:Initialize`, `Think`, `Use`, `Draw`/render,
+  `OnRemove`, networked vars (`SetNW*` / `NetworkVar`), `ents.Create`, `Entity(id)`, scripted entities in addons
+  (`lua/entities/<class>/`). Props and players would become entities.
 - Switch to [Steam Audio](https://github.com/ValveSoftware/steam-audio) directly (LÖVR uses it only for spatialization now):
   occlusion, reflections and reverb from the level geometry.
 - SQLite database access for the server and the client (LuaJIT FFI), e.g. for persistent player data and settings.

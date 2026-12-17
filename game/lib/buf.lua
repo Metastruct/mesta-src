@@ -118,6 +118,14 @@ function Reader:str()
   return s
 end
 
+-- n raw bytes as a string
+function Reader:rawstr(n)
+  if n < 0 or self.pos + n > self.len then error('buffer underrun', 2) end
+  local s = ffi.string(self.p + self.pos, n)
+  self.pos = self.pos + n
+  return s
+end
+
 function Reader:rest()
   local s = ffi.string(self.p + self.pos, self.len - self.pos)
   self.pos = self.len

@@ -11,7 +11,11 @@ level.defs = {
     trees = { count = 70, seed = 1337, radius = 120, clear = 9, model = 'assets/models/tree.glb', scale = 0.55 },
     spawns = { { 0, 0, 0 }, { 3, 0, 2 }, { -3, 0, 2 }, { 2, 0, -3 }, { -2, 0, -3 } },
     props = { count = 12 },
-    sky = 'dusk',
+    sky = 'night',
+    -- point lights (client only). y is height above the ground at x, z. lamp = draw a lamp post there
+    lights = {
+      { x = 5, z = -6, height = 3.2, color = { 1.0, 0.72, 0.42 }, intensity = 9, range = 16, lamp = true },
+    },
     surface = 'sand',             -- footstep sound set (assets/sounds/footsteps)
   },
 }
@@ -99,6 +103,14 @@ function level.load(name)
   for i, sp in ipairs(def.spawns) do
     local y = groundAt(world, sp[1], sp[3]) or 0
     info.spawns[i] = { sp[1], y + 0.05, sp[3] }
+  end
+
+  -- point lights snapped onto the ground
+  info.lights = {}
+  for i, l in ipairs(def.lights or {}) do
+    local y = (groundAt(world, l.x, l.z) or 0) + (l.height or 3)
+    info.lights[i] = { x = l.x, y = y, z = l.z, color = l.color or { 1, 1, 1 }, intensity = l.intensity or 10,
+      range = l.range or 20, lamp = l.lamp, ground = y - (l.height or 3) }
   end
 
   -- trees, deterministic so server and every client agree without sending them

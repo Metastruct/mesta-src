@@ -82,7 +82,14 @@ end
 
 local function playFrame(id, data, n)
   local s = speaker(id)
-  for i = 0, n - 1 do decodePtr[i] = decodeTable[data[i]] end
+  local peak = 0
+  for i = 0, n - 1 do
+    local v = decodeTable[data[i]]
+    decodePtr[i] = v
+    if v > peak then peak = v elseif -v > peak then peak = -v end
+  end
+  -- loudness of the latest frame (0..1), drives the avatar's mouth
+  s.level = math.min(peak / 12000, 1)
   if s.stream:getWriteCapacity() >= n then s.stream:write(decodeBlob) end
   s.lastTime = lovr.timer.getTime()
   -- small jitter buffer before starting
@@ -101,6 +108,14 @@ end
 function voice.removeSpeaker(id)
   local s = voice.speakers[id]
   if s then s.source:stop() voice.speakers[id] = nil end
+end
+
+-- 0..1 mouth openness for a remote speaker (decays when the stream stops)
+function voice.speakerLevel(id)
+  local s = voice.speakers[id]
+  if not s or not s.level then return 0 end
+  local age = lovr.timer.getTime() - s.lastTime
+  return age < 0.1 and s.level or 0
 end
 
 function voice.isTalking(id)

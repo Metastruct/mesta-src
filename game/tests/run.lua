@@ -1,4 +1,4 @@
--- Headless self tests:  lovr game --test all|buf|json|assets|level|move
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|move|net
 local tests = {}
 
 function tests.level()
@@ -81,7 +81,7 @@ end
 -- every file under assets/ must have credits metadata (see lib/credits.lua)
 function tests.assets()
   local credits = require 'lib.credits'
-  local entries, problems = credits.scan('assets')
+  local entries, problems = credits.scanAll()
   for _, line in ipairs(credits.lines(entries)) do print('  ' .. line) end
   for _, p in ipairs(problems) do print('  PROBLEM ' .. p) end
   print(string.format('assets: %d files credited, %d problems', #entries, #problems))
@@ -102,6 +102,57 @@ function tests.assets()
   assert(#entries > 0, 'no assets found')
 end
 
+-- net library round trip through a fake transport (server realm writes, then reads its own message)
+function tests.net()
+  local net = require 'shared.net'
+  local oldServer = SERVER
+  SERVER = true
+  net.Reset()
+  local sent
+  local me = { id = 3, name = 'tester', ready = true }
+  net.transport = { header = 0, send = function(list, data) sent = data end, all = function() return { me } end,
+    player = function(id) return id == 3 and me or nil end, playerId = function(p) return p.id end }
+  util.AddNetworkString('Test_Msg')
+  assert(util.NetworkStringToID('test_msg') == 1)
+  net.Start('test_msg')
+  net.WriteString('hello\0world')
+  net.WriteUInt(300, 9) net.WriteInt(-5, 8) net.WriteInt(-70000, 32) net.WriteBool(true)
+  net.WriteFloat(1.5) net.WriteDouble(math.pi) net.WriteVector({ 1, 2, 3 }) net.WriteColor(Color(1, 2, 3, 4))
+  net.WritePlayer(me) net.WriteData('\1\2\3')
+  net.WriteTable({ a = 1, b = { 'x', true }, [5] = 'five' })
+  net.Send(me)
+  local got
+  net.ReceiveSafe('TEST_MSG', function(len, ply)
+    got = { net.ReadString(), net.ReadUInt(9), net.ReadInt(8), net.ReadInt(32), net.ReadBool(), net.ReadFloat(),
+      net.ReadDouble(), net.ReadVector(), net.ReadColor(), net.ReadPlayer(), net.ReadData(), net.ReadTable(), ply, len }
+  end)
+  net.Incoming(sent:sub(2), me)
+  assert(got, 'receiver not called')
+  assert(got[1] == 'hello\0world' and got[2] == 300 and got[3] == -5 and got[4] == -70000 and got[5] == true, 'scalars')
+  assert(got[6] == 1.5 and got[7] == math.pi and got[8][3] == 3 and got[9].a == 4 and got[10] == me, 'values')
+  assert(got[11] == '\1\2\3' and got[12].a == 1 and got[12].b[2] == true and got[12][5] == 'five', 'data/table')
+  assert(got[13] == me and got[14] > 0, 'sender/len')
+  -- safe receiver that leaves data unread is removed
+  local quiet = ErrorNoHalt
+  local errs = 0
+  ErrorNoHalt = function() errs = errs + 1 end
+  net.Start('test_msg') net.WriteString('a') net.WriteString('b') net.Send(me)
+  net.ReceiveSafe('test_msg', function() net.ReadString() end)
+  net.Incoming(sent:sub(2), me)
+  assert(errs == 1 and net.Receivers.test_msg == nil, 'unread data should remove the safe receiver')
+  -- unknown id and truncated data never throw
+  net.Incoming('\255\255', me)
+  net.Receive('test_msg', function() net.ReadString() net.ReadString() end)
+  net.Incoming(sent:sub(2, 6), me)
+  assert(errs == 2, 'underrun should be reported')
+  ErrorNoHalt = quiet
+  local ok = pcall(net.Start, 'not_registered')
+  assert(not ok, 'unregistered names must error')
+  net.Reset()
+  SERVER = oldServer
+  print('net ok')
+end
+
 return function(which)
   local ok, err = xpcall(function()
     if which == 'all' then
@@ -110,6 +161,7 @@ return function(which)
       tests.assets()
       tests.level()
       tests.move()
+      tests.net()
     else
       assert(tests[which], 'no test ' .. which)()
     end

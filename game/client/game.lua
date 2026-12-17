@@ -10,6 +10,7 @@ local util = require 'shared.util'
 local weapons = require 'shared.weapons'
 local input = require 'client.input'
 local voice = require 'client.voice'
+local net = require 'shared.net'
 local footsteps = require 'client.footsteps'
 local avatar = require 'client.avatar'
 
@@ -92,6 +93,7 @@ end
 ---------------------------------------------------------------------------
 function cl.connect(address)
   cl.disconnect()
+  net.Reset() -- ids come from the new server
   address = address or 'localhost'
   if not address:find(':') then address = address .. ':' .. proto.DEFAULT_PORT end
   cl.address = address
@@ -218,6 +220,23 @@ handlers[proto.S_CHAT] = function(r)
 end
 
 handlers[proto.S_PRINT] = function(r) con.print(r:str()) end
+
+-- net library (shared/net.lua)
+handlers[proto.S_NETSTRINGS] = function(r)
+  for _ = 1, r:u16() do
+    local id = r:u16()
+    net.SetNetworkString(id, r:str())
+  end
+end
+handlers[proto.S_NET] = function(r) net.Incoming(r:rest(), nil) end
+net.transport = {
+  header = proto.C_NET,
+  toServer = function(data, unreliable)
+    if unreliable then send(data, proto.CH_STATE, 'unreliable') else send(data, proto.CH_RELIABLE, 'reliable') end
+  end,
+  player = function(id) return cl.players[id] end,
+  playerId = function(p) return p.id end,
+}
 
 handlers[proto.S_VOICE] = function(r)
   local id, seq = r:u16(), r:u16()

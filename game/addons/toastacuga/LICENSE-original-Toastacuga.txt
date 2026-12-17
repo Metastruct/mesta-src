@@ -1,0 +1,26 @@
+Thank you for downloading Toastador's public anthro Nargacuga model! This project was made possible with the help of Violet Anthracite, who commissioned me for it.
+
+You can reach me for questions about the model @Neotoasteo on twitter or Toastador on Telegram. Please don't spam me with friend requests on VRchat if I haven't met you.
+I also have a Ko-fi! https://ko-fi.com/toastador
+------------
+
+There are a few things I'll ask for you to respect if you intend to use this model;
+
+1.Do not sell this model to anyone, ever. this includes adoptables or modified versions. You ARE allowed to take commissions for retexturing and such.
+
+2.Do not remove the signature, or claim to be the author of this model.
+
+3.Do not use this model outside of VRChat or NeosVR/other social games without my explicit permission.
+
+4.Do not use this model if you intend to harrass/crash other players or to be an obnoxious prick who is detrimental to other people's enjoyment of the game.
+
+------------
+
+Dynamic bones are not included in this package. You might be able to find them elsewhere, or buy them on the unity asset store.
+
+The VRCSDK is not included, but Poyomi's shader will ask if you want to install it upon import. as a safety measure, make sure you are using the latest SDK, and the right unity version!
+
+------------
+
+Shoutout to my friend Nukude, who has also made a public model for purchase! You might've seen these Wispirs around~
+link to the booth page in question: https://booth.pm/en/items/1743361

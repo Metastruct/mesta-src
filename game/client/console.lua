@@ -14,15 +14,20 @@ local console = {
   completions = nil,
 }
 
-function console.add(line)
+function console.add(line, segments)
   local t = console.lines
   t[#t + 1] = line
-  if #t > console.maxLines then table.remove(t, 1) end
+  console.segments = console.segments or {}
+  console.segments[#t] = segments or false
+  if #t > console.maxLines then
+    table.remove(t, 1)
+    table.remove(console.segments, 1)
+  end
 end
 
 local origPrint = con.rawprint or print
-con.printer = function(line)
-  console.add(line)
+con.printer = function(line, segments)
+  console.add(line, segments)
   origPrint(line)
 end
 
@@ -136,10 +141,21 @@ function console.draw(pass, w, h)
   for i = first, 1, -1 do
     if y < 4 then break end
     local line = console.lines[i]
+    local segs = console.segments and console.segments[i]
     local r, g, b = 0.85, 0.85, 0.85
     if line:sub(1, 2) == '] ' then r, g, b = 0.6, 0.85, 1
     elseif line:find('^Error') or line:find('error') then r, g, b = 1, 0.5, 0.45 end
-    ui.text(pass, line, 10, y, size, r, g, b, 1, 'left', 'top', true)
+    if segs then
+      -- MsgC colored line
+      local x = 10
+      for _, s in ipairs(segs) do
+        local c = s[2]
+        ui.text(pass, s[1], x, y, size, c and c[1] or r, c and c[2] or g, c and c[3] or b, 1, 'left', 'top', true)
+        x = x + ui.textWidth(s[1], size, true)
+      end
+    else
+      ui.text(pass, line, 10, y, size, r, g, b, 1, 'left', 'top', true)
+    end
     y = y - lh
   end
   if console.scroll > 0 then ui.text(pass, '^ ^ ^ scrolled ^ ^ ^', w - 10, ch - 34, 14, 1, 0.8, 0.3, 1, 'right', 'top') end

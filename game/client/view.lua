@@ -10,6 +10,7 @@ local avatar = require 'client.avatar'
 local input = require 'client.input'
 local cl = require 'client.game'
 local sounds = require 'client.sounds'
+local voice = require 'client.voice'
 local footsteps = require 'client.footsteps'
 
 local view = { models = {}, bob = 0, recoil = 0, punch = 0, flash = 0 }
@@ -130,8 +131,32 @@ end
 ---------------------------------------------------------------------------
 -- drawing
 ---------------------------------------------------------------------------
+-- point lights for this frame: the level's, plus whatever SetupLights hooks add:
+--   hook.Add('SetupLights', 'id', function(lights) lights[#lights + 1] = { x =, y =, z =, color = {r, g, b}, intensity =, range = } end)
+local MAX_LIGHTS = 8
+local lightPos, lightColor = {}, {}
+for i = 1, MAX_LIGHTS do lightPos[i] = { 0, 0, 0, 1 } lightColor[i] = { 0, 0, 0, 0 } end
+local frameLights = {}
+
+local function gatherLights()
+  for i = #frameLights, 1, -1 do frameLights[i] = nil end
+  for _, l in ipairs(cl.level and cl.level.lights or {}) do frameLights[#frameLights + 1] = l end
+  hook.Run('SetupLights', frameLights)
+end
+
 local function setLighting(pass, skyName)
   local L = sky.lighting(skyName)
+  local n = math.min(#frameLights, MAX_LIGHTS)
+  for i = 1, n do
+    local l = frameLights[i]
+    local p, c = lightPos[i], lightColor[i]
+    p[1], p[2], p[3], p[4] = l.x, l.y, l.z, l.range or 20
+    local k = l.intensity or 10
+    c[1], c[2], c[3] = l.color[1] * k, l.color[2] * k, l.color[3] * k
+  end
+  pass:send('lightPos', lightPos)
+  pass:send('lightColor', lightColor)
+  pass:send('lightCount', n)
   local s = L.sun
   local len = math.sqrt(s[1] ^ 2 + s[2] ^ 2 + s[3] ^ 2)
   pass:send('sunDir', { s[1] / len, s[2] / len, s[3] / len, 0 })
@@ -191,11 +216,25 @@ function view.draw(pass, dt)
 
   sky.draw(pass, skyName)
 
+  gatherLights()
   pass:setShader(view.lit)
   setLighting(pass, skyName)
   pass:setFaceCull('back')
 
   hook.Run('PreDrawOpaque', pass)
+  -- lamp posts for level lights
+  for _, l in ipairs(cl.level and cl.level.lights or {}) do
+    if l.lamp then
+      pass:setColor(0.12, 0.12, 0.13)
+      pass:cylinder(l.x, (l.ground + l.y) / 2, l.z, 0.06, l.y - l.ground, math.pi / 2, 1, 0, 0)
+      pass:setShader()
+      pass:setColor(l.color[1], l.color[2], l.color[3])
+      pass:sphere(l.x, l.y + 0.12, l.z, 0.16)
+      pass:setShader(view.lit)
+      setLighting(pass, skyName) -- switching shaders drops the constants
+    end
+  end
+  pass:setColor(1, 1, 1)
   -- level
   if view.levelModel then
     pass:setColor(1, 1, 1)
@@ -261,11 +300,13 @@ function view.draw(pass, dt)
       end
       if visible and p.avatar then
         avatar.animate(p.avatar, dt, speed, onground, pitch, wdef and wdef.holdtype)
+        local talk = isMe and (voice.transmitting and voice.level or 0) or voice.speakerLevel(id)
+        avatar.face(p.avatar, dt, talk, dead)
         local base
         if dead then
           -- lying down
           base = mat4(x, y + 0.15, z):rotate(yaw, 0, 1, 0):rotate(-math.pi / 2, 1, 0, 0):translate(0, -0.9, 0)
-          pass:draw(p.avatar.model, mat4(base):rotate(p.avatar.e.forward == 1 and 0 or math.pi, 0, 1, 0):scale(p.avatar.e.scale))
+          pass:draw(p.avatar.model, mat4(base):rotate(p.avatar.e.forward == 1 and math.pi or 0, 0, 1, 0):scale(p.avatar.e.scale))
         else
           base = avatar.draw(pass, p.avatar, x, y, z, yaw)
           local hand = avatar.handPose(p.avatar, base)

@@ -82,6 +82,15 @@ function credits.scan(root)
       folder(dir)
     elseif name:match('%.json$') and isFile[file:sub(1, -6)] then
       -- sidecar metadata, handled with its asset
+    elseif name:match('%.%w+%.json$') then
+      -- sidecar of an asset that is not here (e.g. a git-ignored model built locally): still check it
+      local meta, err = readJson(file)
+      if not meta then problems[#problems + 1] = file .. ': ' .. err
+      else
+        for _, k in ipairs(credits.REQUIRED) do
+          if type(meta[k]) ~= 'string' or meta[k] == '' then problems[#problems + 1] = string.format('%s: missing "%s"', file, k) end
+        end
+      end
     else
       local meta, metaPath
       if isFile[file .. '.json'] then
@@ -103,6 +112,24 @@ function credits.scan(root)
         entries[#entries + 1] = { file = file, meta = meta, metaPath = metaPath }
       elseif not (metaPath and not meta) then
         problems[#problems + 1] = file .. ': no credits (add ' .. name .. '.json or list it in credits.json)'
+      end
+    end
+  end
+  return entries, problems
+end
+
+-- the game's assets/ plus every addon's assets/ folder
+function credits.scanAll()
+  local entries, problems = credits.scan('assets')
+  if fs.isDirectory('addons') then
+    local names = fs.getDirectoryItems('addons')
+    table.sort(names)
+    for _, a in ipairs(names) do
+      local dir = 'addons/' .. a .. '/assets'
+      if fs.isDirectory(dir) then
+        local e, p = credits.scan(dir)
+        for _, x in ipairs(e) do entries[#entries + 1] = x end
+        for _, x in ipairs(p) do problems[#problems + 1] = x end
       end
     end
   end

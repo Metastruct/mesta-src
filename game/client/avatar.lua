@@ -1,4 +1,4 @@
--- Player models. Any .vrm/.glb in assets/avatars works. If the model has animations named
+-- Player models. Any .vrm/.glb in assets/avatars or addons/<addon>/assets/avatars works. If the model has animations named
 -- idle/walk/run/jump they are used; otherwise a procedural walk cycle drives humanoid bones
 -- (Mixamo "mixamorig:*" or VRoid "J_Bip_*" naming).
 local avatar = {}
@@ -12,37 +12,65 @@ local BONES = {
   chest = { 'mixamorig:Spine2', 'J_Bip_C_UpperChest', 'J_Bip_C_Chest', 'Chest', 'chest' },
   neck = { 'mixamorig:Neck', 'J_Bip_C_Neck', 'Neck', 'neck' },
   head = { 'mixamorig:Head', 'J_Bip_C_Head', 'Head', 'head' },
-  lUpLeg = { 'mixamorig:LeftUpLeg', 'J_Bip_L_UpperLeg', 'LeftUpperLeg', 'leftUpperLeg' },
-  rUpLeg = { 'mixamorig:RightUpLeg', 'J_Bip_R_UpperLeg', 'RightUpperLeg', 'rightUpperLeg' },
-  lLeg = { 'mixamorig:LeftLeg', 'J_Bip_L_LowerLeg', 'LeftLowerLeg', 'leftLowerLeg' },
-  rLeg = { 'mixamorig:RightLeg', 'J_Bip_R_LowerLeg', 'RightLowerLeg', 'rightLowerLeg' },
-  lFoot = { 'mixamorig:LeftFoot', 'J_Bip_L_Foot', 'LeftFoot', 'leftFoot' },
-  rFoot = { 'mixamorig:RightFoot', 'J_Bip_R_Foot', 'RightFoot', 'rightFoot' },
-  lToe = { 'mixamorig:LeftToeBase', 'J_Bip_L_ToeBase', 'LeftToes', 'leftToes' },
-  lArm = { 'mixamorig:LeftArm', 'J_Bip_L_UpperArm', 'LeftUpperArm', 'leftUpperArm' },
-  rArm = { 'mixamorig:RightArm', 'J_Bip_R_UpperArm', 'RightUpperArm', 'rightUpperArm' },
-  lForeArm = { 'mixamorig:LeftForeArm', 'J_Bip_L_LowerArm', 'LeftLowerArm', 'leftLowerArm' },
-  rForeArm = { 'mixamorig:RightForeArm', 'J_Bip_R_LowerArm', 'RightLowerArm', 'rightLowerArm' },
-  rHand = { 'mixamorig:RightHand', 'J_Bip_R_Hand', 'RightHand', 'rightHand' },
-  lHand = { 'mixamorig:LeftHand', 'J_Bip_L_Hand', 'LeftHand', 'leftHand' },
+  -- last names in each list: Unity/VRChat FBX style (UpperLeg_L), as in the Toastacuga
+  lUpLeg = { 'mixamorig:LeftUpLeg', 'J_Bip_L_UpperLeg', 'LeftUpperLeg', 'leftUpperLeg', 'UpperLeg_L' },
+  rUpLeg = { 'mixamorig:RightUpLeg', 'J_Bip_R_UpperLeg', 'RightUpperLeg', 'rightUpperLeg', 'UpperLeg_R' },
+  lLeg = { 'mixamorig:LeftLeg', 'J_Bip_L_LowerLeg', 'LeftLowerLeg', 'leftLowerLeg', 'LowerLeg_L' },
+  rLeg = { 'mixamorig:RightLeg', 'J_Bip_R_LowerLeg', 'RightLowerLeg', 'rightLowerLeg', 'LowerLeg_R' },
+  lFoot = { 'mixamorig:LeftFoot', 'J_Bip_L_Foot', 'LeftFoot', 'leftFoot', 'Foot_L' },
+  rFoot = { 'mixamorig:RightFoot', 'J_Bip_R_Foot', 'RightFoot', 'rightFoot', 'Foot_R' },
+  lToe = { 'mixamorig:LeftToeBase', 'J_Bip_L_ToeBase', 'LeftToes', 'leftToes', 'Toes_L' },
+  lArm = { 'mixamorig:LeftArm', 'J_Bip_L_UpperArm', 'LeftUpperArm', 'leftUpperArm', 'UpperArm_L' },
+  rArm = { 'mixamorig:RightArm', 'J_Bip_R_UpperArm', 'RightUpperArm', 'rightUpperArm', 'UpperArm_R' },
+  lForeArm = { 'mixamorig:LeftForeArm', 'J_Bip_L_LowerArm', 'LeftLowerArm', 'leftLowerArm', 'ForeArm_L' },
+  rForeArm = { 'mixamorig:RightForeArm', 'J_Bip_R_LowerArm', 'RightLowerArm', 'rightLowerArm', 'ForeArm_R' },
+  rHand = { 'mixamorig:RightHand', 'J_Bip_R_Hand', 'RightHand', 'rightHand', 'Hand_R' },
+  lHand = { 'mixamorig:LeftHand', 'J_Bip_L_Hand', 'LeftHand', 'leftHand', 'Hand_L' },
 }
 
+-- folders searched for player models: the game's own, then every addon's assets/avatars
+function avatar.dirs()
+  local dirs = { 'assets/avatars' }
+  if lovr.filesystem.isDirectory('addons') then
+    local addons = lovr.filesystem.getDirectoryItems('addons')
+    table.sort(addons)
+    for _, a in ipairs(addons) do
+      local d = 'addons/' .. a .. '/assets/avatars'
+      if lovr.filesystem.isDirectory(d) then dirs[#dirs + 1] = d end
+    end
+  end
+  return dirs
+end
+
 function avatar.list()
-  local out = {}
-  for _, f in ipairs(lovr.filesystem.getDirectoryItems('assets/avatars')) do
-    local n = f:match('^(.-)%.vrm$') or f:match('^(.-)%.glb$')
-    if n then out[#out + 1] = n end
+  local out, seen = {}, {}
+  for _, dir in ipairs(avatar.dirs()) do
+    for _, f in ipairs(lovr.filesystem.getDirectoryItems(dir)) do
+      local n = f:match('^(.-)%.vrm$') or f:match('^(.-)%.glb$') or f:match('^(.-)%.gltf$')
+      if n and not seen[n] then seen[n] = true out[#out + 1] = n end
+    end
   end
   table.sort(out)
   return out
 end
 
 local function findFile(name)
-  for _, ext in ipairs({ '.vrm', '.glb', '.gltf' }) do
-    local p = 'assets/avatars/' .. name .. ext
-    if lovr.filesystem.isFile(p) then return p end
+  if not name:match('^[%w_%-%.]+$') then return nil end -- names come from other players
+  for _, dir in ipairs(avatar.dirs()) do
+    for _, ext in ipairs({ '.vrm', '.glb', '.gltf' }) do
+      local p = dir .. '/' .. name .. ext
+      if lovr.filesystem.isFile(p) then return p end
+    end
   end
 end
+
+-- Face blend shapes (glTF morph targets). Addons can set avatar.faces[name] = { blink = ..., mouth = ... }
+-- to pick shapes by name; otherwise common names are tried (VRChat, VRM, ARKit-ish).
+avatar.faces = {}
+local FACE_CANDIDATES = {
+  blink = { 'Blink', 'blink', 'vrc.blink', 'Fcl_EYE_Close', 'eyesClosed', 'EyeClose', 'Blink_L' },
+  mouth = { 'JawDrop', 'jaw_open', 'jawOpen', 'vrc.v_aa', 'VisemeAA', 'Fcl_MTH_A', 'MouthOpen', 'A', 'aa' },
+}
 
 local function load(name)
   local path = findFile(name)
@@ -50,7 +78,21 @@ local function load(name)
   local ok, data = pcall(lovr.data.newModelData, path)
   if not ok then print('avatar ' .. name .. ': ' .. tostring(data)) return nil end
   local template = lovr.graphics.newModel(data)
-  local e = { name = name, data = data, template = template, rig = {}, anims = {} }
+  local e = { name = name, path = path, data = data, template = template, rig = {}, anims = {}, face = {} }
+
+  -- face shapes
+  local shapes = {}
+  for i = 1, data:getBlendShapeCount() do shapes[data:getBlendShapeName(i) or ''] = i end
+  local wanted = avatar.faces[name] or {}
+  for key, candidates in pairs(FACE_CANDIDATES) do
+    local pick = wanted[key]
+    if pick and shapes[pick] then e.face[key] = pick
+    else
+      for _, c in ipairs(candidates) do
+        if shapes[c] then e.face[key] = c break end
+      end
+    end
+  end
 
   local names = {}
   for i = 1, data:getNodeCount() do names[data:getNodeName(i) or ''] = i end
@@ -93,7 +135,16 @@ local function load(name)
     local x = template:getNodePosition(e.rig.lArm, 'root')
     e.leftArmSide = x >= 0 and 1 or -1
   end
-  print(string.format('avatar %s: scale %.3f, forward %d, rig bones %d, anims %d', name, e.scale, e.forward, (function() local n = 0 for _ in pairs(e.rig) do n = n + 1 end return n end)(), data:getAnimationCount()))
+  -- rest pose arm angle below horizontal: 0 for a T-pose, ~0.8 for an A-pose (VRChat models)
+  e.armRest = 0
+  if e.rig.lArm and e.rig.lForeArm then
+    local ax, ay = template:getNodePosition(e.rig.lArm, 'root')
+    local bx, by = template:getNodePosition(e.rig.lForeArm, 'root')
+    if math.abs(bx - ax) + math.abs(by - ay) > 0 then e.armRest = math.atan2(ay - by, math.abs(bx - ax)) end
+  end
+  print(string.format('avatar %s (%s): scale %.3f, forward %d, arm rest %.0f deg, rig bones %d, anims %d, face blink=%s mouth=%s', name, path, e.scale, e.forward, math.deg(e.armRest),
+    (function() local n = 0 for _ in pairs(e.rig) do n = n + 1 end return n end)(), data:getAnimationCount(),
+    tostring(e.face.blink), tostring(e.face.mouth)))
   return e
 end
 
@@ -112,7 +163,37 @@ end
 function avatar.new(name)
   local e = avatar.get(name)
   if not e then return nil end
-  return { e = e, model = e.template:clone(), phase = 0, blend = 0, air = 0 }
+  return { e = e, model = e.template:clone(), phase = 0, blend = 0, air = 0,
+    nextBlink = lovr.timer.getTime() + 1 + math.random() * 3, blinkT = -1, mouth = 0 }
+end
+
+-- Face: automatic blinking and mouth opening from voice loudness (0..1). Call once per frame.
+function avatar.face(inst, dt, talk, dead)
+  local e, model = inst.e, inst.model
+  if e.face.blink then
+    local now = lovr.timer.getTime()
+    local w = 0
+    if dead then
+      w = 1
+    else
+      if now >= inst.nextBlink then
+        inst.blinkT, inst.nextBlink = 0, now + 2 + math.random() * 4
+      end
+      if inst.blinkT >= 0 then
+        inst.blinkT = inst.blinkT + dt
+        local t = inst.blinkT / 0.15 -- 150 ms close + open
+        if t >= 1 then inst.blinkT = -1 else w = 1 - math.abs(t * 2 - 1) end
+      end
+    end
+    model:setBlendShapeWeight(e.face.blink, w)
+  end
+  if e.face.mouth then
+    local target = math.min((talk or 0) * 1.2, 1)
+    -- open fast, close a little slower, like GMod's jaw_drop flex
+    local k = target > inst.mouth and 25 or 12
+    inst.mouth = inst.mouth + (target - inst.mouth) * math.min(dt * k, 1)
+    model:setBlendShapeWeight(e.face.mouth, inst.mouth)
+  end
 end
 
 -- rotate bone by a model-space rotation q (applied on top of the rest pose)
@@ -161,7 +242,7 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype)
   rotateBone(inst, 'rLeg', X(math.max(0, -s) * 0.9 * b + 0.4 * air))
 
   -- arms: down from T-pose, swing opposite to legs
-  local down = 1.25
+  local down = 1.25 - (e.armRest or 0) -- hang ~72 degrees below horizontal whatever the rest pose
   local armSwing = 0.4 * b * s
   local lq = quat(-down * side, 0, 0, 1)
   local rq = quat(down * side, 0, 0, 1)
@@ -206,7 +287,8 @@ end
 
 function avatar.draw(pass, inst, x, y, z, yaw)
   local e = inst.e
-  local turn = yaw + (e.forward == 1 and 0 or math.pi)
+  -- yaw 0 looks toward -Z: a model authored facing +Z (forward 1) needs a half turn
+  local turn = yaw + (e.forward == 1 and math.pi or 0)
   local m = mat4(x, y + (e.footOffset or 0), z):rotate(turn, 0, 1, 0):scale(e.scale)
   pass:draw(inst.model, m)
   return m

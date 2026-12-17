@@ -160,4 +160,32 @@ function json.encode(v, indent, depth)
   return '{' .. table.concat(parts, ',') .. close .. '}'
 end
 
+-- Copy of v that json.encode always accepts: functions, userdata, cdata, NaN/inf become strings,
+-- cycles become "<cycle>", deeper than maxDepth becomes "<table>".
+function json.safe(v, maxDepth, depth, seen)
+  maxDepth, depth, seen = maxDepth or 8, depth or 0, seen or {}
+  local t = type(v)
+  if v == nil or v == json.null then return json.null end
+  if t == 'boolean' or t == 'string' then return v end
+  if t == 'number' then
+    if v ~= v or v == math.huge or v == -math.huge then return tostring(v) end
+    return v
+  end
+  if t ~= 'table' then return tostring(v) end
+  if seen[v] then return '<cycle>' end
+  if depth >= maxDepth then return '<table>' end
+  seen[v] = true
+  local out = {}
+  local n = #v
+  local count = 0
+  for _ in pairs(v) do count = count + 1 end
+  if count == n then
+    for i = 1, n do out[i] = json.safe(v[i], maxDepth, depth + 1, seen) end
+  else
+    for k, val in pairs(v) do out[tostring(k)] = json.safe(val, maxDepth, depth + 1, seen) end
+  end
+  seen[v] = nil
+  return out
+end
+
 return json

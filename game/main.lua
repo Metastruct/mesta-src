@@ -4,6 +4,7 @@ hook = require 'lib.hook'
 timer = require 'lib.timer'
 con = require 'shared.convar'
 weapons = require 'shared.weapons'
+require 'lib.log' -- Msg, MsgN, MsgC, ErrorNoHalt, Color globals
 SERVER = MESTA_SERVER and true or false
 CLIENT = not SERVER and not MESTA_TEST
 -- route Lua print() through the console so it reaches console.log too
@@ -28,7 +29,7 @@ end
 local addons = require 'lib.addons'
 con.cmd('credits', function()
   local credits = require 'lib.credits'
-  local entries, problems = credits.scan('assets')
+  local entries, problems = credits.scanAll()
   for _, line in ipairs(credits.lines(entries)) do con.print(line) end
   for _, p in ipairs(problems) do con.print('missing: ' .. p) end
 end, 'List asset authors and licenses')

@@ -1,0 +1,15 @@
+{
+  "title": "Tonguey Toastacuga (v5.5.1)",
+  "author": "Toastador",
+  "author_url": "https://ko-fi.com/toastador",
+  "source_url": "https://drive.google.com/drive/folders/1ekIiFBnzJNhH2a6wwYLo2s5G-VuUlIY5",
+  "original_url": "https://twitter.com/NeoToasteo/status/1237377668594593792",
+  "license": "Toastador's terms: no selling, keep the signature, social games only (see LICENSE-original-Toastacuga.txt)",
+  "license_url": "../../LICENSE-original-Toastacuga.txt",
+  "contributors": [
+    "Violet Anthracite (commissioned the original model)",
+    "\"a distraction\" (Discord a__distraction): Tonguey edits (rigged tongue, toes, rescaling, fixes, wings toggle, fur blendshapes)"
+  ],
+  "modifications": "Converted from the VRChat unitypackage with tools/build_glb.py: outfit meshes and the EyeOut shell removed, default shape keys (Retract, Widen 25%) baked, face shape keys renamed (Blink, JawDrop, Viseme*), textures downscaled to 2k.",
+  "notes": "Not bundled with mesta. Build it locally from the unitypackage, see the addon README."
+}

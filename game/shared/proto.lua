@@ -3,7 +3,7 @@ local buf = require 'lib.buf'
 
 local proto = {}
 
-proto.VERSION = 4
+proto.VERSION = 5
 proto.DEFAULT_PORT = 27016
 
 -- enet channels
@@ -19,6 +19,7 @@ proto.C_CHAT = 3
 proto.C_VOICE = 4
 proto.C_SETINFO = 5
 proto.C_RCON = 6
+proto.C_NET = 7          -- net library message (shared/net.lua)
 
 -- server -> client
 proto.S_WELCOME = 101
@@ -30,6 +31,8 @@ proto.S_VOICE = 106
 proto.S_EVENT = 107
 proto.S_CONVAR = 108
 proto.S_PRINT = 109
+proto.S_NET = 110        -- net library message
+proto.S_NETSTRINGS = 111 -- u16 count, then (u16 id, str name): network string table entries
 
 -- events
 proto.EV_SHOT = 1       -- shooter, from, to, hit kind
