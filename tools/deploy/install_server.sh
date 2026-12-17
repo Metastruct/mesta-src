@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install or update the mesta dedicated server. Run as root on the server (Debian/Ubuntu):
 #   sh install_server.sh /path/to/mesta.bundle [user]
-# The bundle comes from `git bundle create mesta.bundle main` (or pass a git URL).
+# The bundle comes from `git bundle create mesta.bundle HEAD main` (or pass a git URL).
 # Sets up: ~user/mesta (git checkout), headless LÖVR build, cfg/server.cfg with a random
 # rcon_password (first install only), a systemd user service with linger, and nginx on TCP 27016.
 set -e
@@ -15,7 +15,7 @@ if [ -d "$dir/.git" ]; then
   as_user git -C "$dir" fetch "$src" main
   as_user git -C "$dir" checkout -q --detach FETCH_HEAD
 else
-  as_user git clone -q "$src" "$dir"
+  as_user git clone -q -b main "$src" "$dir"
 fi
 as_user git -C "$dir" submodule set-url engine/lovr https://github.com/bjornbytes/lovr >/dev/null 2>&1 || true
 
