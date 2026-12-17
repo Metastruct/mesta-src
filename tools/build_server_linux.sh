@@ -7,6 +7,13 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 src="$root/engine/lovr"
 git -C "$root" submodule update --init engine/lovr
 git -C "$src" submodule update --init --recursive
+# local fixes for the engine (engine/patches/*.patch), applied once
+for patch in "$root"/engine/patches/*.patch; do
+  [ -f "$patch" ] || continue
+  if git -C "$src" apply --check "$patch" 2>/dev/null; then
+    git -C "$src" apply "$patch" && echo "applied $(basename "$patch")"
+  fi
+done
 mkdir -p "$src/build-server"
 cd "$src/build-server"
 cmake .. -DCMAKE_BUILD_TYPE=Release \
