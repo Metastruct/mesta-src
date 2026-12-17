@@ -1,0 +1,20 @@
+-- Pistol: semi-automatic hitscan, server authoritative (lag compensated) damage.
+weapons.Register({
+  name = 'pistol', print = 'Pistol', slot = 2, pos = 1, holdtype = 'pistol',
+  damage = 20, delay = 0.18, range = 300, spread = 0.008, automatic = false,
+  clip = 12, ammo = 96, reload = 1.4,
+  muzzle = { 0, 0.02, -0.23 },
+
+  Draw = function(pass, m)
+    pass:setColor(0.15, 0.15, 0.17)
+    pass:box(mat4(m):translate(0, 0.02, -0.1):scale(0.035, 0.05, 0.2))
+    pass:setColor(0.22, 0.2, 0.2)
+    pass:box(mat4(m):translate(0, -0.05, -0.02):rotate(-0.25, 1, 0, 0):scale(0.03, 0.11, 0.045))
+    pass:setColor(0.5, 0.5, 0.55)
+    pass:box(mat4(m):translate(0, 0.045, -0.1):scale(0.025, 0.008, 0.19))
+  end,
+
+  ViewOffset = function(m, bx, by, recoil)
+    m:translate(0.17 + bx, -0.16 + by + recoil * 0.02, -0.32 + recoil * 0.06):rotate(recoil * 0.25, 1, 0, 0)
+  end,
+})

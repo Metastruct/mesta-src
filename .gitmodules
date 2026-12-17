@@ -1,0 +1,4 @@
+[submodule "engine/lovr"]
+	path = engine/lovr
+	url = https://github.com/bjornbytes/lovr
+	branch = dev

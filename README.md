@@ -1,0 +1,158 @@
+# mesta
+
+A multiplayer 3D chat sandbox built on the latest [LÖVR](https://github.com/bjornbytes/lovr) (dev branch).
+You walk around, jump, voice chat, text chat, take photos and shoot each other with a pistol.
+It uses a Source-engine-style netcode: a fixed tick, client prediction, interpolation and lag compensation.
+
+This repository is a ground-up rewrite. The old `mesta-src` code and its history are kept on branch
+`backup/2026-12-18` of the old checkout (`X:\do\GMod\mesta\mesta`, remote https://github.com/Metastruct/mesta-src).
+
+## Layout (monorepo)
+
+| Path | What |
+|---|---|
+| `engine/lovr` | LÖVR, vendored as a git submodule (pinned to the upstream `dev` commit the game is tested with). |
+| `game/` | The LÖVR project: `main.lua` / `conf.lua` dispatch to the server, client or tests. |
+| `game/lib/` | Realm-agnostic libraries: `buf` (FFI byte buffers), `hook`, `timer` (GMod-style), `addons` (loader). |
+| `game/shared/` | Code that runs on both sides: protocol, player movement, level loading, convars, weapons registry. |
+| `game/server/` | Dedicated server: authoritative simulation, snapshots, lag compensation, voice relay, REPL. |
+| `game/client/` | Client: networking and prediction, rendering, avatars, HUD, console, input/binds, voice. |
+| `game/addons/` | GMod-style addons (see below). The pistol and the weapon switcher live here. |
+| `game/assets/`, `game/shaders/` | Models, avatar, sky and lighting shaders. |
+| `tools/` | Build, run and test scripts, and a glTF fixer. |
+| `logs/` | `console.log` files from every run (git-ignored). |
+
+## Building
+
+Windows (Visual Studio 2022, CMake):
+
+```powershell
+git submodule update --init engine/lovr
+powershell -File tools\build_lovr.ps1
+```
+
+This builds `engine\lovr\build-win\Release\lovr.exe`. The run scripts fall back to `X:\do\GMod\lovr\build-win\Release\lovr.exe`,
+or use the `LOVR` environment variable when it is set.
+
+Linux headless server (no window, graphics, audio or headset; not yet tried on a real machine):
+
+```sh
+tools/build_server_linux.sh
+tools/run_server.sh +hostname "mesta" +sv_port 27016
+```
+
+## Running
+
+```powershell
+powershell -File tools\run_server.ps1
+powershell -File tools\run_client.ps1 +name yourname
+```
+
+- The server listens on UDP **27016** (`sv_port`). It runs `cfg/server.cfg` if it exists. `+convar value` on the command line sets convars.
+- The client connects to `cl_defaultserver` (default `localhost:27016`) on start when `cl_autoconnect 1`.
+  Use `connect host[:port]`, `disconnect` and `retry` in the console.
+- The server reads commands from stdin: `status`, `say`, `kick`, `slay`, `resetprops`, `quit`, `lua <code>`, `= <expr>`, and any convar.
+- Logs: `logs/server.console.log`, `logs/client[.name].console.log`, with Source-style timestamps.
+
+### Controls (default binds)
+
+| Key | Action |
+|---|---|
+| WASD, Space, Shift | move, jump, run |
+| Mouse1 / Mouse2 | attack / secondary (camera: hold to zoom, wheel changes zoom) |
+| 1-6, wheel, Q | HL2 weapon selector, last weapon |
+| R | reload |
+| E | use |
+| T / Y | chat |
+| V | push to talk (`voice_openmic 1` for open mic) |
+| Tab | scoreboard |
+| F3 / F6 / F12 | third person / net_graph / screenshot |
+| K / N | kill / noclip (noclip needs `sv_cheats 1`) |
+| ` or F1 | console; Esc frees the mouse |
+
+Binds and archived convars are saved to `config.cfg` in the LÖVR save directory (`bind`, `unbind`, `bindlist`, `binds_default`, `host_writeconfig`).
+
+When you die, press jump to respawn after `sv_respawn_time` seconds.
+
+### Console and convars
+
+Convars work like Source/GMod: they have a help text, flags (`archive`, `replicated`, `readonly`), and optional min and max values.
+The server sends replicated convars to clients (`sv_gravity`, `sv_speed`, `sv_tickrate`, `sv_skyname`, `sv_cheats`, ...).
+Useful commands: `help <name>`, `find <text>`, `cvarlist`, `cmdlist`, `lua <code>`, `= <expr>` (client REPL), `lua_sv` / `rcon` (server, needs `rcon_password`).
+
+Selected convars:
+
+- Network: `net_graph 0-3`, `cl_interp`, `cl_interp_ratio`, `cl_predict`, `cl_smoothtime`, `cl_showerror`, `net_fakelag`, `net_fakeloss`
+- Server: `sv_tickrate`, `sv_snapshotrate`, `sv_lagcompensation`, `sv_maxunlag`, `sv_maxplayers`, `sv_voice_range`, `sv_respawn_time`, `sv_forcerespawn_time`, `hostname`
+- View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`
+- Voice: `voice_enable`, `voice_scale`, `voice_loopback`, `voice_threshold`, `voice_spatial`, `voice_openmic`, `voice_devices`
+- Sky: `sky <name>`, `sky_list`, `sky_reload` (`shaders/sky/*.glsl` hot reloads)
+- Player: `name`, `cl_playermodel`, `models`, `model <name>`
+
+### Netcode overview
+
+- The server ticks at a fixed `sv_tickrate` (66). Clients send usercmds every tick, with the last 3 repeated in each packet to cover packet loss.
+- Clients predict their own movement with the shared `shared/pmove.lua` (Quake/Source air acceleration, step-slide).
+  They reconcile against the acknowledged server state and smooth out prediction errors over `cl_smoothtime`.
+- Other players are interpolated `cl_interp` behind the newest snapshot, like Source.
+- Hitscan shots are lag compensated: the server rewinds player capsules to the shooter's view tick.
+- Voice: 16 kHz mono, 20 ms frames, mu-law, relayed over an unreliable channel and played back spatially.
+
+### Addons
+
+Addons are loaded like in Garry's Mod:
+
+```
+game/addons/<addon>/lua/autorun/*.lua          shared
+game/addons/<addon>/lua/autorun/shared/*.lua   shared
+game/addons/<addon>/lua/autorun/server/*.lua   server only
+game/addons/<addon>/lua/autorun/client/*.lua   client only
+```
+
+They run in the global environment with `SERVER` / `CLIENT`, `hook`, `timer`, `con` and `weapons` as globals.
+Other modules can be loaded with `require 'client.hud'` and similar. Example weapon: `game/addons/base_weapons/lua/autorun/shared/weapon_pistol.lua`.
+Weapon ids follow load order, so the server and its clients must have the same addons. Downloading them is not done yet (see roadmap).
+
+GMod-style libraries:
+
+- `hook.Add(event, id, fn)`, `hook.Remove`, `hook.Run`. Events: `Initialize`, `Think`, `Tick`, `PreDrawOpaque`, `PostDrawOpaque`, `HUDPaint`,
+  `OnPlayerChat` (client); `PlayerInitialSpawn`, `PlayerSpawn`, `PlayerDeath`, `PlayerSay`, `PlayerDisconnected`, `Tick` (server).
+- `timer.Simple(delay, fn)`, `timer.Create(name, delay, reps, fn)`, `timer.Remove`, `timer.Adjust`, `timer.Pause`, and the rest of the GMod API.
+
+### Testing
+
+- `lovr game --test all`: headless tests (byte buffers, level loading and collision, movement).
+- `powershell -File tools\test_mp.ps1 -Seconds 10 -Bots 2 -BotMode 2 -ViewerArgs "+thirdperson 1 +net_graph 2"`:
+  starts a server, bots (`cl_bot 1` wanders, `cl_bot 2` aims and shoots) and a viewer, then saves a screenshot of the viewer.
+- `tools/fix_glb.py in.glb out.glb`: adds smooth normals and RGBA vertex colors to glTF files that lack them.
+
+## Ideas / roadmap (notes to continue later)
+
+Priority: keep multiplayer solid first.
+
+- **Console outside the game**: an MCP server and/or a separate console window, so the in-game console isn't the only way in.
+  The console could be its own app, like [GTerm](https://github.com/Earu/GTerm) (an external console for Garry's Mod).
+- **Source references**: `x:\do\GMod\kisakstrike\repo` has Source engine code to borrow from (movement, prediction,
+  lag compensation, physics pickup) and may help make sense of GTerm.
+- **Physics pickup with the hands weapon**: predicted pick up and throw of physics objects with mouse click or use (E), like GMod.
+- **Addon downloads**: the server lets clients download addon files via `sv_downloadurl`.
+  Data goes over HTTP. A separate HTTP server (nginx/openresty) is fine, and it can proxy to an upstream process.
+  Weapon/entity ids should then be sent by the server instead of relying on load order.
+- **Convars closer to GMod's [CreateConVar](https://wiki.facepunch.com/gmod/Global.CreateConVar)**: FCVAR_CHEAT / NOTIFY / USERINFO flags and a `CreateConVar` alias.
+- **LuaJIT FFI for native bindings** (Opus, CEF, etc.) instead of the Lua C API, which is slower.
+- **Voice**: Opus via FFI instead of mu-law. WebRTC transport later (ENet for now).
+- **Media player using CEF** (far future).
+- **Dedicated server on `iriz@platinum.local`** (Linux): use `tools/build_server_linux.sh`. SSH from the dev machine was refused (no key set up yet).
+- Playermodels: a proper humanoid retarget/animation set (only a procedural walk now).
+  Toastacuga (`X:\g\...\garrysmod\addons\scratch\toastacuga`, FBX + Blender pipeline): convert to glTF with a proper rig.
+  Its license only allows use in "social games" with the author's permission, so keep it local or ask Toastador first.
+- Port 27017 for a second server.
+
+## Asset credits
+
+- `game/assets/models/tree.glb`: "Tree" by ParfaitUwU, via [Poly Pizza](https://poly.pizza/m/MSuchZNT2G), CC BY 3.0.
+- `game/assets/models/dunes_path*.glb`: "Dunes Path Tile" by Google (Data Arts Team), via [Poly Pizza](https://poly.pizza/m/mfN1MSSF4E), CC BY 3.0.
+  `dunes_path_fixed.glb` is the same model with generated normals (`tools/fix_glb.py`).
+- `game/assets/avatars/cosmicperson.vrm`: CosmicPerson from 100Avatars Round 2 by Polygonal Mind, CC0
+  (listed on [opensourceavatars.com](https://www.opensourceavatars.com/)).
+- LÖVR is MIT licensed. The sky shaders and sounds are made in this repo (procedural).

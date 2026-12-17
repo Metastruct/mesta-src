@@ -1,0 +1,84 @@
+-- Network protocol: message ids, channels and the encoders both sides share.
+local buf = require 'lib.buf'
+
+local proto = {}
+
+proto.VERSION = 4
+proto.DEFAULT_PORT = 27016
+
+-- enet channels
+proto.CH_RELIABLE = 0   -- chat, joins, convars, events that must arrive
+proto.CH_STATE = 1      -- usercmds and snapshots (unreliable)
+proto.CH_VOICE = 2      -- voice (unreliable)
+proto.CHANNELS = 3
+
+-- client -> server
+proto.C_HELLO = 1
+proto.C_CMD = 2
+proto.C_CHAT = 3
+proto.C_VOICE = 4
+proto.C_SETINFO = 5
+proto.C_RCON = 6
+
+-- server -> client
+proto.S_WELCOME = 101
+proto.S_SNAPSHOT = 102
+proto.S_PLAYERINFO = 103
+proto.S_PLAYERLEAVE = 104
+proto.S_CHAT = 105
+proto.S_VOICE = 106
+proto.S_EVENT = 107
+proto.S_CONVAR = 108
+proto.S_PRINT = 109
+
+-- events
+proto.EV_SHOT = 1       -- shooter, from, to, hit kind
+proto.EV_DAMAGE = 2     -- victim, attacker, amount, health
+proto.EV_DEATH = 3      -- victim, attacker
+proto.EV_SPAWN = 4      -- player
+
+-- buttons
+proto.IN_ATTACK = 1
+proto.IN_ATTACK2 = 2
+proto.IN_JUMP = 4
+proto.IN_DUCK = 8
+proto.IN_SPEED = 16
+proto.IN_USE = 32
+proto.IN_RELOAD = 64
+
+-- player flags in snapshots
+proto.PF_ONGROUND = 1
+proto.PF_DEAD = 2
+proto.PF_TALKING = 4
+proto.PF_DUCKED = 8
+
+-- usercmd: what the client wants to do on one tick
+--   seq, buttons, yaw, pitch, forward(-1..1), side(-1..1), weapon, viewTick (for lag compensation)
+function proto.writeCmd(w, c)
+  w:u32(c.seq)
+  w:u16(c.buttons)
+  w:f32(c.yaw)
+  w:f32(c.pitch)
+  w:i8(math.floor(c.forward * 127 + .5))
+  w:i8(math.floor(c.side * 127 + .5))
+  w:u8(c.weapon)
+  w:f32(c.viewTick or 0)
+end
+
+function proto.readCmd(r)
+  local c = {}
+  c.seq = r:u32()
+  c.buttons = r:u16()
+  c.yaw = r:f32()
+  c.pitch = r:f32()
+  c.forward = r:i8() / 127
+  c.side = r:i8() / 127
+  c.weapon = r:u8()
+  c.viewTick = r:f32()
+  return c
+end
+
+proto.writer = buf.writer
+proto.reader = buf.reader
+
+return proto

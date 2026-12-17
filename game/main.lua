@@ -1,0 +1,38 @@
+-- Entry point: dispatches to the server, the client or a headless self test.
+-- GMod-style globals available to everything (and to addons / the REPL)
+hook = require 'lib.hook'
+timer = require 'lib.timer'
+con = require 'shared.convar'
+weapons = require 'shared.weapons'
+SERVER = MESTA_SERVER and true or false
+CLIENT = not SERVER and not MESTA_TEST
+-- route Lua print() through the console so it reaches console.log too
+local rawprint = print
+con.printer = rawprint
+con.rawprint = rawprint
+print = function(...) con.print(...) end
+hook.onError = function(event, id, err) con.printf('[hook] %s/%s errored: %s', event, tostring(id), err) end
+timer.onError = function(name, err) con.printf('[timer] %s errored: %s', tostring(name), err) end
+
+-- logs/<role>.console.log next to the game folder (like Source's console.log)
+do
+  local source = lovr.filesystem.getSource() or '.'
+  local root = source:gsub('[/\\]game[/\\]?$', '')
+  local role = MESTA_SERVER and 'server' or (MESTA_TEST and 'test' or 'client')
+  local id = ''
+  for i = 1, #arg do if arg[i] == '+name' and arg[i + 1] then id = '.' .. arg[i + 1]:gsub('[^%w_%-]', '') end end
+  local dir = root .. '/logs'
+  os.execute(package.config:sub(1, 1) == '\\' and ('mkdir "' .. dir:gsub('/', '\\') .. '" 2>nul') or ('mkdir -p "' .. dir .. '"'))
+  con.openLog(dir .. '/' .. role .. id .. '.console.log')
+end
+local addons = require 'lib.addons'
+if MESTA_TEST then
+  addons.load('test')
+  require('tests.run')(MESTA_TEST)
+elseif MESTA_SERVER then
+  require 'server.main'
+  addons.load('server')
+else
+  require 'client.main'
+  addons.load('client')
+end

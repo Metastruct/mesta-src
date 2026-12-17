@@ -1,0 +1,724 @@
+-- Headless dedicated server: authoritative movement, physics (Jolt), hitscan with lag compensation,
+-- chat + voice relay over ENet. Run:  lovr game --server [+sv_port 27016] [+sv_tickrate 66]
+local enet = require 'enet'
+local con = require 'shared.convar'
+local proto = require 'shared.proto'
+local pm = require 'shared.pmove'
+local level = require 'shared.level'
+local vars = require 'shared.vars'
+local weapons = require 'shared.weapons'
+local util = require 'shared.util'
+
+local sv = {
+  players = {},      -- by id
+  props = {},
+  tick = 0,
+  time = 0,
+  startTime = 0,
+  stats = { ticks = 0, tickrate = 0, frameMs = 0, frameMsMax = 0, inBytes = 0, outBytes = 0 },
+}
+SV = sv -- for the REPL
+
+local port = con.var({ name = 'sv_port', default = proto.DEFAULT_PORT, help = 'UDP port (set on the command line)' })
+local hostname = con.var({ name = 'hostname', default = 'mesta server', flags = { replicated = true }, help = 'Server name' })
+local maxplayers = con.var({ name = 'sv_maxplayers', default = 32, help = 'Max players' })
+local snaprate = con.var({ name = 'sv_snapshotrate', default = 0, help = 'Snapshots per second (0 = every tick)' })
+local lagcomp = con.var({ name = 'sv_lagcompensation', default = 1, help = 'Rewind players for hitscan' })
+local maxunlag = con.var({ name = 'sv_maxunlag', default = 1, help = 'Max seconds of lag compensation' })
+local voiceRange = con.var({ name = 'sv_voice_range', default = 0, help = 'Voice range in meters (0 = everyone hears everyone)' })
+local rconPassword = con.var({ name = 'rcon_password', default = '', help = 'Password for rcon (empty = disabled)' })
+local respawnTime = con.var({ name = 'sv_respawn_time', default = 1, help = 'Seconds before you can respawn (press jump)' })
+local forceRespawn = con.var({ name = 'sv_forcerespawn_time', default = 0, help = 'Respawn automatically after N seconds (0 = only on jump)' })
+
+---------------------------------------------------------------------------
+-- output
+---------------------------------------------------------------------------
+local rconCapture
+con.printer = function(line)
+  io.write(line, '\n')
+  io.flush()
+  if rconCapture then rconCapture[#rconCapture + 1] = line end
+end
+
+local W = proto.writer(4096)
+
+local function send(p, data, channel, flag)
+  sv.stats.outBytes = sv.stats.outBytes + #data
+  p.peer:send(data, channel or proto.CH_RELIABLE, flag or 'reliable')
+end
+
+local function broadcast(data, channel, flag, except)
+  for _, p in pairs(sv.players) do
+    if p ~= except and p.ready then send(p, data, channel, flag) end
+  end
+end
+
+local function msgPrint(p, text)
+  send(p, W:reset():u8(proto.S_PRINT):str(text):tostring())
+end
+
+local function chatAll(fromId, text)
+  broadcast(W:reset():u8(proto.S_CHAT):u16(fromId):str(text):tostring())
+end
+
+local function serverSay(text)
+  con.print('[say] ' .. text)
+  chatAll(0, text)
+end
+
+---------------------------------------------------------------------------
+-- replicated convars
+---------------------------------------------------------------------------
+local function convarMsg(v) return W:reset():u8(proto.S_CONVAR):str(v.name):str(v.value):tostring() end
+
+table.insert(con.changeHooks, function(v, value, old)
+  if v.flags.replicated then
+    broadcast(convarMsg(v))
+    if sv.world then con.printf('%s changed to %s', v.name, value) end
+  end
+end)
+
+---------------------------------------------------------------------------
+-- world / props
+---------------------------------------------------------------------------
+local function spawnProps()
+  for _, p in ipairs(sv.props) do p.collider:destroy() end
+  sv.props = {}
+  for i, s in ipairs(sv.level.propSpawns) do
+    local c
+    if s.kind == 'ball' then
+      c = sv.world:newSphereCollider(s.x, s.y + 1, s.z, s.size / 2)
+    else
+      c = sv.world:newBoxCollider(s.x, s.y + 1, s.z, s.size, s.size, s.size)
+    end
+    c:setTag('prop')
+    c:setMass(20 * s.size ^ 3 + 2)
+    c:setFriction(0.8)
+    c:setRestitution(0.2)
+    c:setLinearDamping(0.05)
+    c:setAngularDamping(0.1)
+    sv.props[i] = { id = i, kind = s.kind, size = s.size, collider = c, spawn = s }
+  end
+end
+
+local function pickSpawn()
+  local spawns = sv.level.spawns
+  local best, bestDist = spawns[1], -1
+  for _, s in ipairs(spawns) do
+    local d = math.huge
+    for _, p in pairs(sv.players) do
+      if p.state and not p.state.dead then
+        local dx, dz = p.state.x - s[1], p.state.z - s[3]
+        d = math.min(d, dx * dx + dz * dz)
+      end
+    end
+    d = d + lovr.math.random() * 0.5
+    if d > bestDist then best, bestDist = s, d end
+  end
+  return best
+end
+
+local function spawnPlayer(p)
+  local s = pickSpawn()
+  p.state = { x = s[1], y = s[2], z = s[3], vx = 0, vy = 0, vz = 0, onground = false, dead = false, noclip = p.state and p.state.noclip or false }
+  p.health = 100
+  p.history = {}
+  p.ammo = {}
+  for _, w in ipairs(weapons.list) do
+    if w.clip then p.ammo[w.id] = { clip = w.clip, reserve = w.ammo } end
+  end
+  p.reloadUntil = nil
+  broadcast(W:reset():u8(proto.S_EVENT):u8(proto.EV_SPAWN):u16(p.id):tostring())
+  hook.Run('PlayerSpawn', p)
+end
+
+---------------------------------------------------------------------------
+-- players
+---------------------------------------------------------------------------
+local function playerInfoMsg(p)
+  return W:reset():u8(proto.S_PLAYERINFO):u16(p.id):str(p.name):str(p.model):tostring()
+end
+
+local function findPlayer(q)
+  local n = tonumber(q)
+  if n and sv.players[n] then return sv.players[n] end
+  for _, p in pairs(sv.players) do
+    if p.name:lower():find(q:lower(), 1, true) then return p end
+  end
+end
+
+local function onConnect(peer)
+  local id = peer:index()
+  local count = 0
+  for _ in pairs(sv.players) do count = count + 1 end
+  if count >= maxplayers:int() then
+    peer:disconnect_later(1)
+    return
+  end
+  peer:timeout(32, 5000, 15000)
+  local p = {
+    id = id, peer = peer, name = 'player' .. id, model = 'cosmicperson', ready = false,
+    cmds = {}, lastSeq = 0, weapon = 1, health = 100, nextFire = 0, simTime = 0,
+    voiceUntil = 0, kills = 0, deaths = 0, joinTime = sv.time,
+  }
+  sv.players[id] = p
+  con.printf('client %d connecting from %s', id, tostring(peer))
+end
+
+local function onDisconnect(peer)
+  local id = peer:index()
+  local p = sv.players[id]
+  if not p then return end
+  sv.players[id] = nil
+  if p.collider then p.collider:destroy() end
+  con.printf('%s (%d) left', p.name, id)
+  hook.Run('PlayerDisconnected', p)
+  if p.ready then
+    broadcast(W:reset():u8(proto.S_PLAYERLEAVE):u16(id):tostring())
+    chatAll(0, p.name .. ' left the server')
+  end
+end
+
+local function sanitizeName(s)
+  s = (s or ''):gsub('[%c]', ''):sub(1, 32)
+  if s:match('^%s*$') then s = 'player' end
+  return s
+end
+
+local function sanitizeModel(s)
+  s = (s or ''):gsub('[^%w_%-%.]', ''):sub(1, 64)
+  if s == '' then s = 'cosmicperson' end
+  return s
+end
+
+local function onHello(p, r)
+  local version = r:u16()
+  local name, model = r:str(), r:str()
+  if version ~= proto.VERSION then
+    msgPrint(p, string.format('Protocol mismatch: server %d, client %d', proto.VERSION, version))
+    p.peer:disconnect_later(2)
+    return
+  end
+  p.name, p.model = sanitizeName(name), sanitizeModel(model)
+  -- player collider (kinematic, pushes props; ignored by movement casts)
+  p.collider = sv.world:newCapsuleCollider(0, -100, 0, pm.RADIUS, pm.HEIGHT - 2 * pm.RADIUS)
+  p.collider:setKinematic(true)
+  p.collider:setTag('player')
+  spawnPlayer(p)
+
+  -- welcome: id, tickrate, tick, level
+  send(p, W:reset():u8(proto.S_WELCOME):u16(p.id):u16(vars.tickrate:int()):u32(sv.tick):str(sv.level.name):str(hostname.value):tostring())
+  for name, v in pairs(con.vars) do
+    if v.flags.replicated then send(p, convarMsg(v)) end
+  end
+  for _, other in pairs(sv.players) do
+    if other.ready then send(p, playerInfoMsg(other)) end
+  end
+  p.ready = true
+  broadcast(playerInfoMsg(p))
+  con.printf('%s (%d) joined', p.name, p.id)
+  hook.Run('PlayerInitialSpawn', p)
+  chatAll(0, p.name .. ' joined the server')
+end
+
+---------------------------------------------------------------------------
+-- weapons / hitscan with lag compensation
+---------------------------------------------------------------------------
+local function positionAt(p, tick)
+  local h = p.history
+  if not h or #h == 0 then return p.state.x, p.state.y, p.state.z end
+  if tick >= h[#h].tick then local e = h[#h] return e.x, e.y, e.z end
+  for i = #h, 2, -1 do
+    local a, b = h[i - 1], h[i]
+    if a.tick <= tick and tick <= b.tick then
+      local t = (tick - a.tick) / math.max(b.tick - a.tick, 1e-6)
+      if a.dead or b.dead then return b.x, b.y, b.z, b.dead end
+      return util.lerp(a.x, b.x, t), util.lerp(a.y, b.y, t), util.lerp(a.z, b.z, t)
+    end
+  end
+  local e = h[1]
+  return e.x, e.y, e.z, e.dead
+end
+
+local function damage(victim, attacker, amount)
+  if victim.state.dead then return end
+  victim.health = math.max(0, victim.health - amount)
+  broadcast(W:reset():u8(proto.S_EVENT):u8(proto.EV_DAMAGE):u16(victim.id):u16(attacker and attacker.id or 0):u8(amount):u8(victim.health):tostring())
+  if victim.health <= 0 then
+    victim.state.dead = true
+    victim.respawnAt = sv.time + respawnTime:num()
+    victim.deaths = victim.deaths + 1
+    if attacker and attacker ~= victim then attacker.kills = attacker.kills + 1 end
+    broadcast(W:reset():u8(proto.S_EVENT):u8(proto.EV_DEATH):u16(victim.id):u16(attacker and attacker.id or 0):tostring())
+    con.printf('%s killed %s', attacker and attacker.name or 'world', victim.name)
+    hook.Run('PlayerDeath', victim, attacker)
+  end
+end
+
+local function fire(p, cmd, w)
+  local s = p.state
+  local ox, oy, oz = s.x, s.y + pm.EYE, s.z
+  local spread = w.spread or 0
+  local yaw = cmd.yaw + (lovr.math.random() - .5) * spread * 2
+  local pitch = cmd.pitch + (lovr.math.random() - .5) * spread * 2
+  local dx, dy, dz = util.viewDir(yaw, pitch)
+  local range = w.range or 200
+
+  -- world + props
+  local ex, ey, ez = ox + dx * range, oy + dy * range, oz + dz * range
+  local hitDist, hitCollider, nx, ny, nz = range, nil, 0, 0, 0
+  local c, shape, hx, hy, hz, hnx, hny, hnz = sv.world:raycast(ox, oy, oz, ex, ey, ez, 'world prop')
+  if c then
+    hitDist = math.sqrt((hx - ox) ^ 2 + (hy - oy) ^ 2 + (hz - oz) ^ 2)
+    hitCollider, nx, ny, nz = c, hnx, hny, hnz
+  end
+
+  -- players, rewound to what the shooter saw
+  local viewTick = sv.tick
+  if lagcomp:bool() and cmd.viewTick and cmd.viewTick > 0 then
+    local minTick = sv.tick - maxunlag:num() * vars.tickrate:num()
+    viewTick = util.clamp(cmd.viewTick, minTick, sv.tick)
+  end
+  local hitPlayer
+  for _, o in pairs(sv.players) do
+    if o ~= p and o.ready and not o.state.dead then
+      local x, y, z, wasDead = positionAt(o, viewTick)
+      if not wasDead then
+        local t = util.rayCapsule(ox, oy, oz, dx, dy, dz, hitDist, x, y + pm.RADIUS, y + pm.HEIGHT - pm.RADIUS, z, pm.RADIUS + 0.05)
+        if t and t < hitDist then hitDist, hitPlayer = t, o end
+      end
+    end
+  end
+
+  local kind = 0
+  if hitPlayer then
+    kind = 2
+    local headY = select(2, positionAt(hitPlayer, viewTick)) + pm.HEIGHT - 0.25
+    local amount = w.damage
+    if oy + dy * hitDist > headY then amount = amount * 2 end -- headshot
+    damage(hitPlayer, p, math.floor(amount))
+  elseif hitCollider then
+    kind = 1
+    if hitCollider:getTag() == 'prop' then
+      hitCollider:applyLinearImpulse(dx * 25, dy * 25, dz * 25, ox + dx * hitDist, oy + dy * hitDist, oz + dz * hitDist)
+    end
+  end
+  local tx, ty, tz = ox + dx * hitDist, oy + dy * hitDist, oz + dz * hitDist
+  broadcast(W:reset():u8(proto.S_EVENT):u8(proto.EV_SHOT):u16(p.id)
+    :f32(ox):f32(oy):f32(oz):f32(tx):f32(ty):f32(tz):u8(kind):tostring(), proto.CH_RELIABLE)
+end
+
+---------------------------------------------------------------------------
+-- usercmd processing
+---------------------------------------------------------------------------
+local function runCmd(p, cmd, dt)
+  local s = p.state
+  local w = weapons.byId[cmd.weapon]
+  if w then p.weapon = cmd.weapon end
+  p.yaw, p.pitch = cmd.yaw, util.clamp(cmd.pitch, -1.55, 1.55)
+  p.buttons = cmd.buttons
+  p.simTime = p.simTime + dt
+
+  if s.dead then
+    if bit.band(cmd.buttons, proto.IN_JUMP) ~= 0 and p.respawnAt and sv.time >= p.respawnAt then
+      p.respawnAt = nil
+      spawnPlayer(p)
+    end
+    return
+  end
+
+  local touched = pm.move(sv.world, s, cmd, dt)
+  -- shove props we walked into
+  for _, t in ipairs(touched) do
+    local c = t[1]
+    if c:getTag() == 'prop' then
+      local speed = math.sqrt(s.vx * s.vx + s.vz * s.vz) + 1
+      c:applyLinearImpulse(-t[2] * speed * 4, 0.5, -t[4] * speed * 4)
+    end
+  end
+
+  -- weapons
+  w = weapons.byId[p.weapon]
+  local ammo = w and p.ammo and p.ammo[w.id]
+  if p.reloadWeapon and p.reloadWeapon ~= p.weapon then p.reloadUntil, p.reloadWeapon = nil, nil end
+  if p.reloadUntil and p.simTime >= p.reloadUntil then
+    local a = p.ammo[p.reloadWeapon]
+    local take = math.min(weapons.byId[p.reloadWeapon].clip - a.clip, a.reserve)
+    a.clip, a.reserve = a.clip + take, a.reserve - take
+    p.reloadUntil, p.reloadWeapon = nil, nil
+  end
+  local wantReload = bit.band(cmd.buttons, proto.IN_RELOAD) ~= 0 or (ammo and ammo.clip == 0)
+  if ammo and wantReload and not p.reloadUntil and ammo.clip < w.clip and ammo.reserve > 0 then
+    p.reloadUntil, p.reloadWeapon = p.simTime + w.reload, w.id
+  end
+  local attack = bit.band(cmd.buttons, proto.IN_ATTACK) ~= 0
+  if w and w.damage and attack and p.simTime >= p.nextFire and (w.automatic or not p.attackHeld)
+    and not p.reloadUntil and (not ammo or ammo.clip > 0) then
+    p.nextFire = p.simTime + w.delay
+    if ammo then ammo.clip = ammo.clip - 1 end
+    fire(p, cmd, w)
+  end
+  p.attackHeld = attack
+end
+
+local function onCmds(p, r)
+  local n = r:u8()
+  for _ = 1, n do
+    local cmd = proto.readCmd(r)
+    if cmd.seq > p.lastSeq then
+      p.cmds[#p.cmds + 1] = cmd
+      p.lastSeq = cmd.seq
+    end
+  end
+  table.sort(p.cmds, function(a, b) return a.seq < b.seq end)
+end
+
+---------------------------------------------------------------------------
+-- messages
+---------------------------------------------------------------------------
+local handlers = {}
+
+handlers[proto.C_CMD] = onCmds
+
+handlers[proto.C_CHAT] = function(p, r)
+  local text = r:str():gsub('[%c]', ''):sub(1, 200)
+  if text == '' then return end
+  local replaced = hook.Run('PlayerSay', p, text)
+  if replaced == '' or replaced == false then return end
+  if type(replaced) == 'string' then text = replaced end
+  con.printf('%s: %s', p.name, text)
+  chatAll(p.id, text)
+end
+
+handlers[proto.C_VOICE] = function(p, r)
+  local seq = r:u16()
+  local payload = r:rest()
+  p.voiceUntil = sv.time + 0.25
+  local msg = W:reset():u8(proto.S_VOICE):u16(p.id):u16(seq):raw(payload):tostring()
+  local range = voiceRange:num()
+  for _, o in pairs(sv.players) do
+    if o ~= p and o.ready then
+      local ok = true
+      if range > 0 then
+        local dx, dy, dz = o.state.x - p.state.x, o.state.y - p.state.y, o.state.z - p.state.z
+        ok = dx * dx + dy * dy + dz * dz < range * range
+      end
+      if ok then send(o, msg, proto.CH_VOICE, 'unreliable') end
+    end
+  end
+end
+
+handlers[proto.C_SETINFO] = function(p, r)
+  local key, value = r:str(), r:str()
+  if key == 'name' then
+    local old = p.name
+    p.name = sanitizeName(value)
+    if old ~= p.name then chatAll(0, old .. ' is now known as ' .. p.name) end
+  elseif key == 'model' then
+    p.model = sanitizeModel(value)
+  elseif key == 'cmd' then
+    -- client-issued server commands (kill, noclip)
+    if value == 'kill' then damage(p, p, 1000)
+    elseif value == 'noclip' then
+      if vars.cheats:bool() then
+        p.state.noclip = not p.state.noclip
+        msgPrint(p, 'noclip ' .. (p.state.noclip and 'ON' or 'OFF'))
+      else
+        msgPrint(p, 'noclip requires sv_cheats 1')
+      end
+    end
+    return
+  end
+  broadcast(playerInfoMsg(p))
+end
+
+handlers[proto.C_RCON] = function(p, r)
+  local pass, cmd = r:str(), r:str()
+  if rconPassword.value == '' or pass ~= rconPassword.value then
+    msgPrint(p, 'Bad rcon password')
+    con.printf('bad rcon from %s', p.name)
+    return
+  end
+  con.printf('rcon from %s: %s', p.name, cmd)
+  rconCapture = {}
+  con.exec(cmd, 'rcon')
+  local out = table.concat(rconCapture, '\n')
+  rconCapture = nil
+  if out ~= '' then msgPrint(p, out) end
+end
+
+local function onReceive(peer, data)
+  sv.stats.inBytes = sv.stats.inBytes + #data
+  local p = sv.players[peer:index()]
+  if not p then return end
+  local r = proto.reader(data)
+  local ok, err = pcall(function()
+    local t = r:u8()
+    if t == proto.C_HELLO then
+      if not p.ready then onHello(p, r) end
+    elseif p.ready and handlers[t] then
+      handlers[t](p, r)
+    end
+  end)
+  if not ok then con.printf('bad packet from %d: %s', p.id, tostring(err)) end
+end
+
+---------------------------------------------------------------------------
+-- snapshots
+---------------------------------------------------------------------------
+local function writeSnapshot(w, p)
+  w:reset():u8(proto.S_SNAPSHOT):u32(sv.tick):u32(p.lastProcessed or 0)
+  w:f32(sv.stats.tickrate):f32(sv.stats.frameMs)
+  -- own authoritative movement state (full precision for prediction)
+  local s = p.state
+  w:f32(s.x):f32(s.y):f32(s.z):f32(s.vx):f32(s.vy):f32(s.vz)
+  local own = (s.onground and 1 or 0) + (s.jumpheld and 2 or 0) + (s.dead and 4 or 0) + (s.noclip and 8 or 0)
+  w:u8(own):u8(p.health)
+  local am = p.ammo and p.ammo[p.weapon]
+  w:u8(am and am.clip or 255):u16(am and am.reserve or 0):u8(p.reloadUntil and 1 or 0)
+  -- everyone (including self, for consistency)
+  local count = 0
+  for _, o in pairs(sv.players) do if o.ready then count = count + 1 end end
+  w:u8(count)
+  for _, o in pairs(sv.players) do
+    if o.ready then
+      local os = o.state
+      local flags = (os.onground and proto.PF_ONGROUND or 0) + (os.dead and proto.PF_DEAD or 0) + (sv.time < o.voiceUntil and proto.PF_TALKING or 0)
+      w:u16(o.id):f32(os.x):f32(os.y):f32(os.z)
+      w:fx16(os.vx, 100):fx16(os.vy, 100):fx16(os.vz, 100)
+      w:angle(o.yaw or 0):fx16(o.pitch or 0, 10000)
+      w:u8(flags):u8(o.weapon or 1):u8(o.health or 0)
+      w:u16(o.kills):u16(o.deaths)
+      w:u16(math.min(65535, math.floor((o.peer:round_trip_time() or 0))))
+    end
+  end
+  w:u16(#sv.props)
+  for _, pr in ipairs(sv.props) do
+    local x, y, z, a, ax, ay, az = pr.collider:getPose()
+    local q = quat(a, ax, ay, az)
+    w:u16(pr.id):u8(pr.kind == 'ball' and 1 or 0):u8(math.floor(pr.size * 100))
+    w:f32(x):f32(y):f32(z)
+    w:fx16(q.x, 32767):fx16(q.y, 32767):fx16(q.z, 32767):fx16(q.w, 32767)
+  end
+  return w:tostring()
+end
+
+---------------------------------------------------------------------------
+-- tick
+---------------------------------------------------------------------------
+local function simulate(dt)
+  sv.tick = sv.tick + 1
+  sv.time = sv.time + dt
+  timer.update(sv.time)
+  hook.Run('Tick', dt)
+
+  for _, p in pairs(sv.players) do
+    if p.ready then
+      -- run queued commands (bounded so a flood can't speedhack)
+      local budget = 8
+      while #p.cmds > 0 and budget > 0 do
+        local cmd = table.remove(p.cmds, 1)
+        runCmd(p, cmd, dt)
+        p.lastProcessed = cmd.seq
+        budget = budget - 1
+      end
+      if #p.cmds > 16 then p.cmds = {} end
+
+      if p.state.dead and p.respawnAt and forceRespawn:num() > 0 and sv.time >= p.respawnAt + forceRespawn:num() then
+        p.respawnAt = nil
+        spawnPlayer(p)
+      end
+      if p.state.y < -100 then spawnPlayer(p) end
+
+      local s = p.state
+      if p.collider then
+        if s.dead or s.noclip then
+          p.collider:setPosition(0, -1000 - p.id * 3, 0)
+        else
+          p.collider:moveKinematic(s.x, s.y + pm.HEIGHT / 2, s.z, math.pi / 2, 1, 0, 0, dt)
+        end
+      end
+    end
+  end
+
+  sv.world:update(dt)
+
+  for _, pr in ipairs(sv.props) do
+    local x, y, z = pr.collider:getPosition()
+    if y < -60 then
+      pr.collider:setPosition(pr.spawn.x, pr.spawn.y + 2, pr.spawn.z)
+      pr.collider:setLinearVelocity(0, 0, 0)
+      pr.collider:setAngularVelocity(0, 0, 0)
+    end
+  end
+
+  -- history for lag compensation
+  local keep = math.ceil(maxunlag:num() * vars.tickrate:num()) + 4
+  for _, p in pairs(sv.players) do
+    if p.ready then
+      local h = p.history
+      h[#h + 1] = { tick = sv.tick, x = p.state.x, y = p.state.y, z = p.state.z, dead = p.state.dead }
+      while #h > keep do table.remove(h, 1) end
+    end
+  end
+
+  -- snapshots
+  local every = 1
+  if snaprate:num() > 0 then every = math.max(1, math.floor(vars.tickrate:num() / snaprate:num() + .5)) end
+  if sv.tick % every == 0 then
+    local w = proto.writer(2048)
+    for _, p in pairs(sv.players) do
+      if p.ready then send(p, writeSnapshot(w, p), proto.CH_STATE, 'unreliable') end
+    end
+  end
+end
+
+---------------------------------------------------------------------------
+-- console commands
+---------------------------------------------------------------------------
+con.luaenv = setmetatable({ sv = sv, con = con, players = sv.players }, { __index = _G })
+
+con.cmd('status', function()
+  con.printf('hostname: %s', hostname.value)
+  con.printf('map     : %s   tick %d   tickrate %.1f/%d   frame %.2fms (max %.2fms)', sv.level.name, sv.tick, sv.stats.tickrate, vars.tickrate:int(), sv.stats.frameMs, sv.stats.frameMsMax)
+  con.printf('uptime  : %s   net in %.1f KB/s out %.1f KB/s', util.fmtTime(sv.time), sv.stats.inRate or 0, sv.stats.outRate or 0)
+  con.printf('%-4s %-20s %-6s %-6s %-5s %s', 'id', 'name', 'ping', 'hp', 'k/d', 'address')
+  for id, p in pairs(sv.players) do
+    con.printf('%-4d %-20s %-6d %-6d %d/%d  %s', id, p.name, p.peer:round_trip_time() or 0, p.health or 0, p.kills, p.deaths, tostring(p.peer))
+  end
+end, 'Show server status')
+
+con.cmd('say', function(args, rest) serverSay(rest) end, 'Chat as the server')
+
+con.cmd('kick', function(args)
+  local p = findPlayer(args[1] or '')
+  if not p then return con.print('no such player') end
+  msgPrint(p, 'Kicked: ' .. (args[2] or 'bye'))
+  p.peer:disconnect_later(3)
+end, 'kick <id|name> [reason]')
+
+con.cmd('slay', function(args)
+  local p = findPlayer(args[1] or '')
+  if p then damage(p, nil, 1000) end
+end, 'slay <id|name>')
+
+con.cmd('resetprops', function() spawnProps() end, 'Respawn physics props')
+
+con.cmd('quit', function() lovr.event.quit(0) end, 'Stop the server')
+con.cmds.exit = con.cmds.quit
+
+---------------------------------------------------------------------------
+-- stdin REPL thread
+---------------------------------------------------------------------------
+local stdinThread = [[
+  local lovr = { thread = require 'lovr.thread' }
+  local channel = lovr.thread.getChannel('stdin')
+  while true do
+    local line = io.read('*l')
+    if not line then break end
+    channel:push(line)
+  end
+]]
+
+---------------------------------------------------------------------------
+-- main loop (overrides lovr.run: no graphics, fixed tick)
+---------------------------------------------------------------------------
+function lovr.load(args)
+  -- +convar value pairs on the command line, Source style
+  local i = 1
+  local pending = {}
+  while i <= #args do
+    local a = args[i]
+    if a:sub(1, 1) == '+' then
+      local parts = { a:sub(2) }
+      i = i + 1
+      while i <= #args and args[i]:sub(1, 1) ~= '+' and args[i]:sub(1, 1) ~= '-' do parts[#parts + 1] = args[i] i = i + 1 end
+      pending[#pending + 1] = table.concat(parts, ' ')
+    else
+      i = i + 1
+    end
+  end
+  if lovr.filesystem.isFile('cfg/server.cfg') then con.exec('exec server') end
+  for _, line in ipairs(pending) do con.exec(line, 'server') end
+
+  sv.level = level.load(level.default)
+  sv.world = sv.level.world
+  vars.sky:set(sv.level.def.sky or vars.sky.value)
+  spawnProps()
+
+  local addr = '*:' .. port:int()
+  local host, err = enet.host_create(addr, 64, proto.CHANNELS)
+  if not host then error('could not listen on ' .. addr .. ': ' .. tostring(err)) end
+  sv.host = host
+  con.printf('mesta server "%s" on UDP %s, tickrate %d, map %s', hostname.value, addr, vars.tickrate:int(), sv.level.name)
+  con.print('type "help" or "status"; "lua <code>" / "= expr" for a Lua REPL')
+
+  local ok = pcall(function() lovr.thread.newThread(stdinThread):start() end)
+  if not ok then con.print('(no stdin console)') end
+end
+
+function lovr.run()
+  if lovr.load then lovr.load(arg) end
+  local timer = lovr.timer
+  local stdin = lovr.thread.getChannel('stdin')
+  local nextTick = timer.getTime()
+  local secondStart, ticksThisSecond, frameAccum, frameMax = timer.getTime(), 0, 0, 0
+  local lastIn, lastOut = 0, 0
+
+  return function()
+    -- events from lovr (quit)
+    for name, a, b in lovr.event.poll() do
+      if name == 'threaderror' then con.print('thread error: ' .. tostring(b)) end
+      if name == 'quit' then
+        for _, p in pairs(sv.players) do p.peer:disconnect_now(0) end
+        sv.host:flush()
+        return a or 0
+      end
+    end
+
+    -- console input
+    local line = stdin:pop()
+    while line do
+      local ok, err = pcall(con.exec, line, 'server')
+      if not ok then con.print(err) end
+      line = stdin:pop()
+    end
+
+    local interval = 1 / vars.tickrate:num()
+    -- network: wait until the next tick is due
+    local now = timer.getTime()
+    local waitMs = math.floor((nextTick - now) * 1000)
+    local event = sv.host:service(math.max(0, math.min(waitMs, 5)))
+    while event do
+      if event.type == 'connect' then onConnect(event.peer)
+      elseif event.type == 'disconnect' then onDisconnect(event.peer)
+      elseif event.type == 'receive' then onReceive(event.peer, event.data) end
+      event = sv.host:service(0)
+    end
+
+    now = timer.getTime()
+    if now >= nextTick then
+      local t0 = now
+      simulate(interval)
+      sv.host:flush()
+      local ms = (timer.getTime() - t0) * 1000
+      frameAccum = frameAccum + ms
+      frameMax = math.max(frameMax, ms)
+      ticksThisSecond = ticksThisSecond + 1
+      nextTick = nextTick + interval
+      -- fell way behind (debugger, hitch): don't try to catch up forever
+      if now - nextTick > 0.25 then nextTick = now + interval end
+    end
+
+    if now - secondStart >= 1 then
+      local elapsed = now - secondStart
+      sv.stats.tickrate = ticksThisSecond / elapsed
+      sv.stats.frameMs = ticksThisSecond > 0 and frameAccum / ticksThisSecond or 0
+      sv.stats.frameMsMax = frameMax
+      sv.stats.inRate = (sv.stats.inBytes - lastIn) / 1024 / elapsed
+      sv.stats.outRate = (sv.stats.outBytes - lastOut) / 1024 / elapsed
+      lastIn, lastOut = sv.stats.inBytes, sv.stats.outBytes
+      secondStart, ticksThisSecond, frameAccum, frameMax = now, 0, 0, 0
+    end
+  end
+end

@@ -1,0 +1,265 @@
+-- Client entry: lovr callbacks -> input, network, rendering, HUD, console.
+local con = require 'shared.convar'
+local vars = require 'shared.vars'
+local proto = require 'shared.proto'
+local weapons = require 'shared.weapons'
+local ui = require 'client.ui'
+local console = require 'client.console'
+local input = require 'client.input'
+local cl = require 'client.game'
+local voice = require 'client.voice'
+local sounds = require 'client.sounds'
+local sky = require 'client.sky'
+local view = require 'client.view'
+local hud = require 'client.hud'
+
+local autoconnect = con.var({ name = 'cl_autoconnect', default = 1, flags = { archive = true }, help = 'Connect to cl_defaultserver on startup' })
+local defaultServer = con.var({ name = 'cl_defaultserver', default = 'localhost:' .. proto.DEFAULT_PORT, flags = { archive = true }, help = 'Server to auto-connect to' })
+local autoshot = con.var({ name = 'cl_autoscreenshot', default = 0, help = 'Take a screenshot after N seconds (testing)' })
+local botVar = con.var({ name = 'cl_bot', default = 0, help = 'Walk around, jump and shoot on its own (testing)' })
+local autoquit = con.var({ name = 'cl_autoquit', default = 0, help = 'Quit after N seconds (testing)' })
+local fpsMax = con.var({ name = 'fps_max', default = 300, flags = { archive = true }, help = 'Frame rate cap (0 = none)' })
+
+con.luaenv = setmetatable({ cl = cl, con = con, view = view, hud = hud }, { __index = _G })
+
+local CONFIG = 'config.cfg'
+
+local function saveConfig()
+  con.save(CONFIG)
+  local existing = lovr.filesystem.read(CONFIG) or ''
+  lovr.filesystem.write(CONFIG, existing .. table.concat(input.saveLines(), '\n') .. '\n')
+end
+
+con.cmd('quit', function() lovr.event.quit() end, 'Quit')
+con.cmds.exit = con.cmds.quit
+con.cmd('host_writeconfig', function() saveConfig() con.print('saved ' .. CONFIG) end, 'Save config.cfg')
+con.cmd('screenshot', function() view.wantScreenshot = true end, 'Save a screenshot')
+con.cmd('clear', function() console.lines = {} end, 'Clear console')
+con.cmd('toggleconsole', function() console.toggle() end, 'Toggle console')
+
+-- events that touch both view and hud
+local viewShot = cl.events.shot
+cl.events.shot = function(shooter, ...)
+  viewShot(shooter, ...)
+  local hit = select(7, ...)
+  if shooter == cl.myId and hit == 2 then hud.hitmarker = lovr.timer.getTime() end
+end
+local viewDamage = cl.events.damage
+cl.events.damage = function(victim, ...)
+  viewDamage(victim, ...)
+  if victim == cl.myId then hud.flash = 1 end
+end
+
+---------------------------------------------------------------------------
+function lovr.load(args)
+  ui.init()
+  sounds.init()
+  voice.init()
+  view.init()
+
+  con.print('mesta client - lovr ' .. table.concat({ lovr.getVersion() }, '.', 1, 3))
+  con.load(CONFIG)
+  if lovr.filesystem.isFile('cfg/autoexec.cfg') then con.exec('exec autoexec') end
+
+  -- +convar value / +connect host style command line
+  local i, connectTo = 1, nil
+  while i <= #args do
+    local a = args[i]
+    if a:sub(1, 1) == '+' then
+      local parts = { a:sub(2) }
+      i = i + 1
+      while i <= #args and args[i]:sub(1, 1) ~= '+' and args[i]:sub(1, 1) ~= '-' do parts[#parts + 1] = args[i] i = i + 1 end
+      if parts[1] == 'connect' then connectTo = parts[2] or defaultServer.value
+      else con.exec(table.concat(parts, ' ')) end
+    else
+      i = i + 1
+    end
+  end
+
+  if connectTo then cl.connect(connectTo)
+  elseif autoconnect:bool() then cl.connect(defaultServer.value) end
+
+  input.capture(true)
+  hook.Run('Initialize')
+end
+
+function lovr.quit()
+  saveConfig()
+  cl.disconnect('quit')
+end
+
+function lovr.focus(focused)
+  if not focused then input.capture(false) end
+end
+
+local function uiOpen() return console.open or hud.chatOpen end
+
+function lovr.keypressed(key, scancode, isrepeat)
+  if key == '`' or key == 'f1' or scancode == 41 then -- 41 = the key left of 1 on most layouts
+    console.toggle()
+    input.releaseAll()
+    input.capture(not console.open)
+    return
+  end
+  if console.open then console.keypressed(key) return end
+  if hud.chatOpen then hud.keypressed(key) if not hud.chatOpen then input.capture(true) end return end
+  if isrepeat then return end
+  if key == 'escape' then
+    if hud.selector and hud.selector.open then hud.closeSelector() return end
+    input.capture(not input.captured)
+    return
+  end
+  input.press(key)
+end
+
+function lovr.keyreleased(key)
+  if uiOpen() then return end
+  input.release(key)
+end
+
+function lovr.textinput(text)
+  if console.open then console.textinput(text)
+  elseif hud.chatOpen then hud.textinput(text) end
+end
+
+function lovr.mousepressed(x, y, button)
+  if uiOpen() then return end
+  if not input.captured then input.capture(true) return end
+  input.press(input.mouseKey(button))
+end
+
+function lovr.mousereleased(x, y, button)
+  input.release(input.mouseKey(button))
+end
+
+function lovr.mousemoved(x, y, dx, dy)
+  if uiOpen() then return end
+  input.mousemoved(dx, dy)
+end
+
+function lovr.wheelmoved(dx, dy)
+  if console.open then console.wheelmoved(dx, dy) return end
+  if uiOpen() then return end
+  local w = weapons.byId[cl.weapon]
+  if w and w.name == 'camera' and input.down('+attack2') then
+    view.cameraTargetZoom = math.max(0.1, math.min(1, (view.cameraTargetZoom or 1) * (dy > 0 and 0.85 or 1.18)))
+    return
+  end
+  if dy > 0 then input.press('mwheelup') input.release('mwheelup')
+  elseif dy < 0 then input.press('mwheeldown') input.release('mwheeldown') end
+end
+
+function lovr.filechanged(path)
+  if path:match('^shaders/sky/') then
+    local name = path:match('^shaders/sky/(.-)%.glsl$')
+    sky.reload(name ~= 'common' and name or nil)
+    con.print('reloaded ' .. path)
+  end
+end
+
+local lastFrame = lovr.timer.getTime()
+function lovr.update(dt)
+  -- camera weapon zoom
+  local w = weapons.byId[cl.weapon]
+  hud.camera = w and w.name == 'camera' and not cl.dead and cl.state == 'connected'
+  local target = 1
+  if hud.camera and input.down('+attack2') then target = view.cameraTargetZoom or 0.4 end
+  view.cameraZoom = view.cameraZoom + (target - view.cameraZoom) * math.min(dt * 10, 1)
+  hud.cameraZoom = view.cameraZoom
+  input.zoom = view.cameraZoom
+  hud.showpos = view.showpos:bool()
+  if hud.flash then hud.flash = math.max(0, hud.flash - dt * 2) end
+
+  local t = lovr.timer.getTime()
+  if autoshot:num() > 0 and t > autoshot:num() then autoshot:set(0) view.wantScreenshot = true end
+  if autoquit:num() > 0 and t > autoquit:num() then lovr.event.quit() end
+  if botVar:bool() and cl.state == 'connected' then
+    -- wander: walk forward, turn slowly, jump now and then, shoot when a player is near the crosshair
+    input.actions['+forward'] = true
+    input.actions['+jump'] = (t % 3) < 0.1 or cl.dead or nil
+    cl.weapon = 3
+    -- cl_bot 2: aim at the nearest player and shoot
+    local target, best
+    if botVar:int() >= 2 then
+      local mx, my, mz = cl.localPosition()
+      for id, p in pairs(cl.players) do
+        if id ~= cl.myId and p.rx and not p.dead then
+          local d = (p.rx - mx) ^ 2 + (p.rz - mz) ^ 2
+          if not best or d < best then best, target = d, p end
+        end
+      end
+      if target then
+        local dx, dy, dz = target.rx - mx, target.ry + 1.2 - (my + 1.62), target.rz - mz
+        input.yaw = math.atan2(-dx, -dz)
+        input.pitch = math.atan2(dy, math.sqrt(dx * dx + dz * dz))
+        input.actions['+forward'] = best > 64 or nil
+      end
+    end
+    if not target then input.yaw = input.yaw + math.sin(t * 0.5 + (cl.myId or 0)) * dt * 1.2 end
+    input.actions['+attack'] = (t % 0.4) < 0.2 or nil
+  end
+
+  timer.update(t)
+  hook.Run('Think', dt)
+  cl.update(dt)
+
+  -- spatial voice follows players' heads
+  voice.updatePositions(function(id)
+    local p = cl.players[id]
+    if p and p.rx then return p.rx, p.ry + 1.6, p.rz end
+  end)
+end
+
+local function savePass(texture, prefix)
+  local image = texture:getPixels()
+  lovr.filesystem.createDirectory('screenshots')
+  local name = string.format('screenshots/%s_%s_%03d.png', prefix, os.date('%Y%m%d_%H%M%S'), math.floor(lovr.timer.getTime() * 1000) % 1000)
+  lovr.filesystem.write(name, image:encode())
+  con.print('saved ' .. lovr.filesystem.getSaveDirectory() .. '/' .. name)
+end
+
+-- render the world into an offscreen texture (camera weapon photos / screenshots)
+local function capture(prefix, withHud)
+  local w, h = lovr.system.getWindowDimensions()
+  local tex = lovr.graphics.newTexture(w, h, { format = 'rgba8', usage = { 'render', 'transfer', 'sample' }, mipmaps = false })
+  local pass = lovr.graphics.newPass(tex)
+  pass:setClear(0, 0, 0, 1)
+  view.draw(pass, 0)
+  if withHud then hud.draw(pass, w, h, 0) end
+  lovr.graphics.submit(pass)
+  savePass(tex, prefix)
+end
+
+function lovr.draw(pass)
+  local now = lovr.timer.getTime()
+  local dt = now - lastFrame
+  lastFrame = now
+  local w, h = pass:getDimensions()
+
+  if view.takePhoto then
+    view.takePhoto = false
+    local ok, err = pcall(capture, 'photo', false)
+    if ok then sounds.play('shutter') hud.flash = 0 view.photoFlash = 1 else con.print('photo failed: ' .. tostring(err)) end
+  end
+  if view.wantScreenshot then
+    view.wantScreenshot = false
+    local ok, err = pcall(capture, 'screenshot', true)
+    if not ok then con.print('screenshot failed: ' .. tostring(err)) end
+  end
+
+  view.draw(pass, dt)
+  hud.draw(pass, w, h, dt)
+  if view.photoFlash and view.photoFlash > 0 then
+    ui.rect(pass, 0, 0, w, h, 1, 1, 1, view.photoFlash)
+    view.photoFlash = view.photoFlash - dt * 4
+  end
+  console.draw(pass, w, h)
+
+  -- frame cap
+  local cap = fpsMax:num()
+  if cap > 0 then
+    local target = 1 / cap
+    local spent = lovr.timer.getTime() - now
+    if spent < target then lovr.timer.sleep(target - spent) end
+  end
+end

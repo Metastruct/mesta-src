@@ -1,0 +1,548 @@
+-- Client game state + networking: connection, prediction/reconciliation of the local player,
+-- interpolation of everything else (Source style: render cl_interp behind the newest snapshot).
+local enet = require 'enet'
+local con = require 'shared.convar'
+local proto = require 'shared.proto'
+local pm = require 'shared.pmove'
+local level = require 'shared.level'
+local vars = require 'shared.vars'
+local util = require 'shared.util'
+local weapons = require 'shared.weapons'
+local input = require 'client.input'
+local voice = require 'client.voice'
+local avatar = require 'client.avatar'
+
+local cl = {
+  state = 'disconnected',
+  address = nil,
+  myId = nil,
+  tickrate = 66,
+  players = {},
+  props = {},
+  cmdSeq = 0,
+  cmds = {},
+  tickAccum = 0,
+  estTick = nil,
+  renderTick = 0,
+  latestTick = 0,
+  weapon = 1,
+  lastWeapon = 1,
+  health = 100,
+  dead = false,
+  effects = {},      -- tracers, impacts
+  events = {},       -- callbacks set by hud/view
+  chat = {},
+  killfeed = {},
+  stats = { inBytes = 0, outBytes = 0, snapshots = 0, predErrors = 0, lost = 0, snapTimes = {}, frameTimes = {} },
+  serverStats = { tickrate = 0, frameMs = 0 },
+  errorX = 0, errorY = 0, errorZ = 0,
+  hostname = '',
+}
+CL = cl
+
+local cl_interp = con.var({ name = 'cl_interp', default = 0.1, min = 0, max = 0.5, flags = { archive = true }, help = 'Interpolation delay, seconds' })
+local cl_interp_ratio = con.var({ name = 'cl_interp_ratio', default = 2, min = 1, max = 5, flags = { archive = true }, help = 'Snapshots to buffer (interp = max(cl_interp, ratio/updaterate))' })
+local cl_predict = con.var({ name = 'cl_predict', default = 1, help = 'Client-side movement prediction' })
+local cl_smoothtime = con.var({ name = 'cl_smoothtime', default = 0.1, help = 'Seconds to smooth out prediction errors' })
+local cl_extrapolate = con.var({ name = 'cl_extrapolate_amount', default = 0.25, help = 'Max seconds to extrapolate when snapshots are late' })
+local cl_showerror = con.var({ name = 'cl_showerror', default = 0, help = 'Print prediction errors' })
+local nameVar = con.var({ name = 'name', default = 'player', flags = { archive = true }, help = 'Your name' })
+local modelVar = con.var({ name = 'cl_playermodel', default = 'cosmicperson', flags = { archive = true }, help = 'Player model (see models)' })
+local rconPassword = con.var({ name = 'rcon_password', default = '', help = 'Password for rcon' })
+local fakelag = con.var({ name = 'net_fakelag', default = 0, help = 'Simulated extra latency in ms (both ways)' })
+local fakeloss = con.var({ name = 'net_fakeloss', default = 0, help = 'Simulated packet loss % for unreliable traffic' })
+
+local W = proto.writer(1024)
+
+---------------------------------------------------------------------------
+-- sending
+---------------------------------------------------------------------------
+local lagQueue = {}
+
+local function rawSend(data, channel, flag)
+  if not cl.peer then return end
+  cl.stats.outBytes = cl.stats.outBytes + #data
+  cl.peer:send(data, channel, flag)
+end
+
+local function send(data, channel, flag)
+  channel, flag = channel or proto.CH_RELIABLE, flag or 'reliable'
+  if flag ~= 'reliable' and fakeloss:num() > 0 and lovr.math.random() * 100 < fakeloss:num() then return end
+  if fakelag:num() > 0 then
+    lagQueue[#lagQueue + 1] = { t = lovr.timer.getTime() + fakelag:num() / 1000, data = data, channel = channel, flag = flag }
+  else
+    rawSend(data, channel, flag)
+  end
+end
+cl.send = send
+
+---------------------------------------------------------------------------
+-- level
+---------------------------------------------------------------------------
+function cl.loadLevel(name)
+  if cl.level and cl.level.name == name then return end
+  cl.level = level.load(name)
+  cl.world = cl.level.world
+  if cl.events.levelLoaded then cl.events.levelLoaded(cl.level) end
+end
+
+---------------------------------------------------------------------------
+-- connection
+---------------------------------------------------------------------------
+function cl.connect(address)
+  cl.disconnect()
+  address = address or 'localhost'
+  if not address:find(':') then address = address .. ':' .. proto.DEFAULT_PORT end
+  cl.address = address
+  cl.host = enet.host_create(nil, 1, proto.CHANNELS)
+  local ok, peer = pcall(cl.host.connect, cl.host, address, proto.CHANNELS)
+  if not ok or not peer then
+    con.print('connect failed: ' .. tostring(peer))
+    cl.host = nil
+    return
+  end
+  cl.peer = peer
+  cl.state = 'connecting'
+  cl.connectStart = lovr.timer.getTime()
+  con.printf('Connecting to %s...', address)
+end
+
+function cl.disconnect(reason)
+  if cl.peer then
+    cl.peer:disconnect_now(0)
+    cl.host:flush()
+  end
+  for id in pairs(cl.players) do voice.removeSpeaker(id) end
+  for _, pr in pairs(cl.props) do if pr.collider then pr.collider:destroy() end end
+  cl.peer, cl.host = nil, nil
+  if cl.state ~= 'disconnected' then con.print('Disconnected' .. (reason and (': ' .. reason) or '')) end
+  cl.state = 'disconnected'
+  cl.players, cl.props = {}, {}
+  cl.myId = nil
+  cl.estTick = nil
+  cl.pred, cl.predPrev = nil, nil
+end
+
+local function sendHello()
+  send(W:reset():u8(proto.C_HELLO):u16(proto.VERSION):str(nameVar.value):str(modelVar.value):tostring())
+end
+
+local function setInfo(key, value)
+  if cl.state == 'connected' then send(W:reset():u8(proto.C_SETINFO):str(key):str(value):tostring()) end
+end
+cl.setInfo = setInfo
+nameVar.onchange = function(v) setInfo('name', v.value) end
+modelVar.onchange = function(v) setInfo('model', v.value) end
+
+---------------------------------------------------------------------------
+-- players / snapshots
+---------------------------------------------------------------------------
+local function getPlayer(id)
+  local p = cl.players[id]
+  if not p then
+    p = { id = id, name = '?', model = 'cosmicperson', snaps = {}, health = 100, kills = 0, deaths = 0, ping = 0 }
+    cl.players[id] = p
+  end
+  return p
+end
+cl.getPlayer = getPlayer
+
+local function pushSnap(list, snap, maxCount)
+  list[#list + 1] = snap
+  while #list > (maxCount or 64) do table.remove(list, 1) end
+end
+
+-- interpolate a snapshot list at tick t. returns table or nil
+local function sample(list, t)
+  local n = #list
+  if n == 0 then return nil end
+  if t <= list[1].tick then return list[1], list[1], 0 end
+  for i = n, 2, -1 do
+    local a, b = list[i - 1], list[i]
+    if a.tick <= t and t <= b.tick then
+      return a, b, (t - a.tick) / math.max(b.tick - a.tick, 1e-6)
+    end
+  end
+  return list[n], list[n], (t - list[n].tick) -- beyond the end: frac is ticks past
+end
+cl.sample = sample
+
+local handlers = {}
+
+handlers[proto.S_WELCOME] = function(r)
+  cl.myId = r:u16()
+  cl.tickrate = r:u16()
+  local tick = r:u32()
+  local levelName = r:str()
+  cl.hostname = r:str()
+  cl.loadLevel(levelName)
+  cl.state = 'connected'
+  cl.estTick = tick
+  cl.cmdSeq, cl.cmds = 0, {}
+  con.printf('Connected to "%s" (map %s, tickrate %d, you are #%d)', cl.hostname, levelName, cl.tickrate, cl.myId)
+end
+
+handlers[proto.S_CONVAR] = function(r)
+  local name, value = r:str(), r:str()
+  local v = con.vars[name] or con.var({ name = name, default = value, flags = { replicated = true } })
+  v.flags.replicated = true
+  v:set(value, true)
+  if name == 'sv_tickrate' then cl.tickrate = tonumber(value) or cl.tickrate end
+end
+
+handlers[proto.S_PLAYERINFO] = function(r)
+  local id = r:u16()
+  local p = getPlayer(id)
+  local oldModel = p.model
+  p.name, p.model = r:str(), r:str()
+  if oldModel ~= p.model or not p.avatar then p.avatar = avatar.new(p.model) end
+end
+
+handlers[proto.S_PLAYERLEAVE] = function(r)
+  local id = r:u16()
+  cl.players[id] = nil
+  voice.removeSpeaker(id)
+end
+
+handlers[proto.S_CHAT] = function(r)
+  local id, text = r:u16(), r:str()
+  local p = cl.players[id]
+  local name = id == 0 and 'Server' or (p and p.name or ('#' .. id))
+  if hook.Run('OnPlayerChat', p, text, id == 0) == true then return end
+  table.insert(cl.chat, { time = lovr.timer.getTime(), name = name, text = text, server = id == 0 })
+  if #cl.chat > 50 then table.remove(cl.chat, 1) end
+  con.printf('%s: %s', name, text)
+end
+
+handlers[proto.S_PRINT] = function(r) con.print(r:str()) end
+
+handlers[proto.S_VOICE] = function(r)
+  local id, seq = r:u16(), r:u16()
+  voice.receive(id, r:rest())
+end
+
+handlers[proto.S_EVENT] = function(r)
+  local kind = r:u8()
+  if kind == proto.EV_SHOT then
+    local shooter = r:u16()
+    local ox, oy, oz, tx, ty, tz = r:f32(), r:f32(), r:f32(), r:f32(), r:f32(), r:f32()
+    local hit = r:u8()
+    if cl.events.shot then cl.events.shot(shooter, ox, oy, oz, tx, ty, tz, hit) end
+  elseif kind == proto.EV_DAMAGE then
+    local victim, attacker, amount, health = r:u16(), r:u16(), r:u8(), r:u8()
+    if cl.events.damage then cl.events.damage(victim, attacker, amount, health) end
+  elseif kind == proto.EV_DEATH then
+    local victim, attacker = r:u16(), r:u16()
+    local v, a = cl.players[victim], cl.players[attacker]
+    local entry = { time = lovr.timer.getTime(), victim = v and v.name or '?', attacker = a and a.name or nil }
+    table.insert(cl.killfeed, entry)
+    if #cl.killfeed > 6 then table.remove(cl.killfeed, 1) end
+    if cl.events.death then cl.events.death(victim, attacker) end
+  elseif kind == proto.EV_SPAWN then
+    local id = r:u16()
+    local p = cl.players[id]
+    if p then p.snaps = {} end -- don't interpolate across a teleport
+    if id == cl.myId then cl.pred = nil end
+  end
+end
+
+-- apply authoritative state + replay unacknowledged commands
+local function reconcile(s, ack)
+  if not cl.world then return end
+  local new = { x = s.x, y = s.y, z = s.z, vx = s.vx, vy = s.vy, vz = s.vz, onground = s.onground, jumpheld = s.jumpheld, dead = s.dead, noclip = s.noclip }
+  local interval = 1 / cl.tickrate
+  if cl_predict:bool() and not new.dead then
+    for seq = ack + 1, cl.cmdSeq do
+      local cmd = cl.cmds[seq % 256]
+      if cmd and cmd.seq == seq then pm.move(cl.world, new, cmd, interval) end
+    end
+  end
+  local old = cl.pred
+  if old and not old.dead and not new.dead then
+    local dx, dy, dz = old.x - new.x, old.y - new.y, old.z - new.z
+    local d2 = dx * dx + dy * dy + dz * dz
+    if d2 > 1e-6 then
+      cl.stats.predErrors = cl.stats.predErrors + 1
+      if cl_showerror:bool() then con.printf('prediction error %.3fm (ack %d)', math.sqrt(d2), ack) end
+      if d2 < 4 then
+        cl.errorX, cl.errorY, cl.errorZ = cl.errorX + dx, cl.errorY + dy, cl.errorZ + dz
+      end
+      if cl.predPrev then
+        cl.predPrev.x, cl.predPrev.y, cl.predPrev.z = cl.predPrev.x - dx, cl.predPrev.y - dy, cl.predPrev.z - dz
+      end
+    end
+  else
+    cl.predPrev = pm.copy(new)
+  end
+  cl.pred = new
+end
+
+handlers[proto.S_SNAPSHOT] = function(r)
+  local tick = r:u32()
+  local ack = r:u32()
+  if tick <= cl.latestTick and cl.latestTick - tick < 1000 then return end -- old
+  if cl.latestTick > 0 and tick > cl.latestTick + 1 then cl.stats.lost = cl.stats.lost + 0 end
+  local now = lovr.timer.getTime()
+  local st = cl.stats.snapTimes
+  st[#st + 1] = { t = now, tick = tick, gap = tick - cl.latestTick }
+  while #st > 0 and now - st[1].t > 2 do table.remove(st, 1) end
+  cl.latestTick = tick
+  cl.stats.snapshots = cl.stats.snapshots + 1
+  cl.serverStats.tickrate = r:f32()
+  cl.serverStats.frameMs = r:f32()
+
+  -- clock: keep our estimate of the server tick near the newest snapshot
+  if not cl.estTick or math.abs(cl.estTick - tick) > cl.tickrate * 0.5 then
+    cl.estTick = tick
+  else
+    cl.estTick = cl.estTick + (tick - cl.estTick) * 0.1
+  end
+
+  local own = { x = r:f32(), y = r:f32(), z = r:f32(), vx = r:f32(), vy = r:f32(), vz = r:f32() }
+  local flags = r:u8()
+  own.onground = bit.band(flags, 1) ~= 0
+  own.jumpheld = bit.band(flags, 2) ~= 0
+  own.dead = bit.band(flags, 4) ~= 0
+  own.noclip = bit.band(flags, 8) ~= 0
+  cl.health = r:u8()
+  cl.clip, cl.reserve, cl.reloading = r:u8(), r:u16(), r:u8() == 1
+  if cl.clip == 255 then cl.clip = nil end
+  cl.dead = own.dead
+  cl.lastAck = ack
+  reconcile(own, ack)
+
+  local count = r:u8()
+  local seen = {}
+  for _ = 1, count do
+    local id = r:u16()
+    local s = { tick = tick }
+    s.x, s.y, s.z = r:f32(), r:f32(), r:f32()
+    s.vx, s.vy, s.vz = r:fx16(100), r:fx16(100), r:fx16(100)
+    s.yaw, s.pitch = r:angle(), r:fx16(10000)
+    s.flags, s.weapon, s.health = r:u8(), r:u8(), r:u8()
+    local kills, deaths, ping = r:u16(), r:u16(), r:u16()
+    local p = getPlayer(id)
+    p.kills, p.deaths, p.ping, p.health = kills, deaths, ping, s.health
+    p.dead = bit.band(s.flags, proto.PF_DEAD) ~= 0
+    p.talking = bit.band(s.flags, proto.PF_TALKING) ~= 0
+    p.weapon = s.weapon
+    pushSnap(p.snaps, s)
+    seen[id] = true
+  end
+
+  local nprops = r:u16()
+  for _ = 1, nprops do
+    local id, kind, size = r:u16(), r:u8(), r:u8() / 100
+    local s = { tick = tick, x = r:f32(), y = r:f32(), z = r:f32() }
+    s.qx, s.qy, s.qz, s.qw = r:fx16(32767), r:fx16(32767), r:fx16(32767), r:fx16(32767)
+    local pr = cl.props[id]
+    if not pr then
+      pr = { id = id, kind = kind == 1 and 'ball' or 'crate', size = size, snaps = {} }
+      if cl.world then
+        if pr.kind == 'ball' then pr.collider = cl.world:newSphereCollider(s.x, s.y, s.z, size / 2)
+        else pr.collider = cl.world:newBoxCollider(s.x, s.y, s.z, size, size, size) end
+        pr.collider:setKinematic(true)
+        pr.collider:setTag('prop')
+      end
+      cl.props[id] = pr
+    end
+    pushSnap(pr.snaps, s, 32)
+    -- prediction collides with the newest known prop positions
+    if pr.collider then
+      pr.collider:setPose(s.x, s.y, s.z, quaternion.pack(s.qx, s.qy, s.qz, s.qw))
+    end
+  end
+end
+
+local function onReceive(data)
+  cl.stats.inBytes = cl.stats.inBytes + #data
+  local r = proto.reader(data)
+  local ok, err = pcall(function()
+    local t = r:u8()
+    local h = handlers[t]
+    if h then h(r) end
+  end)
+  if not ok then con.print('bad packet: ' .. tostring(err)) end
+end
+
+---------------------------------------------------------------------------
+-- per frame
+---------------------------------------------------------------------------
+local recvQueue = {}
+
+function cl.poll()
+  if not cl.host then return end
+  local now = lovr.timer.getTime()
+  -- fake lag (outgoing)
+  while #lagQueue > 0 and lagQueue[1].t <= now do
+    local q = table.remove(lagQueue, 1)
+    rawSend(q.data, q.channel, q.flag)
+  end
+  local ok, event = pcall(cl.host.service, cl.host, 0)
+  while ok and event do
+    if event.type == 'connect' then
+      con.print('Connection established, joining...')
+      sendHello()
+    elseif event.type == 'disconnect' then
+      cl.disconnect('connection lost')
+      return
+    elseif event.type == 'receive' then
+      if fakelag:num() > 0 then
+        recvQueue[#recvQueue + 1] = { t = now + fakelag:num() / 1000, data = event.data }
+      else
+        onReceive(event.data)
+      end
+    end
+    if not cl.host then return end
+    ok, event = pcall(cl.host.service, cl.host, 0)
+  end
+  while #recvQueue > 0 and recvQueue[1].t <= now do
+    onReceive(table.remove(recvQueue, 1).data)
+  end
+  if cl.state == 'connecting' and now - cl.connectStart > 10 then
+    con.print('Connection timed out')
+    cl.disconnect()
+  end
+end
+
+function cl.interpTicks()
+  local t = math.max(cl_interp:num(), cl_interp_ratio:num() / math.max(cl.updateRate or cl.tickrate, 1))
+  return t * cl.tickrate
+end
+
+-- build one usercmd from input
+local function makeCmd()
+  local fwd, side = 0, 0
+  if input.down('+forward') then fwd = fwd + 1 end
+  if input.down('+back') then fwd = fwd - 1 end
+  if input.down('+moveright') then side = side + 1 end
+  if input.down('+moveleft') then side = side - 1 end
+  local buttons = 0
+  if input.down('+jump') then buttons = bit.bor(buttons, proto.IN_JUMP) end
+  if input.down('+speed') then buttons = bit.bor(buttons, proto.IN_SPEED) end
+  if input.down('+duck') then buttons = bit.bor(buttons, proto.IN_DUCK) end
+  if input.down('+use') then buttons = bit.bor(buttons, proto.IN_USE) end
+  if input.down('+reload') then buttons = bit.bor(buttons, proto.IN_RELOAD) end
+  if cl.attackEnabled ~= false then
+    if input.down('+attack') then buttons = bit.bor(buttons, proto.IN_ATTACK) end
+    if input.down('+attack2') then buttons = bit.bor(buttons, proto.IN_ATTACK2) end
+  end
+  cl.cmdSeq = cl.cmdSeq + 1
+  return {
+    seq = cl.cmdSeq, buttons = buttons, yaw = input.yaw, pitch = input.pitch,
+    forward = fwd, side = side, weapon = cl.weapon, viewTick = cl.renderTick,
+  }
+end
+
+function cl.update(dt)
+  cl.poll()
+
+  -- updaterate estimate from snapshot arrivals
+  local st = cl.stats.snapTimes
+  if #st > 2 then cl.updateRate = (#st - 1) / math.max(st[#st].t - st[1].t, 1e-3) end
+
+  if cl.state ~= 'connected' then return end
+  if cl.estTick then cl.estTick = cl.estTick + dt * cl.tickrate end
+  cl.renderTick = (cl.estTick or 0) - cl.interpTicks()
+
+  -- fixed tick: create, predict and send usercmds
+  local interval = 1 / cl.tickrate
+  cl.tickAccum = cl.tickAccum + dt
+  if cl.tickAccum > 0.25 then cl.tickAccum = interval end
+  local made = 0
+  while cl.tickAccum >= interval do
+    cl.tickAccum = cl.tickAccum - interval
+    local cmd = makeCmd()
+    cl.cmds[cmd.seq % 256] = cmd
+    if cl.pred and cl.world and cl_predict:bool() then
+      cl.predPrev = pm.copy(cl.pred, cl.predPrev)
+      pm.move(cl.world, cl.pred, cmd, interval)
+    end
+    if cl.events.cmd then cl.events.cmd(cmd) end
+    hook.Run('Tick', cmd)
+    -- send this cmd plus the two before it (loss tolerance)
+    W:reset():u8(proto.C_CMD)
+    local n = math.min(3, cmd.seq)
+    W:u8(n)
+    for s = cmd.seq - n + 1, cmd.seq do proto.writeCmd(W, cl.cmds[s % 256]) end
+    send(W:tostring(), proto.CH_STATE, 'unreliable')
+    made = made + 1
+  end
+
+  -- decay prediction error smoothing
+  local k = math.exp(-dt / math.max(cl_smoothtime:num(), 1e-3) * 3)
+  cl.errorX, cl.errorY, cl.errorZ = cl.errorX * k, cl.errorY * k, cl.errorZ * k
+
+  -- voice
+  voice.update(dt, input.down('+voicerecord'), function(seq, payload)
+    send(W:reset():u8(proto.C_VOICE):u16(seq):raw(payload):tostring(), proto.CH_VOICE, 'unreliable')
+  end)
+end
+
+-- local player's render position (interpolated between predicted ticks + error smoothing)
+function cl.localPosition()
+  local p, q = cl.pred, cl.predPrev
+  if not p then
+    local me = cl.players[cl.myId]
+    if me and #me.snaps > 0 then local s = me.snaps[#me.snaps] return s.x, s.y, s.z end
+    return 0, 0, 0
+  end
+  q = q or p
+  local t = cl.tickAccum * cl.tickrate
+  return util.lerp(q.x, p.x, t) + cl.errorX, util.lerp(q.y, p.y, t) + cl.errorY, util.lerp(q.z, p.z, t) + cl.errorZ
+end
+
+-- interpolated remote player state at renderTick
+function cl.playerState(p)
+  local a, b, t = sample(p.snaps, cl.renderTick)
+  if not a then return nil end
+  if a == b then
+    -- extrapolate a little if snapshots are late
+    local secs = math.min(t / cl.tickrate, cl_extrapolate:num())
+    if secs < 0 then secs = 0 end
+    return a.x + a.vx * secs, a.y + (bit.band(a.flags, proto.PF_ONGROUND) ~= 0 and 0 or a.vy * secs), a.z + a.vz * secs, a.yaw, a.pitch, a
+  end
+  return util.lerp(a.x, b.x, t), util.lerp(a.y, b.y, t), util.lerp(a.z, b.z, t),
+    util.lerpAngle(a.yaw, b.yaw, t), util.lerp(a.pitch, b.pitch, t), b
+end
+
+function cl.propPose(pr)
+  local a, b, t = sample(pr.snaps, cl.renderTick)
+  if not a then return nil end
+  if a == b then return a.x, a.y, a.z, quaternion.pack(a.qx, a.qy, a.qz, a.qw) end
+  local qa, qb = quaternion.pack(a.qx, a.qy, a.qz, a.qw), quaternion.pack(b.qx, b.qy, b.qz, b.qw)
+  return util.lerp(a.x, b.x, t), util.lerp(a.y, b.y, t), util.lerp(a.z, b.z, t), qa:slerp(qb, t)
+end
+
+---------------------------------------------------------------------------
+-- commands
+---------------------------------------------------------------------------
+con.cmd('connect', function(args) cl.connect(args[1]) end, 'connect <host[:port]>')
+con.cmd('disconnect', function() cl.disconnect('user') end, 'Leave the server')
+con.cmd('retry', function() if cl.address then cl.connect(cl.address) end end, 'Reconnect to the last server')
+con.cmd('say', function(args, rest)
+  if rest == '' then return end
+  if cl.state ~= 'connected' then return con.print('not connected') end
+  send(W:reset():u8(proto.C_CHAT):str(rest):tostring())
+end, 'Send a chat message')
+con.cmd('kill', function() setInfo('cmd', 'kill') end, 'Suicide')
+con.cmd('noclip', function() setInfo('cmd', 'noclip') end, 'Fly (needs sv_cheats 1)')
+con.cmd('rcon', function(args, rest)
+  if cl.state ~= 'connected' then return con.print('not connected') end
+  send(W:reset():u8(proto.C_RCON):str(rconPassword.value):str(rest):tostring())
+end, 'rcon <command>: run a command on the server (needs rcon_password)')
+con.cmd('lua_sv', function(args, rest)
+  con.exec('rcon lua ' .. rest)
+end, 'Run Lua on the server via rcon')
+con.cmd('status', function()
+  con.printf('%s  map %s  tick %d  %s', cl.hostname, cl.level and cl.level.name or '-', cl.latestTick, cl.state)
+  for id, p in pairs(cl.players) do
+    con.printf('#%-3d %-20s ping %-4d hp %-3d %d/%d%s', id, p.name, p.ping or 0, p.health or 0, p.kills or 0, p.deaths or 0, id == cl.myId and '  (you)' or '')
+  end
+end, 'List players')
+con.cmd('models', function() con.print(table.concat(avatar.list(), ', ')) end, 'List player models')
+con.cmd('model', function(args)
+  if args[1] then modelVar:set(args[1]) else con.print('model <name>: ' .. table.concat(avatar.list(), ', ')) end
+end, 'Change player model')
+
+return cl

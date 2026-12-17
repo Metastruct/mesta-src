@@ -1,0 +1,79 @@
+-- Weapon registry shared by server (authoritative firing) and client (HUD, viewmodels, effects).
+-- Built-in: hands and camera. Everything else comes from addons via weapons.Register.
+--
+-- Definition fields:
+--   name, print, slot, pos, holdtype ('normal' | 'pistol' | 'camera')
+--   damage, delay, range, spread, automatic   hitscan firing (server authoritative) when damage is set
+--   clip, ammo, reload                        magazine size, starting reserve, reload seconds
+--   Draw(pass, m)                             client: draw the item at matrix m (world and view model)
+--   ViewOffset(m, bobx, boby, recoil, view)   client: place the view model relative to the eye
+--   muzzle = { x, y, z }                      client: muzzle flash position in item space
+-- Ids are assigned in registration order. Server and client load the same addons in the same
+-- order, so ids match on both sides (they go over the wire as one byte).
+local weapons = {}
+
+weapons.list = {}
+weapons.byId = {}
+weapons.byName = {}
+weapons.slots = {}
+weapons.SLOT_COUNT = 6
+
+local function rebuildSlots()
+  for k in pairs(weapons.slots) do weapons.slots[k] = nil end
+  for _, w in ipairs(weapons.list) do
+    weapons.slots[w.slot] = weapons.slots[w.slot] or {}
+    table.insert(weapons.slots[w.slot], w)
+  end
+  for _, s in pairs(weapons.slots) do table.sort(s, function(a, b) return a.pos < b.pos end) end
+end
+
+function weapons.Register(def)
+  assert(type(def.name) == 'string', 'weapon needs a name')
+  def.print = def.print or def.name
+  def.slot = math.max(1, math.min(weapons.SLOT_COUNT, def.slot or 1))
+  def.holdtype = def.holdtype or 'normal'
+  local old = weapons.byName[def.name]
+  if old then
+    -- re-registering (addon reload): keep the id and table identity
+    local id = old.id
+    for k in pairs(old) do old[k] = nil end
+    for k, v in pairs(def) do old[k] = v end
+    old.id = id
+    def = old
+  else
+    def.id = #weapons.list + 1
+    assert(def.id < 255, 'too many weapons')
+    weapons.list[def.id] = def
+    weapons.byId[def.id] = def
+    weapons.byName[def.name] = def
+  end
+  if not def.pos then
+    local n = 0
+    for _, w in ipairs(weapons.list) do if w.slot == def.slot and w ~= def then n = n + 1 end end
+    def.pos = n + 1
+  end
+  rebuildSlots()
+  return def
+end
+
+weapons.Register({ name = 'hands', print = 'Hands', slot = 1, pos = 1, holdtype = 'normal' })
+
+weapons.Register({
+  name = 'camera', print = 'Camera', slot = 1, pos = 2, holdtype = 'camera',
+  Draw = function(pass, m)
+    pass:setColor(0.12, 0.12, 0.13)
+    pass:box(mat4(m):translate(0, 0, -0.05):scale(0.14, 0.09, 0.06))
+    pass:setColor(0.05, 0.05, 0.06)
+    pass:cylinder(mat4(m):translate(0, 0, -0.11):scale(0.035, 0.035, 0.06))
+    pass:setColor(0.5, 0.6, 0.8)
+    pass:circle(mat4(m):translate(0, 0, -0.141):scale(0.025))
+    pass:setColor(0.8, 0.2, 0.2)
+    pass:box(mat4(m):translate(0.045, 0.05, -0.05):scale(0.02, 0.012, 0.02))
+  end,
+  ViewOffset = function(m, bx, by, recoil, view)
+    local zoomed = view.cameraZoom < 0.95
+    m:translate(zoomed and 0 or 0.16 + bx, zoomed and -0.25 or -0.15 + by, -0.3)
+  end,
+})
+
+return weapons

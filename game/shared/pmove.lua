@@ -1,0 +1,289 @@
+-- Player movement, Quake/Source style. Pure function of (state, cmd, dt, world) so the
+-- server (authoritative) and the client (prediction) produce the same result.
+--
+-- state: { x, y, z (feet), vx, vy, vz, onground, jumpheld }
+-- cmd:   { buttons, yaw, forward, side }
+local proto = require 'shared.proto'
+
+local pm = {}
+
+pm.RADIUS = 0.3
+pm.HEIGHT = 1.8
+pm.EYE = 1.62
+pm.STEP = 0.4
+pm.SKIN = 0.005
+pm.FILTER = 'world prop'
+
+-- tunables (overridden from replicated convars)
+pm.params = {
+  gravity = 16,
+  speed = 4.5,       -- walk
+  runspeed = 7.5,    -- +speed (shift)
+  accel = 10,
+  airaccel = 12,
+  airspeedcap = 0.8, -- Source's 30u air wishspeed cap -> strafe jumping works
+  friction = 5,
+  stopspeed = 2.5,
+  jumpspeed = 5.6,
+  maxspeed = 30,
+}
+
+local shapes = setmetatable({}, { __mode = 'k' })
+local function capsule(world)
+  local s = shapes[world]
+  if not s then
+    s = lovr.physics.newCapsuleShape(pm.RADIUS, pm.HEIGHT - 2 * pm.RADIUS)
+    shapes[world] = s
+  end
+  return s
+end
+pm.capsule = capsule
+
+local HALF = pm.HEIGHT / 2
+local ROT_A, ROT_X, ROT_Y, ROT_Z = math.pi / 2, 1, 0, 0 -- lovr capsules are Z aligned; stand it up
+
+-- cast the player capsule from feet position by (dx,dy,dz). returns fraction, nx, ny, nz, collider
+local function cast(world, x, y, z, dx, dy, dz)
+  local collider, shape, px, py, pz, nx, ny, nz, tri, frac = world:shapecast(capsule(world),
+    x, y + HALF, z, x + dx, y + HALF + dy, z + dz, ROT_A, ROT_X, ROT_Y, ROT_Z, pm.FILTER)
+  if not collider then return 1 end
+  -- normals of mesh triangles can face either way; make it oppose the motion
+  if nx * dx + ny * dy + nz * dz > 0 then nx, ny, nz = -nx, -ny, -nz end
+  return frac, nx, ny, nz, collider, px, py, pz
+end
+pm.cast = cast
+
+-- push the capsule out of anything it overlaps (spawning inside props etc)
+local function unstick(world, s)
+  for _ = 1, 4 do
+    local collider, shape, px, py, pz, nx, ny, nz, tri, depth = world:overlapShape(capsule(world),
+      s.x, s.y + HALF, s.z, ROT_A, ROT_X, ROT_Y, ROT_Z, 0, pm.FILTER)
+    if not collider or not depth or depth <= 1e-4 then return end
+    -- penetration axis moves shape 2 out; we move ourselves the other way
+    local len = math.sqrt(nx * nx + ny * ny + nz * nz)
+    if len < 1e-6 then nx, ny, nz, len = 0, 1, 0, 1 end
+    s.x = s.x - nx / len * (depth + pm.SKIN)
+    s.y = s.y - ny / len * (depth + pm.SKIN)
+    s.z = s.z - nz / len * (depth + pm.SKIN)
+  end
+end
+pm.unstick = unstick
+
+local function clip(vx, vy, vz, nx, ny, nz, overbounce)
+  local back = (vx * nx + vy * ny + vz * nz) * overbounce
+  return vx - nx * back, vy - ny * back, vz - nz * back
+end
+
+-- Move with collide-and-slide for dt. Returns list of touched colliders.
+local function slideMove(world, s, dt, touched)
+  local timeLeft = dt
+  local planes = {}
+  local ovx, ovy, ovz = s.vx, s.vy, s.vz
+  for bump = 1, 4 do
+    local dx, dy, dz = s.vx * timeLeft, s.vy * timeLeft, s.vz * timeLeft
+    local len = math.sqrt(dx * dx + dy * dy + dz * dz)
+    if len < 1e-7 then break end
+    local frac, nx, ny, nz, collider = cast(world, s.x, s.y, s.z, dx, dy, dz)
+    if frac >= 1 then
+      s.x, s.y, s.z = s.x + dx, s.y + dy, s.z + dz
+      break
+    end
+    if touched and collider then touched[#touched + 1] = { collider, nx, ny, nz } end
+    -- move up to the hit, keeping a small skin distance
+    local move = math.max(0, frac * len - pm.SKIN) / len
+    s.x, s.y, s.z = s.x + dx * move, s.y + dy * move, s.z + dz * move
+    timeLeft = timeLeft * (1 - frac)
+
+    planes[#planes + 1] = { nx, ny, nz }
+    -- clip velocity against all planes (Quake PM_SlideMove)
+    local vx, vy, vz = clip(ovx, ovy, ovz, nx, ny, nz, 1.001)
+    for i = 1, #planes - 1 do
+      local p = planes[i]
+      if vx * p[1] + vy * p[2] + vz * p[3] < 0 then
+        -- crease between two planes: slide along their cross product
+        local cx = ny * p[3] - nz * p[2]
+        local cy = nz * p[1] - nx * p[3]
+        local cz = nx * p[2] - ny * p[1]
+        local cl = math.sqrt(cx * cx + cy * cy + cz * cz)
+        if cl < 1e-6 then vx, vy, vz = 0, 0, 0 break end
+        cx, cy, cz = cx / cl, cy / cl, cz / cl
+        local d = ovx * cx + ovy * cy + ovz * cz
+        vx, vy, vz = cx * d, cy * d, cz * d
+        break
+      end
+    end
+    s.vx, s.vy, s.vz = vx, vy, vz
+    ovx, ovy, ovz = vx, vy, vz
+    if vx * vx + vy * vy + vz * vz < 1e-8 then break end
+  end
+end
+
+-- Quake's step-slide: try normal move, and try stepping up STEP then down; keep the farther one.
+local function stepSlideMove(world, s, dt, touched)
+  local sx, sy, sz, svx, svy, svz = s.x, s.y, s.z, s.vx, s.vy, s.vz
+  slideMove(world, s, dt, touched)
+  local dx, dz = s.x - sx, s.z - sz
+  local downDist = dx * dx + dz * dz
+  local dnx, dny, dnz, dnvx, dnvy, dnvz = s.x, s.y, s.z, s.vx, s.vy, s.vz
+
+  if not s.onground then return end
+
+  -- step up
+  local up = cast(world, sx, sy, sz, 0, pm.STEP, 0)
+  local stepUp = math.max(0, up * pm.STEP - pm.SKIN)
+  if stepUp < 0.02 then return end
+  local t = { x = sx, y = sy + stepUp, z = sz, vx = svx, vy = svy, vz = svz }
+  slideMove(world, t, dt, nil)
+  -- step back down
+  local down, nx, ny, nz = cast(world, t.x, t.y, t.z, 0, -(stepUp + pm.STEP), 0)
+  if down < 1 then
+    if ny < 0.7 then return end -- would land on a steep slope, keep the plain move
+    t.y = t.y - math.max(0, down * (stepUp + pm.STEP) - pm.SKIN)
+  else
+    t.y = t.y - (stepUp + pm.STEP)
+  end
+  local ux, uz = t.x - sx, t.z - sz
+  if ux * ux + uz * uz > downDist + 1e-6 then
+    s.x, s.y, s.z = t.x, t.y, t.z
+    s.vx, s.vz = t.vx, t.vz
+  else
+    s.x, s.y, s.z, s.vx, s.vy, s.vz = dnx, dny, dnz, dnvx, dnvy, dnvz
+  end
+end
+
+local function categorize(world, s)
+  if s.vy > 2.5 then s.onground = false return end
+  local frac, nx, ny, nz, collider = cast(world, s.x, s.y, s.z, 0, -0.06, 0)
+  if frac < 1 and ny >= 0.7 then
+    s.onground = true
+    s.gnx, s.gny, s.gnz = nx, ny, nz
+    s.groundCollider = collider
+    -- settle onto the ground
+    s.y = s.y - math.max(0, frac * 0.06 - pm.SKIN)
+  else
+    s.onground = false
+    s.groundCollider = nil
+  end
+end
+pm.categorize = categorize
+
+local function accelerate(s, wx, wz, wishspeed, accel, dt)
+  local current = s.vx * wx + s.vz * wz
+  local add = wishspeed - current
+  if add <= 0 then return end
+  local amount = math.min(accel * dt * wishspeed, add)
+  s.vx = s.vx + amount * wx
+  s.vz = s.vz + amount * wz
+end
+
+local function airAccelerate(s, wx, wz, wishspeed, accel, dt, cap)
+  local wishspd = math.min(wishspeed, cap)
+  local current = s.vx * wx + s.vz * wz
+  local add = wishspd - current
+  if add <= 0 then return end
+  local amount = math.min(accel * wishspeed * dt, add)
+  s.vx = s.vx + amount * wx
+  s.vz = s.vz + amount * wz
+end
+
+local function friction(s, dt, p)
+  local speed = math.sqrt(s.vx * s.vx + s.vz * s.vz)
+  if speed < 0.01 then s.vx, s.vz = 0, 0 return end
+  local control = math.max(speed, p.stopspeed)
+  local drop = control * p.friction * dt
+  local newspeed = math.max(0, speed - drop) / speed
+  s.vx, s.vz = s.vx * newspeed, s.vz * newspeed
+end
+
+-- forward vector for yaw (yaw 0 looks down -Z, positive yaw turns left like lovr's quat(yaw, 0,1,0))
+function pm.forward(yaw) return -math.sin(yaw), -math.cos(yaw) end
+function pm.right(yaw) return math.cos(yaw), -math.sin(yaw) end
+
+-- Run one tick of movement. Returns list of touched colliders (server pushes props).
+function pm.move(world, s, cmd, dt, p)
+  p = p or pm.params
+  local touched = {}
+
+  if s.dead then return touched end
+
+  if s.noclip then
+    local fx, fz = pm.forward(cmd.yaw)
+    local rx, rz = pm.right(cmd.yaw)
+    local cp = math.cos(cmd.pitch or 0)
+    local sp = math.sin(cmd.pitch or 0)
+    local speed = (bit.band(cmd.buttons, proto.IN_SPEED) ~= 0) and p.runspeed * 3 or p.runspeed
+    s.vx = (fx * cp * cmd.forward + rx * cmd.side) * speed
+    s.vz = (fz * cp * cmd.forward + rz * cmd.side) * speed
+    s.vy = sp * cmd.forward * speed
+    if bit.band(cmd.buttons, proto.IN_JUMP) ~= 0 then s.vy = s.vy + speed end
+    s.x, s.y, s.z = s.x + s.vx * dt, s.y + s.vy * dt, s.z + s.vz * dt
+    s.onground = false
+    return touched
+  end
+
+  unstick(world, s)
+  categorize(world, s)
+
+  -- wish direction
+  local fx, fz = pm.forward(cmd.yaw)
+  local rx, rz = pm.right(cmd.yaw)
+  local wx = fx * cmd.forward + rx * cmd.side
+  local wz = fz * cmd.forward + rz * cmd.side
+  local wl = math.sqrt(wx * wx + wz * wz)
+  local running = bit.band(cmd.buttons, proto.IN_SPEED) ~= 0
+  local wishspeed = (running and p.runspeed or p.speed) * math.min(wl, 1)
+  if wl > 1e-6 then wx, wz = wx / wl, wz / wl end
+
+  local jump = bit.band(cmd.buttons, proto.IN_JUMP) ~= 0
+
+  if s.onground then
+    if jump and not s.jumpheld then
+      s.onground = false
+      s.vy = p.jumpspeed
+      s.jumpheld = true
+    else
+      friction(s, dt, p)
+    end
+  end
+  if not jump then s.jumpheld = false end
+
+  if s.onground then
+    accelerate(s, wx, wz, wishspeed, p.accel, dt)
+    s.vy = 0
+    -- follow the ground plane so we don't bounce down slopes
+    local gnx, gny, gnz = s.gnx or 0, s.gny or 1, s.gnz or 0
+    s.vy = -(s.vx * gnx + s.vz * gnz) / gny
+    stepSlideMove(world, s, dt, touched)
+    -- stick to ground when walking down
+    if s.vy <= 0.5 then
+      local frac, nx, ny, nz = cast(world, s.x, s.y, s.z, 0, -pm.STEP, 0)
+      if frac < 1 and ny >= 0.7 then
+        s.y = s.y - math.max(0, frac * pm.STEP - pm.SKIN)
+      end
+    end
+    s.vy = 0
+  else
+    airAccelerate(s, wx, wz, wishspeed, p.airaccel, dt, p.airspeedcap)
+    s.vy = s.vy - p.gravity * dt * 0.5
+    slideMove(world, s, dt, touched)
+    s.vy = s.vy - p.gravity * dt * 0.5
+  end
+
+  -- clamp
+  local sp = math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz)
+  if sp > p.maxspeed then
+    local k = p.maxspeed / sp
+    s.vx, s.vy, s.vz = s.vx * k, s.vy * k, s.vz * k
+  end
+
+  categorize(world, s)
+  return touched
+end
+
+function pm.copy(s, into)
+  into = into or {}
+  for k, v in pairs(s) do into[k] = v end
+  return into
+end
+
+return pm

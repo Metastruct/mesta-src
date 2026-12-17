@@ -1,0 +1,144 @@
+-- Level description + physics world construction, shared by server and client so that
+-- prediction collides against exactly the same geometry.
+local level = {}
+
+level.defs = {
+  dunes = {
+    model = 'assets/models/dunes_path_fixed.glb', -- tools/fix_glb.py: normals + RGBA colors
+    scale = 0.01,                 -- the tile is authored in centimeters
+    collide = { D_tile_walk = true },
+    hide = {},                    -- nodes not to draw
+    trees = { count = 70, seed = 1337, radius = 120, clear = 9, model = 'assets/models/tree.glb', scale = 0.55 },
+    spawns = { { 0, 0, 0 }, { 3, 0, 2 }, { -3, 0, 2 }, { 2, 0, -3 }, { -2, 0, -3 } },
+    props = { count = 12 },
+    sky = 'dusk',
+  },
+}
+
+level.default = 'dunes'
+
+-- world transform of every node of a ModelData (lovr ModelData poses are parent-relative)
+local function nodeWorldTransforms(data)
+  local out = {}
+  local function visit(node, parent)
+    local x, y, z, sx, sy, sz, angle, ax, ay, az = data:getNodeTransform(node)
+    local m = lovr.math.newMat4(x, y, z, sx, sy, sz, angle, ax, ay, az)
+    -- note: ModelData:getNodeTransform already returns the transform composed with the parents
+    out[node] = m
+    local child = data:getNodeChild(node)
+    while child do
+      visit(child, m)
+      child = data:getNodeSibling(child)
+    end
+  end
+  -- visit every root (nodes without a parent)
+  for i = 1, data:getNodeCount() do
+    if not data:getNodeParent(i) then visit(i, nil) end
+  end
+  return out
+end
+level.nodeWorldTransforms = nodeWorldTransforms
+
+function level.rootTransform(def)
+  local m = lovr.math.newMat4()
+  if def.rotate then m:rotate(unpack(def.rotate)) end
+  m:scale(def.scale or 1)
+  return m
+end
+
+-- Build collision triangles for the chosen nodes, scaled into meters.
+local function collisionMesh(data, def)
+  local transforms = nodeWorldTransforms(data)
+  local verts, indices = {}, {}
+  local root = level.rootTransform(def)
+  for node = 1, data:getNodeCount() do
+    local name = data:getNodeName(node)
+    local mesh = data:getNodeMesh(node)
+    if mesh and (not def.collide or def.collide[name]) then
+      local m = lovr.math.newMat4(root):mul(transforms[node])
+      local v, idx = data:getTriangles(mesh, m)
+      local base = #verts / 3
+      for i = 1, #v do verts[#verts + 1] = v[i] end
+      for i = 1, #idx do indices[#indices + 1] = idx[i] + base end
+    end
+  end
+  return verts, indices
+end
+
+-- Ray down onto the level mesh to find ground height
+local function groundAt(world, x, z)
+  local c, shape, px, py, pz = world:raycast(x, 500, z, x, -500, z, 'world')
+  return c and py or nil
+end
+level.groundAt = groundAt
+
+-- Creates the physics World with level geometry. Returns info table:
+--   { world, def, trees = { {x,y,z,yaw,scale}, ... }, spawns = {...}, propSpawns = {...} }
+function level.load(name)
+  name = name or level.default
+  local def = assert(level.defs[name], 'unknown level ' .. tostring(name))
+
+  local world = lovr.physics.newWorld({
+    tags = { 'world', 'prop', 'player', 'debris' },
+    staticTags = { 'world' },
+    maxColliders = 4096,
+    allowSleep = true,
+  })
+  world:setGravity(0, -16, 0)
+
+  local data = lovr.data.newModelData(def.model)
+  local verts, indices = collisionMesh(data, def)
+  local ground = world:newMeshCollider(verts, indices)
+  ground:setTag('world')
+  ground:setFriction(0.9)
+
+  local info = { name = name, def = def, world = world, data = data, ground = ground, trees = {}, spawns = {}, propSpawns = {} }
+
+  -- spawns snapped onto the ground
+  for i, sp in ipairs(def.spawns) do
+    local y = groundAt(world, sp[1], sp[3]) or 0
+    info.spawns[i] = { sp[1], y + 0.05, sp[3] }
+  end
+
+  -- trees, deterministic so server and every client agree without sending them
+  if def.trees then
+    local t = def.trees
+    local rng = lovr.math.newRandomGenerator(t.seed)
+    local tries = 0
+    while #info.trees < t.count and tries < t.count * 20 do
+      tries = tries + 1
+      local x = (rng:random() * 2 - 1) * t.radius
+      local z = (rng:random() * 2 - 1) * t.radius
+      local yaw = rng:random() * math.pi * 2
+      local s = t.scale * (0.7 + rng:random() * 0.6)
+      if x * x + z * z > t.clear * t.clear then
+        local y = groundAt(world, x, z)
+        if y then
+          info.trees[#info.trees + 1] = { x, y, z, yaw, s }
+          -- trunk collider
+          local trunk = world:newCylinderCollider(x, y + 2 * s, z, 0.35 * s, 4 * s)
+          trunk:setOrientation(math.pi / 2, 1, 0, 0)
+          trunk:setKinematic(true)
+          trunk:setTag('world')
+        end
+      end
+    end
+  end
+
+  -- prop spawn points in a ring around the origin
+  if def.props then
+    local rng = lovr.math.newRandomGenerator(4242)
+    for i = 1, def.props.count do
+      local a = i / def.props.count * math.pi * 2
+      local r = 6 + rng:random() * 6
+      local x, z = math.cos(a) * r, math.sin(a) * r
+      local y = groundAt(world, x, z) or 0
+      local size = 0.5 + rng:random() * 0.6
+      info.propSpawns[i] = { x = x, y = y + size / 2 + 0.5 * i % 3, z = z, size = size, kind = (i % 4 == 0) and 'ball' or 'crate' }
+    end
+  end
+
+  return info
+end
+
+return level

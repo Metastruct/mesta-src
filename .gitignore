@@ -1,0 +1,4 @@
+logs/
+shot.png
+*.console.log
+__pycache__/

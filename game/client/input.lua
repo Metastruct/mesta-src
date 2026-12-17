@@ -1,0 +1,124 @@
+-- Source-style binds: "bind key command", +action/-action buttons, mouse look.
+local con = require 'shared.convar'
+
+local input = {
+  binds = {},
+  actions = {},     -- '+forward' etc -> true while held
+  yaw = 0,
+  pitch = 0,
+  captured = false,
+}
+
+local sensitivity = con.var({ name = 'sensitivity', default = 2.5, flags = { archive = true }, help = 'Mouse sensitivity' })
+local m_pitch = con.var({ name = 'm_pitch', default = 0.022, flags = { archive = true }, help = 'Mouse pitch factor (negative inverts)' })
+local m_yaw = con.var({ name = 'm_yaw', default = 0.022, flags = { archive = true }, help = 'Mouse yaw factor' })
+input.zoom = 1 -- set by camera weapon (fov scale)
+
+input.defaults = {
+  w = '+forward', s = '+back', a = '+moveleft', d = '+moveright',
+  space = '+jump', lshift = '+speed', lctrl = '+duck', e = '+use', r = '+reload',
+  mouse1 = '+attack', mouse2 = '+attack2',
+  ['1'] = 'slot1', ['2'] = 'slot2', ['3'] = 'slot3', ['4'] = 'slot4', ['5'] = 'slot5', ['6'] = 'slot6',
+  mwheelup = 'invprev', mwheeldown = 'invnext', q = 'lastinv',
+  t = 'messagemode', y = 'messagemode', v = '+voicerecord', tab = '+showscores',
+  f3 = 'toggle thirdperson', f6 = 'toggle net_graph 0 1 2 3', f12 = 'screenshot',
+  k = 'kill', n = 'noclip',
+}
+
+function input.resetBinds()
+  input.binds = {}
+  for k, v in pairs(input.defaults) do input.binds[k] = v end
+end
+input.resetBinds()
+
+function input.down(action) return input.actions[action] == true end
+
+-- returns true if handled
+function input.press(key)
+  local cmd = input.binds[key]
+  if not cmd then return false end
+  if cmd:sub(1, 1) == '+' then
+    input.actions[cmd] = true
+    local c = con.cmds[cmd]
+    if c then c.fn({}, '', 'bind') end
+  else
+    con.exec(cmd, 'bind')
+  end
+  return true
+end
+
+function input.release(key)
+  local cmd = input.binds[key]
+  if not cmd or cmd:sub(1, 1) ~= '+' then return end
+  input.actions[cmd] = nil
+  local minus = '-' .. cmd:sub(2)
+  local c = con.cmds[minus]
+  if c then c.fn({}, '', 'bind') end
+end
+
+function input.releaseAll()
+  for action in pairs(input.actions) do
+    local minus = '-' .. action:sub(2)
+    if con.cmds[minus] then con.cmds[minus].fn({}, '', 'bind') end
+  end
+  input.actions = {}
+end
+
+function input.capture(state)
+  input.captured = state
+  lovr.system.setMouseMode(state and 'relative' or 'normal')
+  if not state then input.releaseAll() end
+end
+
+function input.mousemoved(dx, dy)
+  if not input.captured then return end
+  local deg = math.pi / 180
+  input.yaw = input.yaw - dx * sensitivity:num() * m_yaw:num() * deg * input.zoom
+  input.pitch = input.pitch - dy * sensitivity:num() * m_pitch:num() * deg * input.zoom
+  input.pitch = math.max(-1.55, math.min(1.55, input.pitch))
+end
+
+function input.mouseKey(button)
+  return ({ 'mouse1', 'mouse2', 'mouse3', 'mouse4', 'mouse5' })[button] or ('mouse' .. button)
+end
+
+con.cmd('bind', function(args)
+  local key = args[1]
+  if not key then return con.print('bind <key> [command]') end
+  key = key:lower()
+  if not args[2] then return con.printf('"%s" = "%s"', key, input.binds[key] or '') end
+  input.binds[key] = table.concat(args, ' ', 2)
+end, 'Bind a key to a command')
+
+con.cmd('unbind', function(args) if args[1] then input.binds[args[1]:lower()] = nil end end, 'Unbind a key')
+con.cmd('unbindall', function() input.binds = {} end, 'Remove all binds')
+con.cmd('binds_default', function() input.resetBinds() end, 'Restore default binds')
+con.cmd('bindlist', function()
+  local keys = {}
+  for k in pairs(input.binds) do keys[#keys + 1] = k end
+  table.sort(keys)
+  for _, k in ipairs(keys) do con.printf('%-10s %s', k, input.binds[k]) end
+end, 'List binds')
+
+con.cmd('toggle', function(args)
+  local v = con.vars[args[1] or '']
+  if not v then return con.print('toggle <convar> [values...]') end
+  if #args <= 1 then v:set(v:bool() and '0' or '1') return end
+  local values = { unpack(args, 2) }
+  for i, val in ipairs(values) do
+    if val == v.value then v:set(values[i % #values + 1]) return end
+  end
+  v:set(values[1])
+end, 'Toggle a convar (or cycle through values)')
+
+-- persisted with config.cfg
+function input.saveLines()
+  local keys = {}
+  for k in pairs(input.binds) do keys[#keys + 1] = k end
+  table.sort(keys)
+  local out = { 'unbindall' }
+  for _, k in ipairs(keys) do out[#out + 1] = string.format('bind "%s" "%s"', k, input.binds[k]) end
+  return out
+end
+
+return input

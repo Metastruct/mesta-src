@@ -1,0 +1,326 @@
+-- 3D rendering: sky, level, trees, props, players, tracers, first-person viewmodels.
+local con = require 'shared.convar'
+local pm = require 'shared.pmove'
+local util = require 'shared.util'
+local weapons = require 'shared.weapons'
+local level = require 'shared.level'
+local vars = require 'shared.vars'
+local sky = require 'client.sky'
+local avatar = require 'client.avatar'
+local input = require 'client.input'
+local cl = require 'client.game'
+local sounds = require 'client.sounds'
+
+local view = { models = {}, bob = 0, recoil = 0, punch = 0, flash = 0 }
+
+local fov = con.var({ name = 'fov_desired', default = 90, min = 50, max = 120, flags = { archive = true }, help = 'Horizontal field of view, degrees' })
+local thirdperson = con.var({ name = 'thirdperson', default = 0, help = 'Third person camera' })
+local drawViewmodel = con.var({ name = 'r_drawviewmodel', default = 1, flags = { archive = true }, help = 'Draw first person weapon' })
+local drawNames = con.var({ name = 'cl_drawnames', default = 1, flags = { archive = true }, help = 'Draw name tags' })
+local r_fog = con.var({ name = 'r_fog', default = 1, help = 'Fog density multiplier' })
+local showpos = con.var({ name = 'cl_showpos', default = 0, help = 'Show position/velocity' })
+view.showpos = showpos
+
+function view.init()
+  view.lit = lovr.graphics.newShader('unlit', lovr.filesystem.read('shaders/lit.glsl'), { label = 'lit' })
+  view.models.tree = lovr.graphics.newModel('assets/models/tree.glb')
+  cl.events.levelLoaded = function(info)
+    view.levelModel = lovr.graphics.newModel(info.def.model)
+    view.levelTransform = level.rootTransform(info.def)
+    view.treeModel = lovr.graphics.newModel(info.def.trees and info.def.trees.model or 'assets/models/tree.glb')
+  end
+  view.crateTexture = view.makeCrateTexture()
+end
+
+function view.makeCrateTexture()
+  local img = lovr.data.newImage(64, 64)
+  for y = 0, 63 do
+    for x = 0, 63 do
+      local edge = (x < 5 or y < 5 or x > 58 or y > 58 or math.abs(x - y) < 3) and 1 or 0
+      local n = lovr.math.noise(x * 0.3, y * 0.05) * 0.15
+      local r, g, b = 0.62 + n, 0.44 + n, 0.25 + n
+      if edge == 1 then r, g, b = r * 0.6, g * 0.6, b * 0.6 end
+      img:setPixel(x, y, r, g, b, 1)
+    end
+  end
+  return lovr.graphics.newTexture(img)
+end
+
+---------------------------------------------------------------------------
+-- camera
+---------------------------------------------------------------------------
+function view.eye()
+  local x, y, z = cl.localPosition()
+  local eyeY = y + pm.EYE
+  -- view bob while walking on ground
+  local p = cl.pred
+  if p and p.onground then
+    local speed = math.sqrt(p.vx * p.vx + p.vz * p.vz)
+    eyeY = eyeY + math.sin(view.bob * 2) * 0.025 * math.min(speed / 4.5, 1.5)
+  end
+  if cl.dead then eyeY = y + 0.3 end
+  return x, eyeY, z
+end
+
+function view.camera()
+  local x, y, z = view.eye()
+  local yaw, pitch = input.yaw, input.pitch + view.punch
+  local q = quat(yaw, 0, 1, 0) * quat(pitch, 1, 0, 0)
+  if thirdperson:bool() or cl.dead then
+    local dx, dy, dz = util.viewDir(yaw, pitch)
+    local dist = 3
+    if cl.world then
+      local c, _, hx, hy, hz = cl.world:raycast(x, y, z, x - dx * dist, y - dy * dist, z - dz * dist, 'world prop')
+      if c then dist = math.max(0.3, math.sqrt((hx - x) ^ 2 + (hy - y) ^ 2 + (hz - z) ^ 2) - 0.2) end
+    end
+    x, y, z = x - dx * dist, y - dy * dist, z - dz * dist
+  end
+  return x, y, z, q
+end
+
+---------------------------------------------------------------------------
+-- effects
+---------------------------------------------------------------------------
+function view.addTracer(ox, oy, oz, tx, ty, tz, hit, mine)
+  table.insert(cl.effects, { kind = 'tracer', t = 0, life = 0.12, ox = ox, oy = oy, oz = oz, tx = tx, ty = ty, tz = tz })
+  if hit > 0 then
+    table.insert(cl.effects, { kind = 'impact', t = 0, life = 0.35, x = tx, y = ty, z = tz, blood = hit == 2 })
+  end
+end
+
+function view.muzzlePosition()
+  local x, y, z, q = view.camera()
+  local f = { util.viewDir(input.yaw, input.pitch) }
+  local r = { pm.right(input.yaw) }
+  return x + f[1] * 0.6 + r[1] * 0.18, y + f[2] * 0.6 - 0.12, z + f[3] * 0.6 + r[2] * 0.18
+end
+
+cl.events.shot = function(shooter, ox, oy, oz, tx, ty, tz, hit)
+  local mine = shooter == cl.myId
+  if mine and not thirdperson:bool() then ox, oy, oz = view.muzzlePosition() end
+  view.addTracer(ox, oy, oz, tx, ty, tz, hit, mine)
+  if not mine then
+    sounds.play('shot', ox, oy, oz, 0.8)
+  end
+  if hit == 2 and mine then sounds.play('hit') end
+end
+
+cl.events.damage = function(victim, attacker, amount, health)
+  if victim == cl.myId then view.flash = 1 sounds.play('hurt') end
+end
+
+-- local fire prediction (effects only; damage is server authoritative)
+local lastAttack = false
+local nextFire = 0
+cl.events.cmd = function(cmd)
+  local w = weapons.byId[cl.weapon]
+  local attack = bit.band(cmd.buttons, 1) ~= 0
+  local now = lovr.timer.getTime()
+  if w and w.damage and attack and not lastAttack and now >= nextFire and not cl.dead and not cl.reloading and (cl.clip or 1) > 0 then
+    nextFire = now + w.delay
+    view.recoil = 1
+    view.punch = view.punch + 0.025
+    sounds.play('shot')
+  end
+  if w and w.name == 'camera' and attack and not lastAttack then view.takePhoto = true end
+  lastAttack = attack
+end
+
+---------------------------------------------------------------------------
+-- drawing
+---------------------------------------------------------------------------
+local function setLighting(pass, skyName)
+  local L = sky.lighting(skyName)
+  local s = L.sun
+  local len = math.sqrt(s[1] ^ 2 + s[2] ^ 2 + s[3] ^ 2)
+  pass:send('sunDir', { s[1] / len, s[2] / len, s[3] / len, 0 })
+  pass:send('sunColor', { L.sunColor[1], L.sunColor[2], L.sunColor[3], 1 })
+  pass:send('skyAmbient', { L.skyAmb[1], L.skyAmb[2], L.skyAmb[3], 1 })
+  pass:send('groundAmbient', { L.groundAmb[1], L.groundAmb[2], L.groundAmb[3], 1 })
+  pass:send('fogColor', { L.fog[1], L.fog[2], L.fog[3], L.fog[4] * r_fog:num() })
+end
+
+local function drawHeldWeapon(pass, weaponId, m)
+  local w = weapons.byId[weaponId]
+  if not w then return end
+  if w.Draw then w.Draw(pass, m) end
+end
+
+local function drawViewmodelFor(pass, cx, cy, cz, q, dt)
+  if not drawViewmodel:bool() or thirdperson:bool() or cl.dead then return end
+  local w = weapons.byId[cl.weapon]
+  if not w or w.name == 'hands' then return end
+  local p = cl.pred
+  local speed = p and math.sqrt(p.vx ^ 2 + p.vz ^ 2) or 0
+  local bx = math.sin(view.bob) * 0.012 * math.min(speed / 4.5, 1.5)
+  local by = math.abs(math.cos(view.bob)) * 0.01 * math.min(speed / 4.5, 1.5)
+  local m = mat4(cx, cy, cz):rotate(q)
+  if w.ViewOffset then w.ViewOffset(m, bx, by, view.recoil, view)
+  else m:translate(0.16 + bx, -0.15 + by, -0.3) end
+  pass:setDepthTest('none') -- never clip into walls
+  drawHeldWeapon(pass, cl.weapon, m)
+  pass:setDepthTest('gequal')
+  -- muzzle flash
+  if w.muzzle and view.recoil > 0.7 then
+    pass:setShader()
+    pass:setColor(1, 0.8, 0.4, 0.9)
+    pass:sphere(mat4(m):translate(w.muzzle[1], w.muzzle[2], w.muzzle[3]):scale(0.04))
+    pass:setShader(view.lit)
+  end
+end
+
+view.cameraZoom = 1
+
+function view.draw(pass, dt)
+  local w, h = pass:getDimensions()
+  local skyName = sky.name(vars.sky.value)
+  sky.current = skyName
+
+  view.bob = view.bob + dt * (cl.pred and math.sqrt(cl.pred.vx ^ 2 + cl.pred.vz ^ 2) * 1.9 or 0)
+  view.recoil = math.max(0, view.recoil - dt * 6)
+  view.punch = view.punch * math.exp(-dt * 10)
+  view.flash = math.max(0, view.flash - dt * 2)
+
+  local cx, cy, cz, q = view.camera()
+  local hfov = fov:num() * math.pi / 180 * view.cameraZoom
+  local vfov = 2 * math.atan(math.tan(hfov / 2) * h / w)
+  pass:setViewPose(1, cx, cy, cz, q)
+  pass:setProjection(1, 'perspective', vfov, w / h, 0.05, 0)
+  lovr.audio.setPose(cx, cy, cz, q)
+
+  sky.draw(pass, skyName)
+
+  pass:setShader(view.lit)
+  setLighting(pass, skyName)
+  pass:setFaceCull('back')
+
+  hook.Run('PreDrawOpaque', pass)
+  -- level
+  if view.levelModel then
+    pass:setColor(1, 1, 1)
+    pass:draw(view.levelModel, view.levelTransform)
+  end
+  if cl.level and view.treeModel then
+    pass:setFaceCull('none')
+    for _, t in ipairs(cl.level.trees) do
+      pass:draw(view.treeModel, t[1], t[2], t[3], t[5], t[4], 0, 1, 0)
+    end
+    pass:setFaceCull('back')
+  end
+
+  -- props
+  for _, pr in pairs(cl.props) do
+    local x, y, z, pq = cl.propPose(pr)
+    if x then
+      if pr.kind == 'ball' then
+        pass:setColor(0.85, 0.25, 0.2)
+        pass:sphere(x, y, z, pr.size / 2, pq)
+      else
+        pass:setColor(1, 1, 1)
+        pass:setMaterial(view.crateTexture)
+        pass:box(x, y, z, pr.size, pr.size, pr.size, pq)
+        pass:setMaterial()
+      end
+    end
+  end
+
+  -- players
+  local labels = {}
+  for id, p in pairs(cl.players) do
+    local isMe = id == cl.myId
+    local x, y, z, yaw, pitch, snap
+    if isMe then
+      x, y, z = cl.localPosition()
+      yaw, pitch = input.yaw, input.pitch
+      snap = p.snaps[#p.snaps]
+    else
+      x, y, z, yaw, pitch, snap = cl.playerState(p)
+    end
+    if x then
+      p.rx, p.ry, p.rz = x, y, z
+      local visible = not isMe or thirdperson:bool() or cl.dead
+      if not p.avatar then p.avatar = avatar.new(p.model) end
+      local speed, onground = 0, true
+      if isMe and cl.pred then
+        speed = math.sqrt(cl.pred.vx ^ 2 + cl.pred.vz ^ 2)
+        onground = cl.pred.onground
+      elseif snap then
+        speed = math.sqrt(snap.vx ^ 2 + snap.vz ^ 2)
+        onground = bit.band(snap.flags, 1) ~= 0
+      end
+      local wdef = weapons.byId[isMe and cl.weapon or (p.weapon or 1)]
+      local dead = isMe and cl.dead or p.dead
+      if visible and p.avatar then
+        avatar.animate(p.avatar, dt, speed, onground, pitch, wdef and wdef.holdtype)
+        local base
+        if dead then
+          -- lying down
+          base = mat4(x, y + 0.15, z):rotate(yaw, 0, 1, 0):rotate(-math.pi / 2, 1, 0, 0):translate(0, -0.9, 0)
+          pass:draw(p.avatar.model, mat4(base):rotate(p.avatar.e.forward == 1 and 0 or math.pi, 0, 1, 0):scale(p.avatar.e.scale))
+        else
+          base = avatar.draw(pass, p.avatar, x, y, z, yaw)
+          local hand = avatar.handPose(p.avatar, base)
+          if hand and wdef and wdef.name ~= 'hands' then
+            -- undo the model scale for the held item, aim along view
+            local hx, hy, hz = hand:getPosition()
+            local hm = mat4(hx, hy, hz):rotate(yaw, 0, 1, 0):rotate(pitch, 1, 0, 0):translate(0, 0.02, 0.05)
+            drawHeldWeapon(pass, wdef.id, hm)
+          end
+        end
+      elseif visible then
+        pass:setColor(0.3, 0.6, 1)
+        pass:capsule(x, y + 0.9, z, pm.RADIUS, pm.HEIGHT - 2 * pm.RADIUS, math.pi / 2, 1, 0, 0)
+      end
+      if not isMe and drawNames:bool() then
+        labels[#labels + 1] = { p, x, y + pm.HEIGHT + 0.25, z }
+      end
+    end
+  end
+
+  hook.Run('PostDrawOpaque', pass)
+  -- effects
+  pass:setShader()
+  for i = #cl.effects, 1, -1 do
+    local e = cl.effects[i]
+    e.t = e.t + dt
+    if e.t >= e.life then
+      table.remove(cl.effects, i)
+    else
+      local a = 1 - e.t / e.life
+      if e.kind == 'tracer' then
+        pass:setColor(1, 0.9, 0.5, a)
+        -- moving streak
+        local t0, t1 = math.min(1, e.t / e.life * 1.5), math.min(1, e.t / e.life * 1.5 + 0.35)
+        pass:line(util.lerp(e.ox, e.tx, t0), util.lerp(e.oy, e.ty, t0), util.lerp(e.oz, e.tz, t0),
+          util.lerp(e.ox, e.tx, t1), util.lerp(e.oy, e.ty, t1), util.lerp(e.oz, e.tz, t1))
+      elseif e.kind == 'impact' then
+        if e.blood then pass:setColor(0.8, 0.05, 0.05, a) else pass:setColor(0.8, 0.75, 0.6, a) end
+        pass:sphere(e.x, e.y, e.z, 0.04 + e.t * 0.4)
+      end
+    end
+  end
+
+  -- name tags (billboarded)
+  pass:setDepthTest('gequal')
+  local font = lovr.graphics.getDefaultFont()
+  for _, l in ipairs(labels) do
+    local p, x, y, z = l[1], l[2], l[3], l[4]
+    local dist = math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2 + (z - cz) ^ 2)
+    local s = 0.18 * math.max(1, dist / 12)
+    local face = quat(input.yaw, 0, 1, 0)
+    local col = p.talking and { 0.5, 1, 0.5 } or { 1, 1, 1 }
+    pass:setColor(col[1], col[2], col[3], 0.9)
+    pass:setFont(font)
+    pass:text((p.talking and '🔊 ' or '') .. p.name, x, y, z, s / font:getHeight() * font:getPixelDensity(), face)
+  end
+
+  -- viewmodel
+  pass:setShader(view.lit)
+  setLighting(pass, skyName)
+  drawViewmodelFor(pass, cx, cy, cz, q, dt)
+  pass:setShader()
+
+  return cx, cy, cz, q
+end
+
+return view
