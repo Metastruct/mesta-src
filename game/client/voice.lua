@@ -73,6 +73,7 @@ local function speaker(id)
   if not s then
     local stream = lovr.data.newAudioStream(RATE, 'i16', 1, RATE)
     local source = lovr.audio.newSource(stream, { spatial = voiceSpatial:bool() })
+    if voiceSpatial:bool() then require('client.sounds').spatialize(source, 4, 0.1) end
     s = { stream = stream, source = source, lastTime = 0, playing = false }
     voice.speakers[id] = s
   end

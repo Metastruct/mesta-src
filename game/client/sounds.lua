@@ -31,6 +31,15 @@ function sounds.init()
   sounds.pool = {}
 end
 
+-- LÖVR creates spatial Sources with spatialization 0 and no distance falloff (minFalloffVolume 1),
+-- so they would sound flat at any distance. Turn on HRTF panning and 1/distance attenuation:
+-- full volume within `inner` meters, then 1 / (1 + (d - inner)), never below minVolume.
+function sounds.spatialize(src, inner, minVolume)
+  src:setSpatialization(1)
+  src:setFalloff(inner or 2, minVolume or 0)
+  return src
+end
+
 -- play(name) non spatial, or play(name, x, y, z, volume) spatial
 function sounds.play(name, x, y, z, volume)
   if not lovr.audio or not sounds.defs[name] then return end
@@ -42,6 +51,7 @@ function sounds.play(name, x, y, z, volume)
   local src = pool[pool.i]
   if not src then
     src = lovr.audio.newSource(sounds.defs[name], { spatial = spatial })
+    if spatial then sounds.spatialize(src, 5, 0.05) end
     pool[pool.i] = src
   end
   src:stop()

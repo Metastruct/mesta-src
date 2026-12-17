@@ -22,10 +22,8 @@ function con.openLog(path)
   return f ~= nil
 end
 
-local function stamp()
-  local t = lovr and lovr.timer and lovr.timer.getTime() or os.clock()
-  return string.format('[%s.%03d] ', os.date('%Y-%m-%d %H:%M:%S'), math.floor((t % 1) * 1000))
-end
+local clock = require 'lib.clock'
+local function stamp() return '[' .. clock.stamp() .. '] ' end
 
 function con.print(...)
   local t = {}
@@ -33,7 +31,10 @@ function con.print(...)
   local s = table.concat(t, '\t')
   for line in (s .. '\n'):gmatch('(.-)\r?\n') do
     con.printer(line)
-    if con.logfile then con.logfile:write(stamp(), line, '\n') end
+    if con.logfile then
+      con.logfile:write(stamp(), line, '\n')
+      con.logfile:flush() -- the Windows CRT treats line buffering as full buffering; keep the log complete on a crash or kill
+    end
   end
 end
 

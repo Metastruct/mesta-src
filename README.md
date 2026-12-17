@@ -13,12 +13,12 @@ This repository is a ground-up rewrite. The old `mesta-src` code and its history
 |---|---|
 | `engine/lovr` | LÖVR, vendored as a git submodule (pinned to the upstream `dev` commit the game is tested with). |
 | `game/` | The LÖVR project: `main.lua` / `conf.lua` dispatch to the server, client or tests. |
-| `game/lib/` | Realm-agnostic libraries: `buf` (FFI byte buffers), `hook`, `timer` (GMod-style), `addons` (loader). |
+| `game/lib/` | Realm-agnostic libraries: `buf` (FFI byte buffers), `hook`, `timer` (GMod-style), `addons` (loader), `json`, `credits`. |
 | `game/shared/` | Code that runs on both sides: protocol, player movement, level loading, convars, weapons registry. |
 | `game/server/` | Dedicated server: authoritative simulation, snapshots, lag compensation, voice relay, REPL. |
 | `game/client/` | Client: networking and prediction, rendering, avatars, HUD, console, input/binds, voice. |
 | `game/addons/` | GMod-style addons (see below). The pistol and the weapon switcher live here. |
-| `game/assets/`, `game/shaders/` | Models, avatar, sky and lighting shaders. |
+| `game/assets/`, `game/shaders/` | Models, avatar, sounds (each with credits metadata), sky and lighting shaders. |
 | `tools/` | Build, run and test scripts, and a glTF fixer. |
 | `logs/` | `console.log` files from every run (git-ignored). |
 
@@ -84,6 +84,7 @@ Selected convars:
 
 - Network: `net_graph 0-3`, `cl_interp`, `cl_interp_ratio`, `cl_predict`, `cl_smoothtime`, `cl_showerror`, `net_fakelag`, `net_fakeloss`
 - Server: `sv_tickrate`, `sv_snapshotrate`, `sv_lagcompensation`, `sv_maxunlag`, `sv_maxplayers`, `sv_voice_range`, `sv_respawn_time`, `sv_forcerespawn_time`, `hostname`
+- Sound: `cl_footsteps`, `cl_footsteps_volume`
 - View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`
 - Voice: `voice_enable`, `voice_scale`, `voice_loopback`, `voice_threshold`, `voice_spatial`, `voice_openmic`, `voice_devices`
 - Sky: `sky <name>`, `sky_list`, `sky_reload` (`shaders/sky/*.glsl` hot reloads)
@@ -121,7 +122,7 @@ GMod-style libraries:
 
 ### Testing
 
-- `lovr game --test all`: headless tests (byte buffers, level loading and collision, movement).
+- `lovr game --test all`: headless tests (byte buffers, JSON, asset credits, level loading and collision, movement).
 - `powershell -File tools\test_mp.ps1 -Seconds 10 -Bots 2 -BotMode 2 -ViewerArgs "+thirdperson 1 +net_graph 2"`:
   starts a server, bots (`cl_bot 1` wanders, `cl_bot 2` aims and shoots) and a viewer, then saves a screenshot of the viewer.
 - `tools/fix_glb.py in.glb out.glb`: adds smooth normals and RGBA vertex colors to glTF files that lack them.
@@ -147,12 +148,29 @@ Priority: keep multiplayer solid first.
   Toastacuga (`X:\g\...\garrysmod\addons\scratch\toastacuga`, FBX + Blender pipeline): convert to glTF with a proper rig.
   Its license only allows use in "social games" with the author's permission, so keep it local or ask Toastador first.
 - Port 27017 for a second server.
+- More footstep surfaces (only sand and stone now; the level picks one with `surface`, physics props sound like stone).
+  Per-material surfaces from the level model would be better.
+
+Far future:
+
+- Switch to [Steam Audio](https://github.com/ValveSoftware/steam-audio) directly (LÖVR uses it only for spatialization now):
+  occlusion, reflections and reverb from the level geometry.
+- SQLite database access for the server and the client (LuaJIT FFI), e.g. for persistent player data and settings.
 
 ## Asset credits
 
-- `game/assets/models/tree.glb`: "Tree" by ParfaitUwU, via [Poly Pizza](https://poly.pizza/m/MSuchZNT2G), CC BY 3.0.
-- `game/assets/models/dunes_path*.glb`: "Dunes Path Tile" by Google (Data Arts Team), via [Poly Pizza](https://poly.pizza/m/mfN1MSSF4E), CC BY 3.0.
-  `dunes_path_fixed.glb` is the same model with generated normals (`tools/fix_glb.py`).
-- `game/assets/avatars/cosmicperson.vrm`: CosmicPerson from 100Avatars Round 2 by Polygonal Mind, CC0
+Every asset is credited, CC0 ones included. The metadata lives next to the asset:
+`<file>.json` (for example `assets/models/tree.glb.json`), or a `credits.json` in the folder that lists its files in `"files"`.
+Required fields: `title`, `author`, `license`, `source_url`; also used: `author_url`, `license_url`, `download_url`,
+`original_url`, `submitted_by`, `project`, `derived_from`, `modifications`.
+`lovr game --test assets` fails when a file under `assets/` has no credits, and the `credits` console command lists them all.
+
+- `assets/models/tree.glb`: "Tree" by ParfaitUwU, via [Poly Pizza](https://poly.pizza/m/MSuchZNT2G), CC BY 3.0.
+- `assets/models/dunes_path*.glb`: "Dunes Path Tile" by Google (Data Arts Team), via [Poly Pizza](https://poly.pizza/m/mfN1MSSF4E), CC BY 3.0.
+  `dunes_path_fixed.glb` is the same model with generated smooth normals and RGBA vertex colors (`tools/fix_glb.py`).
+- `assets/avatars/cosmicperson.vrm`: CosmicPerson from 100Avatars Round 2 by Polygonal Mind, CC0
   (listed on [opensourceavatars.com](https://www.opensourceavatars.com/)).
-- LÖVR is MIT licensed. The sky shaders and sounds are made in this repo (procedural).
+- `assets/sounds/footsteps/`: "Fantozzi's Footsteps (Grass/Sand & Stone)" by [Fantozzi](https://freesound.org/people/Fantozzi/),
+  submitted by qubodup on [OpenGameArt](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone), CC0;
+  originally Freesound pack [10338](https://freesound.org/people/Fantozzi/packs/10338/).
+- LÖVR is MIT licensed. The sky shaders and the other sounds are made in this repo (procedural).

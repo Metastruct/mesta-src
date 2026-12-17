@@ -12,6 +12,7 @@ level.defs = {
     spawns = { { 0, 0, 0 }, { 3, 0, 2 }, { -3, 0, 2 }, { 2, 0, -3 }, { -2, 0, -3 } },
     props = { count = 12 },
     sky = 'dusk',
+    surface = 'sand',             -- footstep sound set (assets/sounds/footsteps)
   },
 }
 

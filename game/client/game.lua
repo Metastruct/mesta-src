@@ -10,6 +10,7 @@ local util = require 'shared.util'
 local weapons = require 'shared.weapons'
 local input = require 'client.input'
 local voice = require 'client.voice'
+local footsteps = require 'client.footsteps'
 local avatar = require 'client.avatar'
 
 local cl = {
@@ -113,6 +114,7 @@ function cl.disconnect(reason)
     cl.host:flush()
   end
   for id in pairs(cl.players) do voice.removeSpeaker(id) end
+  footsteps.reset()
   for _, pr in pairs(cl.props) do if pr.collider then pr.collider:destroy() end end
   cl.peer, cl.host = nil, nil
   if cl.state ~= 'disconnected' then con.print('Disconnected' .. (reason and (': ' .. reason) or '')) end
@@ -202,6 +204,7 @@ handlers[proto.S_PLAYERLEAVE] = function(r)
   local id = r:u16()
   cl.players[id] = nil
   voice.removeSpeaker(id)
+  footsteps.forget(id)
 end
 
 handlers[proto.S_CHAT] = function(r)
@@ -258,6 +261,8 @@ local function reconcile(s, ack)
     end
   end
   local old = cl.pred
+  -- the snapshot has no ground entity; keep the predicted one so the surface (e.g. standing on a prop) is known
+  if new.groundCollider == nil and new.onground and old and old.onground then new.groundCollider = old.groundCollider end
   if old and not old.dead and not new.dead then
     local dx, dy, dz = old.x - new.x, old.y - new.y, old.z - new.z
     local d2 = dx * dx + dy * dy + dz * dz

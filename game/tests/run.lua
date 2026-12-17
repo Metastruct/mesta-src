@@ -1,4 +1,4 @@
--- Headless self tests:  lovr game --test all|level|move
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|move
 local tests = {}
 
 function tests.level()
@@ -63,10 +63,51 @@ function tests.buf()
   assert(a[1] == 200 and a[2] == -5 and a[3] == 60000 and a[4] == -30000 and a[5] == 4000000000 and a[6] == 1.5 and a[7] == 'hello')
 end
 
+function tests.json()
+  local json = require 'lib.json'
+  local v = json.decode('{"a": [1, 2.5, -3e2, true, false, null], "s": "x\\"\\u00e4\\ud83d\\ude00\\n", "o": {}}')
+  assert(v.a[1] == 1 and v.a[2] == 2.5 and v.a[3] == -300 and v.a[4] == true and v.a[5] == false and v.a[6] == json.null)
+  assert(v.s == 'x"\195\164\240\159\152\128\n', 'string escapes')
+  local again = json.decode(json.encode(v, '  '))
+  assert(again.s == v.s and again.a[3] == -300 and next(again.o) == nil, 'roundtrip')
+  for _, bad in ipairs({ '{', '[1,]', '{"a" 1}', '"abc', '1 2', '{"a":tru}' }) do
+    assert(not pcall(json.decode, bad), 'should fail: ' .. bad)
+  end
+  assert(json.decode('"a\127b"') == 'a\127b', 'DEL is an ordinary character')
+  assert(not pcall(json.decode, '"a\1b"'), 'raw control characters are rejected')
+  print('json ok')
+end
+
+-- every file under assets/ must have credits metadata (see lib/credits.lua)
+function tests.assets()
+  local credits = require 'lib.credits'
+  local entries, problems = credits.scan('assets')
+  for _, line in ipairs(credits.lines(entries)) do print('  ' .. line) end
+  for _, p in ipairs(problems) do print('  PROBLEM ' .. p) end
+  print(string.format('assets: %d files credited, %d problems', #entries, #problems))
+  assert(#problems == 0, 'asset credits incomplete')
+  -- broken metadata must be reported, not crash the scan or the listing
+  local dir = 'credits_probe'
+  lovr.filesystem.createDirectory(dir .. '/sub')
+  lovr.filesystem.write(dir .. '/a.bin', 'x')
+  lovr.filesystem.write(dir .. '/a.bin.json', '{"title": "t", "license": "l", "source_url": "u", "submitted_by": null}')
+  lovr.filesystem.write(dir .. '/sub/b.bin', 'x')
+  lovr.filesystem.write(dir .. '/credits.json', '{"title": "t", "author": "a", "license": "l", "source_url": "u", "files": [{"n": 1}, "sub/b.bin"]}')
+  local e2, p2 = credits.scan(dir)
+  credits.lines(e2)
+  local text = table.concat(p2, '\n')
+  assert(text:find('missing "author"') and text:find('must be strings') and text:find('own folder') and text:find('sub/b.bin: no credits'), text)
+  for _, f in ipairs({ 'sub/b.bin', 'sub', 'a.bin', 'a.bin.json', 'credits.json' }) do lovr.filesystem.remove(dir .. '/' .. f) end
+  lovr.filesystem.remove(dir)
+  assert(#entries > 0, 'no assets found')
+end
+
 return function(which)
   local ok, err = xpcall(function()
     if which == 'all' then
       tests.buf()
+      tests.json()
+      tests.assets()
       tests.level()
       tests.move()
     else

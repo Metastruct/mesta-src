@@ -26,6 +26,12 @@ do
   con.openLog(dir .. '/' .. role .. id .. '.console.log')
 end
 local addons = require 'lib.addons'
+con.cmd('credits', function()
+  local credits = require 'lib.credits'
+  local entries, problems = credits.scan('assets')
+  for _, line in ipairs(credits.lines(entries)) do con.print(line) end
+  for _, p in ipairs(problems) do con.print('missing: ' .. p) end
+end, 'List asset authors and licenses')
 if MESTA_TEST then
   addons.load('test')
   require('tests.run')(MESTA_TEST)

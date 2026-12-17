@@ -10,6 +10,7 @@ local avatar = require 'client.avatar'
 local input = require 'client.input'
 local cl = require 'client.game'
 local sounds = require 'client.sounds'
+local footsteps = require 'client.footsteps'
 
 local view = { models = {}, bob = 0, recoil = 0, punch = 0, flash = 0 }
 
@@ -250,6 +251,14 @@ function view.draw(pass, dt)
       end
       local wdef = weapons.byId[isMe and cl.weapon or (p.weapon or 1)]
       local dead = isMe and cl.dead or p.dead
+      do
+        -- standing on a physics prop sounds like stone, otherwise the level's surface
+        local surface = cl.level and cl.level.def and cl.level.def.surface or 'sand'
+        local gc = isMe and cl.pred and cl.pred.groundCollider
+        if gc and not gc:isDestroyed() and gc:getTag() == 'prop' then surface = 'stone' end
+        local noclip = isMe and cl.pred and cl.pred.noclip
+        footsteps.update(id, dt, x, y, z, speed, onground, isMe, surface, dead or noclip)
+      end
       if visible and p.avatar then
         avatar.animate(p.avatar, dt, speed, onground, pitch, wdef and wdef.holdtype)
         local base

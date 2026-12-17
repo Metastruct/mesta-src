@@ -9,6 +9,7 @@ local input = require 'client.input'
 local cl = require 'client.game'
 local voice = require 'client.voice'
 local sounds = require 'client.sounds'
+local footsteps = require 'client.footsteps'
 local sky = require 'client.sky'
 local view = require 'client.view'
 local hud = require 'client.hud'
@@ -54,6 +55,7 @@ end
 function lovr.load(args)
   ui.init()
   sounds.init()
+  footsteps.init()
   voice.init()
   view.init()
 

@@ -1,0 +1,25 @@
+{
+  "title": "Fantozzi's Footsteps (Grass/Sand & Stone)",
+  "author": "Fantozzi",
+  "author_url": "https://freesound.org/people/Fantozzi/",
+  "submitted_by": "qubodup",
+  "source_url": "https://opengameart.org/content/fantozzis-footsteps-grasssand-stone",
+  "original_url": "https://freesound.org/people/Fantozzi/packs/10338/",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "modifications": "OGG versions from the pack, renamed from Fantozzi-<Surface><L|R><n>.ogg to <surface><l|r><n>.ogg",
+  "files": [
+    "sandl1.ogg",
+    "sandl2.ogg",
+    "sandl3.ogg",
+    "sandr1.ogg",
+    "sandr2.ogg",
+    "sandr3.ogg",
+    "stonel1.ogg",
+    "stonel2.ogg",
+    "stonel3.ogg",
+    "stoner1.ogg",
+    "stoner2.ogg",
+    "stoner3.ogg"
+  ]
+}
