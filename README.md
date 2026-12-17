@@ -203,7 +203,16 @@ Far future:
   (`lua/entities/<class>/`). Props and players would become entities.
 - Switch to [Steam Audio](https://github.com/ValveSoftware/steam-audio) directly (LÖVR uses it only for spatialization now):
   occlusion, reflections and reverb from the level geometry.
-- SQLite database access for the server and the client (LuaJIT FFI), e.g. for persistent player data and settings.
+- **Native Lua modules through `require`**: a way to load C modules like [LuaSocket](https://github.com/lunarmodules/luasocket)
+  (`package.cpath` set to an addon or `bin/` folder, built per platform). LuaSocket would also give the localhost MCP listener
+  its TCP sockets instead of hand-written FFI sockets.
+  - Async HTTP, e.g. [Lua-cURLv3](https://github.com/Lua-cURL/Lua-cURLv3) (curl multi interface polled each frame or tick),
+    for GMod-style `HTTP{...}` and `http.Fetch(url, onSuccess, onFailure)` / `http.Post`.
+  - SQLite database access for the server and the client (lsqlite3 or LuaJIT FFI), e.g. for persistent player data and settings,
+    with GMod's `sql.Query` API.
+- **`act` console command** like GMod's (`act dance`, `act wave`, ...): play a gesture animation on your playermodel, networked to
+  everyone. Needs humanoid animation clips retargeted to the avatars, for example from
+  [3dvalley](https://3dvalley.com/3d-animations) (check each clip's license and credit it next to the file).
 
 ## Asset credits
 
