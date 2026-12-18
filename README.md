@@ -17,7 +17,8 @@
 
 A multiplayer 3D chat sandbox built on the latest [LÖVR](https://github.com/bjornbytes/lovr) (dev branch).
 You walk around, jump, voice chat, text chat (with speech bubbles over heads), take photos, pick up and throw props, move them
-with a physics gun and shoot each other (or server-side bots) with a pistol, or whack them with a crowbar.
+with a physics gun and shoot each other (or server-side bots) with a pistol, or whack them with a crowbar. A radio on the
+map (and in the spawn list) plays music that everyone around it hears.
 It uses a Source-engine-style netcode: a fixed tick, client prediction, interpolation and lag compensation.
 
 This is a ground-up rewrite, on branch `next` of [mesta-src](https://github.com/Metastruct/mesta-src).
@@ -103,7 +104,7 @@ powershell -File tools\run_client.ps1 +name yourname
 | Z | undo your last spawned prop |
 | F | flashlight |
 | R | reload |
-| E | pick up / drop a prop (Mouse1 throws it, Mouse2 drops it) |
+| E | pick up / drop a prop (Mouse1 throws it, Mouse2 drops it); next to a radio, presses the panel button under the crosshair |
 | T / Y | chat (Enter sends, Shift+Enter starts a new line) |
 | V | noclip (`sbox_noclip`) |
 | K | push to talk (`voice_openmic 1` for open mic) |
@@ -221,6 +222,17 @@ GMod-style libraries:
   added later is announced reliably, so an unreliable message sent right after it can arrive first and be dropped.
   `net.WriteTable(t, true)` / `net.ReadTable(true)` send only the array part, like GMod's `sequential` flag.
 - `SetupLights` client hook: add point lights for the frame (`lights[#lights + 1] = { x, y, z, color = {r, g, b}, intensity, range }`, 8 max).
+- `PropSpawned(prop, spawnlistEntry, ply)` server hook: a map prop or a tool gun prop was spawned. Maps list fixed props in
+  their level definition (`startProps = { { name = 'Radio', x, z, yaw } }`, by spawn-list name) and static models
+  (`models = { { model, x, z, yaw, height } }`, exact mesh collision; the radio tower on dunes).
+- FastDL (`game/client/fastdl.lua`): `fastdl.get(path, size, callback)` downloads a game file the client needs only
+  sometimes into its save folder (`download/<path>`) in a background thread, and reuses it after that. Sources in order:
+  the replicated `sv_downloadurl` (space separated base URLs; default the jsDelivr CDN copy of branch `next` of this repo,
+  `https://cdn.jsdelivr.net/gh/Metastruct/mesta-src@next/game/`), then the server machine's nginx (TCP 27016) and its own
+  web port (27018, `server/http.lua` serves `/addons/` and `/assets/` like nginx does). The radio's songs come this way.
+- UI in the world: [chui](https://github.com/jmiskovic/chui) is vendored as `require 'lib.thirdparty.chui.chui'` (panels with
+  buttons, toggles, sliders, labels). The crosshair is its pointer; set `chui.pointerDown` to choose the press key (the radio
+  uses E). Give it its own font (`chui.setFont(lovr.graphics.newFont(32))`): the HUD changes the default font's pixel density.
 
 Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show up in `models`. Set face blend shapes with
 `require('client.avatar').faces.<model> = { blink = 'Blink', mouth = 'JawDrop' }` (common VRChat/VRM names are found automatically).
@@ -288,7 +300,7 @@ Priority: keep multiplayer solid first.
   The same listener could serve `sv_downloadurl` files in development.
 - **Chat in the world** (try out the `net` API with it): messages show as speech bubbles over heads, live
   while the player types them, rtchat-style (`game/addons/chat_bubbles`, `cl_chatbubbles`, `cl_chatbubble_time`,
-  `cl_chatbubble_live 0` to only show that you are typing). Next: a chat box that works
+  `cl_chatbubble_live 0` to only show that you are typing). A sent bubble stays where it was said. Next: a chat box that works
   in VR (typing without a HUD), using Dear ImGui or a custom UI.
 - **Q menu** (press Q once, GMod spawn menu style): a basic UI with name, playermodel, sky and settings. Dear ImGui via
   [cimgui](https://github.com/cimgui/cimgui) + LuaJIT FFI, drawn into a LÖVR pass (needs a renderer backend for LÖVR), or a custom UI.
@@ -358,6 +370,13 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
 - `assets/models/moai.glb`: "Stylized Moai" by [Duznot](https://sketchfab.com/duz_vr), via
   [Sketchfab](https://sketchfab.com/3d-models/stylized-moai-98672d2663894303b32b7affef6dabc4), CC BY 4.0 (converted to one .glb,
   base color texture only).
+- `assets/models/radio_tower.glb`: "Radio tower" by Poly by Google, via [Poly Pizza](https://poly.pizza/m/eWEYV9ppUjv), CC BY 3.0.
+- `game/addons/radio/assets/models/radio.glb`: "Radio" by [Quaternius](https://quaternius.com/), via
+  [Poly Pizza](https://poly.pizza/m/TPqvwkyWdV), CC0.
+- `game/addons/radio/music/`: radio songs, all CC0 via OpenGameArt (mono, loudness normalized):
+  "[Chill lofi inspired](https://opengameart.org/content/chill-lofi-inspired)" and
+  "[Lofi again](https://opengameart.org/content/lofi-again)" by omfgdude, and
+  "[November Snow](https://opengameart.org/content/november-snow)" by The Cynic Project (cynicmusic.com / pixelsphere.org).
 - `assets/models/dunes_path*.glb`: "Dunes Path Tile" by Google (Data Arts Team), via [Poly Pizza](https://poly.pizza/m/mfN1MSSF4E), CC BY 3.0.
   `dunes_path_fixed.glb` is the same model with generated smooth normals and RGBA vertex colors (`tools/fix_glb.py`).
 - `assets/avatars/cosmicperson.vrm`: CosmicPerson from 100Avatars Round 2 by Polygonal Mind, CC0
@@ -387,5 +406,7 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
 - `game/addons/physgun/assets/models/physgun.glb`: "Ray Gun" by [Quaternius](https://poly.pizza/u/Quaternius) (Scifi Gun Pack),
   via [Poly Pizza](https://poly.pizza/m/DIcib0mihf), CC0. Found by a local qwen4 model through opencode, checked by hand.
 - `game/lib/thirdparty/ljsocket/`: [luajitsocket](https://github.com/CapsAdmin/luajitsocket) by Elias Hogstvedt (CapsAdmin), MIT.
+- `game/lib/thirdparty/chui/`: [chui](https://github.com/jmiskovic/chui) by Josip Miskovic (jmiskovic), MIT (input made
+  overridable and ported to the newer LÖVR vector API; changes marked `mesta:`).
 - LÖVR is MIT licensed; [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) lists every library a build ships and its license
   (their license texts go into `licenses/` in the release packages). The sky shaders and the other sounds are made in this repo (procedural).

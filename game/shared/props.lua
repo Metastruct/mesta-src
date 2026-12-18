@@ -95,5 +95,6 @@ props.add({ name = 'Big ball', kind = 'ball', size = 1.5 })
 props.add({ name = 'Tree', model = 'assets/models/tree.glb', size = 4.5, com = 0.08 })
 props.add({ name = 'Small tree', model = 'assets/models/tree.glb', size = 2, com = 0.08 })
 props.add({ name = 'Moai', model = 'assets/models/moai.glb', size = 2.4, com = 0.25 })
+props.add({ name = 'Radio tower', model = 'assets/models/radio_tower.glb', size = 8, com = 0.15 })
 
 return props

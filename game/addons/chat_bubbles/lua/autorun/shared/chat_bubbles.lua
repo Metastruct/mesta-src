@@ -1,8 +1,9 @@
 -- Chat bubbles: shows player chat as billboarded speech bubbles stacked over players' heads. While
 -- someone has the chat box open, their bubble shows what they are typing as they type it (like
--- Metastruct's rtchat), or just "..." if they turned cl_chatbubble_live off. Your own bubbles float in
--- front of you in first person (over your head in third person); your own typing bubble is only shown
--- in third person.
+-- Metastruct's rtchat), or just "..." if they turned cl_chatbubble_live off. A sent bubble stays in the
+-- world where it was said (over the speaker's head then; for your own in first person, 2 m in front of
+-- where you looked), so walking away leaves it behind. Bubbles said at the same spot stack. The typing
+-- bubble follows its player; your own is only shown in third person.
 -- Convars: cl_chatbubbles (default 1) toggles the addon; cl_chatbubble_time (default 8) is how
 -- many seconds a bubble lives (it fades out over its last second); cl_chatbubble_live (default 1)
 -- sends your text while you type (0: others only see that you are typing).
@@ -80,7 +81,8 @@ elseif CLIENT then
   local bubbleTime = con.var({ name = 'cl_chatbubble_time', default = 8, flags = { archive = true }, help = 'Seconds a chat bubble lives' })
   local live = con.var({ name = 'cl_chatbubble_live', default = 1, flags = { archive = true }, help = 'Show others what you type while you type it (0: only that you are typing)' })
 
-  local bubbles = {} -- player id -> { { text, time }, ... }, oldest first, at most 3 per player
+  local bubbles = {} -- player id -> { { text, time, x, y, z, small }, ... }, oldest first, at most 3 per player
+  local STACK_DIST = 0.75 -- bubbles anchored closer than this share one stack
 
   hook.Add('OnPlayerChat', 'chat_bubbles', function(p, text, isServer)
     -- return nothing here: a true return would hide the message from the chat box
@@ -91,7 +93,18 @@ elseif CLIENT then
       list = {}
       bubbles[p.id] = list
     end
-    list[#list + 1] = { text = text, time = lovr.timer.getTime() }
+    -- anchor it where it was said: over the speaker's head, or for your own in first person in front of you
+    local b = { text = text, time = lovr.timer.getTime() }
+    local tp = con.vars.thirdperson
+    if p.id == cl.myId and not (tp and tp:bool()) then
+      local cx, cy, cz = view.camera()
+      b.x, b.y, b.z, b.small = cx - math.sin(input.yaw) * 2, cy + 0.3, cz - math.cos(input.yaw) * 2, true
+    elseif p.rx then
+      b.x, b.y, b.z = p.rx, p.ry + 2.25, p.rz -- above the name tag (~+2.0)
+    else
+      return
+    end
+    list[#list + 1] = b
     while #list > 3 do table.remove(list, 1) end -- keep the newest three
   end)
 
@@ -199,22 +212,41 @@ elseif CLIENT then
       if not cl.players[id] then chat_bubbles.typing[id] = nil end
     end
 
+    local function lineHeight(x, y, z, small)
+      local dist = math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2 + (z - cz) ^ 2)
+      return (small and 0.05 or 0.12) * math.max(1, dist / 12) -- scales with distance like the name tags
+    end
+
     for id, p in pairs(cl.players) do
       local list = bubbles[id] or EMPTY
       local own = id == cl.myId
       local typing = not (own and firstPerson) and chat_bubbles.typing[id]
-      if (#list > 0 or typing) and p.rx then
-        if own and firstPerson then
-          -- in front of you, a little above eye level, so you see what you said
-          pass:setDepthTest('none')
-          drawStack(pass, font, face, fx, fz, cx - fx * 2, cy + 0.3, cz - fz * 2, 0.05, list, false, now, lifetime)
-          pass:setDepthTest('gequal')
-        else
-          local x, y, z = p.rx, p.ry, p.rz
-          local dist = math.sqrt((x - cx) ^ 2 + (y + 2.25 - cy) ^ 2 + (z - cz) ^ 2)
-          local s = 0.12 * math.max(1, dist / 12) -- line height, scales with distance like the name tags
-          drawStack(pass, font, face, fx, fz, x, y + 2.25, z, s, list, typing, now, lifetime) -- above the name tag (~+2.0)
+      -- group the bubbles by where they were said (newest first decides each stack's anchor)
+      local stacks = {}
+      for i = #list, 1, -1 do
+        local b = list[i]
+        local st
+        for _, g in ipairs(stacks) do
+          if (g.x - b.x) ^ 2 + (g.y - b.y) ^ 2 + (g.z - b.z) ^ 2 < STACK_DIST ^ 2 then st = g break end
         end
+        if not st then st = { x = b.x, y = b.y, z = b.z, small = b.small, items = {} } stacks[#stacks + 1] = st end
+        table.insert(st.items, 1, b) -- oldest first, like the list
+      end
+      -- the typing bubble follows the player; it goes under a stack that is still at their head
+      local typingStack
+      if typing and p.rx then
+        local hx, hy, hz = p.rx, p.ry + 2.25, p.rz
+        for _, g in ipairs(stacks) do
+          if (g.x - hx) ^ 2 + (g.y - hy) ^ 2 + (g.z - hz) ^ 2 < STACK_DIST ^ 2 then typingStack = g break end
+        end
+        if not typingStack then
+          typingStack = { x = hx, y = hy, z = hz, items = {} }
+          stacks[#stacks + 1] = typingStack
+        end
+      end
+      for _, g in ipairs(stacks) do
+        drawStack(pass, font, face, fx, fz, g.x, g.y, g.z, lineHeight(g.x, g.y, g.z, g.small), g.items,
+          g == typingStack and typing, now, lifetime)
       end
     end
 

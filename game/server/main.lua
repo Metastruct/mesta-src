@@ -220,6 +220,23 @@ local function spawnProps()
   for _, s in ipairs(sv.level.propSpawns) do
     sv.spawnProp(s.kind, s.size, s.x, s.y + 1, s.z, { spawn = s })
   end
+  -- the map's fixed props (level def startProps, by spawn-list name; addons add their entries before this runs)
+  for _, sp in ipairs(sv.level.def.startProps or {}) do
+    local entry
+    for _, e in ipairs(props.spawnlist) do if e.name == sp.name then entry = e break end end
+    if entry and entry.model then
+      local model = props.model(entry.model, entry.size, entry.com)
+      local y = (level.groundAt(sv.world, sp.x, sp.z) or 0) + props.offset(entry, 0, 1, 0)
+      local pr = sv.spawnProp('model', nil, sp.x, y, sp.z, { model = model })
+      if pr then
+        pr.collider:setOrientation(sp.yaw or 0, 0, 1, 0)
+        pr.startProp = sp
+        hook.Run('PropSpawned', pr, entry)
+      end
+    elseif not entry then
+      con.printf('map prop %q is not in the spawn list', tostring(sp.name))
+    end
+  end
 end
 
 local function pickSpawn()

@@ -17,6 +17,14 @@ level.defs = {
       { x = 5, z = -6, height = 3.2, color = { 1.0, 0.72, 0.42 }, intensity = 9, range = 16, lamp = true },
     },
     surface = 'sand',             -- footstep sound set (assets/sounds/footsteps)
+    -- static models standing on the ground (exact mesh collision). height: meters tall; yaw: radians
+    models = {
+      { model = 'assets/models/radio_tower.glb', x = 34, z = -46, yaw = 0.6, height = 24 },
+    },
+    -- spawn-list props the server places when the map starts (by spawn-list name; yaw: radians)
+    startProps = {
+      { name = 'Radio', x = 3.6, z = -5.2, yaw = -2.2 },
+    },
   },
 }
 
@@ -78,7 +86,8 @@ end
 level.groundAt = groundAt
 
 -- Creates the physics World with level geometry. Returns info table:
---   { world, def, trees = { {x,y,z,yaw,scale}, ... }, spawns = {...}, propSpawns = {...} }
+--   { world, def, trees = { {x,y,z,yaw,scale}, ... }, spawns = {...}, propSpawns = {...},
+--     models = { {path, x, y, z, yaw, scale, offset = {x, y, z}, collider}, ... } }
 function level.load(name)
   name = name or level.default
   local def = assert(level.defs[name], 'unknown level ' .. tostring(name))
@@ -139,6 +148,34 @@ function level.load(name)
         end
       end
     end
+  end
+
+  -- static models: scaled to their height, standing on the ground, exact triangle-mesh collision
+  info.models = {}
+  for _, m in ipairs(def.models or {}) do
+    local data = lovr.data.newModelData(m.model)
+    local v, idx = data:getTriangles()
+    local minx, miny, minz, maxx, maxy, maxz = math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge
+    for i = 1, #v, 3 do
+      minx, maxx = math.min(minx, v[i]), math.max(maxx, v[i])
+      miny, maxy = math.min(miny, v[i + 1]), math.max(maxy, v[i + 1])
+      minz, maxz = math.min(minz, v[i + 2]), math.max(maxz, v[i + 2])
+    end
+    local s = (m.height or (maxy - miny)) / (maxy - miny)
+    local cx, cz = (minx + maxx) / 2, (minz + maxz) / 2
+    local y = (groundAt(world, m.x, m.z) or 0) + (m.y or 0)
+    local yaw = m.yaw or 0
+    local cs, sn = math.cos(yaw), math.sin(yaw)
+    local out = {}
+    for i = 1, #v, 3 do
+      local lx, ly, lz = (v[i] - cx) * s, (v[i + 1] - miny) * s, (v[i + 2] - cz) * s
+      -- rotate about +Y by yaw (same as mat4:rotate(yaw, 0, 1, 0))
+      out[i], out[i + 1], out[i + 2] = m.x + lx * cs + lz * sn, y + ly, m.z - lx * sn + lz * cs
+    end
+    local c = world:newMeshCollider(out, idx)
+    c:setTag('world')
+    info.models[#info.models + 1] = { path = m.model, x = m.x, y = y, z = m.z, yaw = yaw, scale = s,
+      offset = { -cx, -miny, -cz }, collider = c }
   end
 
   -- prop spawn points in a ring around the origin

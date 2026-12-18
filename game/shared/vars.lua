@@ -24,6 +24,10 @@ vars.tickrate = con.var({ name = 'sv_tickrate', default = 66, min = 10, max = 25
 vars.sky = con.var({ name = 'sv_skyname', default = 'night', flags = { replicated = true }, help = 'Sky shader (clients may override with r_sky)' })
 vars.cheats = con.var({ name = 'sv_cheats', default = 0, flags = { replicated = true }, help = 'Allow cheat commands' })
 vars.noclip = con.var({ name = 'sbox_noclip', default = 1, flags = { replicated = true }, help = 'Allow players to noclip (V); addons can still refuse with the PlayerNoClip hook' })
+-- FastDL (client/fastdl.lua): where clients download content they need only sometimes (radio music)
+vars.downloadurl = con.var({ name = 'sv_downloadurl', flags = { replicated = true },
+  default = 'https://cdn.jsdelivr.net/gh/Metastruct/mesta-src@next/game/',
+  help = 'Base URLs (space separated, ending in /) clients download content from, like addons/radio/music/*.ogg' })
 
 -- GMod move types (same values as GMod); players use MOVETYPE_WALK or MOVETYPE_NOCLIP
 MOVETYPE_NONE, MOVETYPE_WALK, MOVETYPE_NOCLIP = 0, 2, 8

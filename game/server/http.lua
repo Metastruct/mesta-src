@@ -3,6 +3,7 @@
 --   GET  /api/status   JSON: name, map, uptime, tick rate, players
 --   POST /api/rcon     JSON { "password": "...", "command": "..." } -> { "ok": true, "output": "..." }
 --                      same rcon_password and per-IP lockout as in-game rcon / lua_run
+--   GET  /addons/..., /assets/...   game files, like nginx does on meta3 (FastDL fallback: client/fastdl.lua)
 -- Listens on sv_http_ip:sv_http_port (default 127.0.0.1:27018, 0 = off). On meta3 nginx owns TCP 27016, serves
 -- addons/ and assets/ itself and proxies everything else here (tools/deploy/nginx-mesta.conf). With
 -- sv_http_trustproxy 1 (install_server.sh sets it) the client IP comes from nginx's X-Real-IP header on connections from
@@ -55,6 +56,28 @@ local function response(code, ctype, body)
 end
 
 local function jsonResponse(code, t) return response(code, 'application/json; charset=utf-8', json.encode(t)) end
+
+local FILE_TYPES = { ogg = 'audio/ogg', wav = 'audio/wav', mp3 = 'audio/mpeg', glb = 'model/gltf-binary',
+  png = 'image/png', jpg = 'image/jpeg', json = 'application/json', txt = 'text/plain; charset=utf-8' }
+
+-- a file under addons/ or assets/ of the game folder (never the save folder, no dot files, known types only)
+local function staticFile(path)
+  local rel = path:sub(2)
+  local ext = rel:match('%.(%w+)$')
+  if not rel:match('^[%w_%-/%.]+$') or rel:find('..', 1, true) or rel:find('/.', 1, true) or not FILE_TYPES[ext] then
+    return response(404, 'text/plain', 'not found\n')
+  end
+  if not lovr.filesystem.isFile(rel) or lovr.filesystem.getRealDirectory(rel) ~= lovr.filesystem.getSource() then
+    return response(404, 'text/plain', 'not found\n')
+  end
+  local body = lovr.filesystem.read(rel)
+  if not body then return response(404, 'text/plain', 'not found\n') end
+  return table.concat({
+    'HTTP/1.1 200 OK\r\n', 'Content-Type: ', FILE_TYPES[ext], '\r\n', 'Content-Length: ', #body, '\r\n',
+    'Connection: close\r\n', 'Cache-Control: public, max-age=3600\r\n', 'X-Content-Type-Options: nosniff\r\n',
+    '\r\n', body,
+  })
+end
 
 local buildHash
 local function status()
@@ -119,6 +142,9 @@ local function handle(req)
     end
     local cmd = body.command:gsub('[%c]', ' '):sub(1, 4000)
     return jsonResponse(200, { ok = true, output = sv.rcon(cmd, 'web ' .. req.ip) })
+  elseif path:match('^/addons/') or path:match('^/assets/') then
+    if req.method ~= 'GET' and req.method ~= 'HEAD' then return response(405, 'text/plain', 'method not allowed\n') end
+    return staticFile(path)
   elseif path == '/favicon.ico' then
     return response(204, 'text/plain', '')
   end

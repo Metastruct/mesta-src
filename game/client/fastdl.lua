@@ -1,0 +1,161 @@
+-- FastDL (like Source's sv_downloadurl): content the client needs only sometimes (radio music) is downloaded
+-- over HTTP when first needed and kept in the save folder as download/<path>.
+--
+--   fastdl.get(path, size, callback)   path relative to the game folder ('addons/radio/music/x.ogg'), size in
+--                                      bytes (0 = unknown). callback(localPath) once the file is there, or
+--                                      callback(nil, err) if every source failed. A finished file is reused.
+--   fastdl.state(path)                 nil, 'downloading', 'ready' or 'failed'
+--
+-- Sources, tried in order: the server's sv_downloadurl (replicated; space separated base URLs ending in /,
+-- default the GitHub CDN copy of this repo), then the server machine itself: nginx on TCP 27016
+-- (tools/deploy/install_server.sh) and the game server's own web port 27018 (server/http.lua).
+-- Downloads run in a thread (the http plugin blocks), one file at a time.
+local con = require 'shared.convar'
+
+local fastdl = { CACHE = 'download/' }
+
+local downloadUrl = require('shared.vars').downloadurl -- sv_downloadurl, replicated from the server
+
+local THREAD = [[
+-- errors never leave this thread: an uncaught thread error would end the game (lovr.threaderror)
+local okThread, threadModule = pcall(require, 'lovr.thread')
+local outbox = okThread and threadModule.getChannel('fastdl_out')
+local okHttp, http = pcall(require, 'http')
+if not okThread then return end
+local inbox = threadModule.getChannel('fastdl_in')
+while true do
+  local job = inbox:pop(true)
+  if job == 'quit' then break end
+  local path, size, urls = job:match('^(.-)\n(%d+)\n(.*)$')
+  size = tonumber(size)
+  local errors = {}
+  local done = false
+  for url in urls:gmatch('[^\n]+') do
+    local ok, status, data = false, 'the http plugin is missing'
+    if okHttp then ok, status, data = pcall(http.request, url .. path) end
+    if ok and status == 200 and data and (size == 0 or #data == size) then
+      outbox:push(path .. '\n' .. url .. '\n' .. data)
+      done = true
+      break
+    end
+    errors[#errors + 1] = url .. ': ' .. (not ok and tostring(status) or status == nil and tostring(data)
+      or status ~= 200 and ('HTTP ' .. tostring(status)) or ('size ' .. #data .. ', expected ' .. size))
+  end
+  if not done then outbox:push(path .. '\n\n' .. table.concat(errors, '; ')) end
+end
+]]
+
+local jobs = {} -- path -> { state, size, callbacks = {} }
+local queue = {} -- paths waiting for the thread, in order
+local busy = false
+local thread
+
+local function safePath(path)
+  return type(path) == 'string' and path:match('^[%w_%-/%.]+$') and not path:find('..', 1, true)
+    and path:sub(1, 1) ~= '/'
+end
+
+local function sources()
+  local out = {}
+  for url in downloadUrl:get():gmatch('%S+') do
+    if url:match('^https?://') then out[#out + 1] = url:sub(-1) == '/' and url or (url .. '/') end
+  end
+  -- the server machine: its address without the port
+  local cl = require 'client.game'
+  local host = tostring(cl.address or ''):match('^%[?([^%]]-)%]?:%d+$') or tostring(cl.address or '')
+  if host ~= '' then
+    out[#out + 1] = 'http://' .. host .. ':27016/'
+    out[#out + 1] = 'http://' .. host .. ':27018/'
+  end
+  return out
+end
+
+local function finish(path, localPath, err)
+  local job = jobs[path]
+  job.state = localPath and 'ready' or 'failed'
+  job.localPath, job.err = localPath, err
+  for _, cb in ipairs(job.callbacks) do
+    local ok, e = pcall(cb, localPath, err)
+    if not ok then print('fastdl: callback error: ' .. tostring(e)) end
+  end
+  job.callbacks = {}
+end
+
+local function startNext()
+  if busy or #queue == 0 then return end
+  local path = table.remove(queue, 1)
+  local urls = sources()
+  if #urls == 0 then return finish(path, nil, 'no download source (sv_downloadurl is empty)') end
+  if not thread then
+    thread = lovr.thread.newThread(THREAD)
+    thread:start()
+  end
+  busy = true
+  lovr.thread.getChannel('fastdl_in'):push(path .. '\n' .. jobs[path].size .. '\n' .. table.concat(urls, '\n'))
+end
+
+function fastdl.state(path)
+  return jobs[path] and jobs[path].state
+end
+
+function fastdl.get(path, size, callback)
+  if not safePath(path) then
+    if callback then callback(nil, 'bad path') end
+    return
+  end
+  size = tonumber(size) or 0
+  local job = jobs[path]
+  if job and job.state == 'ready' then
+    if callback then callback(job.localPath) end
+    return
+  end
+  if not job or job.state == 'failed' then
+    local cached = fastdl.CACHE .. path
+    local have = lovr.filesystem.isFile(cached) and lovr.filesystem.getSize(cached)
+    job = { size = size, callbacks = {} }
+    jobs[path] = job
+    if have and (size == 0 or have == size) then
+      job.state, job.localPath = 'ready', cached
+      if callback then callback(cached) end
+      return
+    end
+    job.state = 'downloading'
+    queue[#queue + 1] = path
+  end
+  if callback then job.callbacks[#job.callbacks + 1] = callback end
+  startNext()
+end
+
+-- call every frame: collects finished downloads
+function fastdl.update()
+  if not busy then return end
+  local msg = lovr.thread.getChannel('fastdl_out'):pop(false)
+  if thread and thread:getError() then
+    print('fastdl: thread error: ' .. tostring(thread:getError()))
+    thread, busy = nil, false
+    for path, job in pairs(jobs) do if job.state == 'downloading' then finish(path, nil, 'download thread failed') end end
+    queue = {}
+    return
+  end
+  if not msg then return end
+  busy = false
+  local path, url, data = msg:match('^(.-)\n(.-)\n(.*)$')
+  if path and jobs[path] then
+    if url ~= '' then
+      local cached = fastdl.CACHE .. path
+      lovr.filesystem.createDirectory(cached:match('^(.*)/[^/]*$'))
+      if lovr.filesystem.write(cached, data) then
+        print(string.format('fastdl: %s (%d KB) from %s', path, math.floor(#data / 1024), url))
+        finish(path, cached)
+      else
+        finish(path, nil, 'could not write ' .. cached)
+      end
+    else
+      print('fastdl: could not download ' .. path .. ': ' .. data)
+      finish(path, nil, data)
+    end
+  end
+  startNext()
+end
+
+return fastdl

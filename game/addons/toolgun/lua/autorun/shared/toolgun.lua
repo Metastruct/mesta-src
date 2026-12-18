@@ -122,6 +122,7 @@ if SERVER then
       local pr, err = sv.spawnProp(def.kind, def.size, x, y, z, { owner = p, model = model })
       -- models face the player who spawned them
       if pr and model then pr.collider:setOrientation(p.yaw or 0, 0, 1, 0) end
+      if pr then hook.Run('PropSpawned', pr, def, p) end
       if pr then
         t.undo[#t.undo + 1] = pr
         if #t.undo > 50 then table.remove(t.undo, 1) end

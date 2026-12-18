@@ -30,6 +30,11 @@ function view.init()
     view.levelModel = lovr.graphics.newModel(info.def.model)
     view.levelTransform = level.rootTransform(info.def)
     view.treeModel = lovr.graphics.newModel(info.def.trees and info.def.trees.model or 'assets/models/tree.glb')
+    view.staticModels = {}
+    for _, m in ipairs(info.models or {}) do
+      view.staticModels[#view.staticModels + 1] = { model = lovr.graphics.newModel(m.path),
+        transform = lovr.math.newMat4(m.x, m.y, m.z):rotate(m.yaw, 0, 1, 0):scale(m.scale):translate(m.offset[1], m.offset[2], m.offset[3]) }
+    end
   end
   view.crateTexture = view.makeCrateTexture()
 end
@@ -445,6 +450,12 @@ function view.draw(pass, dt)
     for _, t in ipairs(cl.level.trees) do
       pass:draw(view.treeModel, t[1], t[2], t[3], t[5], t[4], 0, 1, 0)
     end
+    pass:setFaceCull('back')
+  end
+  if view.staticModels then
+    pass:setColor(1, 1, 1)
+    pass:setFaceCull('none')
+    for _, m in ipairs(view.staticModels) do pass:draw(m.model, m.transform) end
     pass:setFaceCull('back')
   end
 

@@ -1,0 +1,13 @@
+{
+  "title": "chui (chui.lua)",
+  "author": "Josip Miskovic (jmiskovic)",
+  "author_url": "https://github.com/jmiskovic",
+  "license": "MIT",
+  "license_url": "LICENSE",
+  "source_url": "https://github.com/jmiskovic/chui",
+  "download_url": "https://github.com/jmiskovic/chui/blob/911c611/chui.lua",
+  "modifications": "Vendored at commit 911c611, changes marked 'mesta:': overridable input (m.mouseGrabbed() uses lovr.system.getMouseMode since newer LOVR has no isMouseGrabbed; m.pointerDown() replaces the hardcoded right mouse button), and ported to the newer LOVR vector API (vectors are values without :set/:add; mat4:mul(x, y, z) returns w, divided explicitly; quat/vec3 from a mat4 via getOrientation/getPosition).",
+  "files": [
+    "chui.lua"
+  ]
+}
