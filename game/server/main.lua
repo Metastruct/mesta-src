@@ -10,6 +10,7 @@ local weapons = require 'shared.weapons'
 local net = require 'shared.net'
 local util = require 'shared.util'
 local grab = require 'server.grab'
+local http = require 'server.http' -- at load time, so server.cfg can set its sv_http_* convars
 
 local sv = {
   players = {},      -- by id
@@ -853,7 +854,7 @@ function lovr.load(args)
   sv.host = host
   con.printf('mesta server "%s" on UDP %s, tickrate %d, map %s', hostname.value, addr, vars.tickrate:int(), sv.level.name)
   con.print('type "help" or "status"; "lua <code>" / "= expr" for a Lua REPL')
-  require('server.http').start(sv)
+  http.start(sv)
 
   local ok = pcall(function() lovr.thread.newThread(stdinThread):start() end)
   if not ok then con.print('(no stdin console)') end
@@ -897,7 +898,7 @@ function lovr.run()
       elseif event.type == 'receive' then onReceive(event.peer, event.data) end
       event = sv.host:service(0)
     end
-    require('server.http').poll()
+    http.poll()
 
     now = timer.getTime()
     if now >= nextTick then
