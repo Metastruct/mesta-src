@@ -198,7 +198,8 @@ GMod-style libraries:
   `server/grab.lua`), `SV.damage`, `SV.spawnPlayer`, `SV.addBot`, `SV.removePlayer`, `SV.rcon`, `SV.send`, `SV.broadcast`,
   `SV.msgPrint`, `SV.chatAll`, `SV.findPlayer`, and for props `SV.spawnProp(kind, size, x, y, z, opts)`, `SV.removeProp(prop)`,
   `SV.weld(a, b)` (b = nil welds to the world), `SV.unweld(prop)`, `SV.propById(id)`, `SV.trace(p, cmd, range)` (what the view ray hits).
-  `sbox_maxprops` (80) limits props.
+  `SV.propCount(p)`. Each player can spawn `sbox_maxprops` (30) props; `sv_maxprops_total` (250) caps the whole server.
+  A player's props are removed when they leave.
 - `timer.Simple(delay, fn)`, `timer.Create(name, delay, reps, fn)`, `timer.Remove`, `timer.Adjust`, `timer.Pause`, and the rest of the GMod API.
 - `net` (`shared/net.lua`), modeled on GMod's and Metastruct's net extension: `util.AddNetworkString` (server),
   `net.Start(name[, unreliable])`, `net.Write*`/`net.Read*` (String, UInt, Int, Bool, Bit, Float, Double, Data, Vector, Angle,

@@ -108,8 +108,8 @@ elseif CLIENT then
   local MISS_DIST = 12 -- nothing hit within MAX_DIST: the light floats this far ahead
   local MAX_FL = 3 -- at most 3 flashlight lights (the shader has 8 point lights total)
   local COLOR = { 1, 0.95, 0.85 }
-  local HIT_INTENSITY, HIT_RANGE = 12, 18 -- a bit stronger than the level lamps (9 / 16)
-  local MISS_INTENSITY, MISS_RANGE = 5, 10
+  local HIT_INTENSITY, HIT_RANGE = 5, 14 -- dimmer than the level lamps (9 / 16), it is held close
+  local MISS_INTENSITY, MISS_RANGE = 2, 8
 
   function flashlight.IsOn(id)
     return flashlight.states[id] == true

@@ -46,7 +46,7 @@ one point light placed where the owner's view ray hits the world:
 - Remote players: `cl.playerState(p)` gives feet position + yaw/pitch (eye = feet + 1.62).
 - The view ray is traced up to 25 m against the client physics world
   (`cl.world:raycast(..., 'world prop')`). On a hit the light sits 0.5 m back from the hit point
-  toward the eye (intensity 12, range 18); with nothing hit it floats 12 m ahead, dimmer (5 / 10).
+  toward the eye (intensity 5, range 14); with nothing hit it floats 12 m ahead, dimmer (2 / 8).
 - At most **3** flashlight lights are added via the `SetupLights` hook (the shader carries 8 point
   lights total): your own always, then the closest others by distance.
 

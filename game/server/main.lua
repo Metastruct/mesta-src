@@ -30,7 +30,8 @@ local maxplayers = con.var({ name = 'sv_maxplayers', default = 32, help = 'Max p
 local snaprate = con.var({ name = 'sv_snapshotrate', default = 0, help = 'Snapshots per second (0 = every tick)' })
 local lagcomp = con.var({ name = 'sv_lagcompensation', default = 1, help = 'Rewind players for hitscan' })
 local maxunlag = con.var({ name = 'sv_maxunlag', default = 1, help = 'Max seconds of lag compensation' })
-local maxprops = con.var({ name = 'sbox_maxprops', default = 80, min = 0, max = 400, help = 'Max physics props on the server (level props included)' })
+local maxprops = con.var({ name = 'sbox_maxprops', default = 30, min = 0, max = 400, flags = { replicated = true }, help = 'Max props each player can spawn' })
+local maxpropsTotal = con.var({ name = 'sv_maxprops_total', default = 250, min = 0, max = 2000, help = 'Max physics props on the server (level props included)' })
 local voiceRange = con.var({ name = 'sv_voice_range', default = 0, help = 'Voice range in meters (0 = everyone hears everyone)' })
 local rconPassword = con.var({ name = 'rcon_password', default = '', help = 'Password for rcon (empty = disabled)' })
 local respawnTime = con.var({ name = 'sv_respawn_time', default = 1, help = 'Seconds before you can respawn (press jump)' })
@@ -94,7 +95,10 @@ local nextPropId = 0
 -- opts: spawn (respawn point when it falls out of the world; without one it is removed), owner (player)
 function sv.spawnProp(kind, size, x, y, z, opts)
   opts = opts or {}
-  if #sv.props >= maxprops:int() then return nil, 'prop limit reached (sbox_maxprops)' end
+  if #sv.props >= maxpropsTotal:int() then return nil, 'server prop limit reached (sv_maxprops_total)' end
+  if opts.owner and sv.propCount(opts.owner) >= maxprops:int() then
+    return nil, 'you reached the prop limit (sbox_maxprops ' .. maxprops:int() .. ')'
+  end
   size = util.clamp(tonumber(size) or 0.8, 0.1, 2.5)
   kind = kind == 'ball' and 'ball' or 'crate'
   local c
@@ -114,6 +118,13 @@ function sv.spawnProp(kind, size, x, y, z, opts)
   c:setUserData(pr)
   sv.props[#sv.props + 1] = pr
   return pr
+end
+
+-- how many props a player owns
+function sv.propCount(p)
+  local n = 0
+  for _, pr in ipairs(sv.props) do if pr.owner == p then n = n + 1 end end
+  return n
 end
 
 function sv.propById(id)
@@ -271,6 +282,11 @@ local function onDisconnect(peer)
   if p.collider then p.collider:destroy() end
   con.printf('%s (%d) left', p.name, id)
   hook.Run('PlayerDisconnected', p)
+  -- their props leave with them
+  for i = #sv.props, 1, -1 do
+    local pr = sv.props[i]
+    if pr and pr.owner == p then sv.removeProp(pr) end
+  end
   if p.ready then
     broadcast(W:reset():u8(proto.S_PLAYERLEAVE):u16(id):tostring())
     chatAll(0, p.name .. ' left the server')
