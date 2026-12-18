@@ -11,6 +11,7 @@ local weapons = require 'shared.weapons'
 local input = require 'client.input'
 local voice = require 'client.voice'
 local net = require 'shared.net'
+local netdebug = require 'shared.netdebug'
 local footsteps = require 'client.footsteps'
 local avatar = require 'client.avatar'
 local props = require 'shared.props'
@@ -65,6 +66,7 @@ local lagQueue = {}
 local function rawSend(data, channel, flag)
   if not cl.peer then return end
   cl.stats.outBytes = cl.stats.outBytes + #data
+  netdebug.engine('->', data, 'server')
   cl.peer:send(data, channel, flag)
 end
 
@@ -442,6 +444,7 @@ end
 
 local function onReceive(data)
   cl.stats.inBytes = cl.stats.inBytes + #data
+  netdebug.engine('<-', data, 'server')
   local r = proto.reader(data)
   local ok, err = pcall(function()
     local t = r:u8()

@@ -8,6 +8,7 @@ local level = require 'shared.level'
 local vars = require 'shared.vars'
 local weapons = require 'shared.weapons'
 local net = require 'shared.net'
+local netdebug = require 'shared.netdebug'
 local util = require 'shared.util'
 local grab = require 'server.grab'
 local props = require 'shared.props'
@@ -52,6 +53,7 @@ local W = proto.writer(4096)
 
 local function send(p, data, channel, flag)
   sv.stats.outBytes = sv.stats.outBytes + #data
+  netdebug.engine('->', data, p)
   p.peer:send(data, channel or proto.CH_RELIABLE, flag or 'reliable')
 end
 
@@ -812,6 +814,7 @@ local function onReceive(peer, data)
   local p = sv.players[peer:index()]
   if not p then return end
   if #data > 65536 then return end -- nothing legitimate is this big (net messages cap at 64 KB)
+  netdebug.engine('<-', data, p)
   local r = proto.reader(data)
   local ok, err = pcall(function()
     local t = r:u8()

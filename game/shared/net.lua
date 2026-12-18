@@ -12,7 +12,9 @@
 --   hook "netincoming"(name, len, ply, func): return false to drop the message
 --   net.ReceiveSafe(name, func, keepOnError): the receiver is removed when it errors or leaves data unread
 --   unknown and unhandled messages are logged at most every 30 s per name (net.hide_errors silences them)
+-- Debugging: net_debug 1 logs every message sent and received (shared/netdebug.lua: quiet period, filter)
 local buf = require 'lib.buf'
+local netdebug = require 'shared.netdebug' -- net_debug convar: log messages
 
 local net = {}
 _G.net = net
@@ -121,6 +123,7 @@ function net.Incoming(data, ply)
   local key = name:lower()
   local func = net.Receivers[key]
   local len = r:remaining() * 8
+  netdebug.netIn(name, len / 8, ply)
   if hook and hook.Call('netincoming', nil, name, len, ply, func) == false then return end
   if not func then
     throttled(name, string.format("Received message '%s' with no handler. Len %dB%s", name, len / 8,
@@ -181,15 +184,19 @@ end
 
 function net.Send(targets)
   assert(SERVER, 'net.Send is server only')
+  local name = startedName
   local data, unreliable = finish()
   local list = players(targets)
+  netdebug.netOut(name, #data - 3, list)
   if net.need_hooks then hook.Run('net.Send', list) end
   net.transport.send(list, data, unreliable)
 end
 
 function net.Broadcast()
   assert(SERVER, 'net.Broadcast is server only')
+  local name = startedName
   local data, unreliable = finish()
+  if netdebug.level() > 0 then netdebug.netOut(name, #data - 3, nil, #net.transport.all()) end
   if net.need_hooks then hook.Run('net.Broadcast') end
   net.transport.send(nil, data, unreliable)
 end
@@ -202,12 +209,15 @@ function net.SendOmit(omit)
   for _, p in ipairs(players(omit)) do skip[p] = true end
   local list = {}
   for _, p in ipairs(net.transport.all()) do if not skip[p] then list[#list + 1] = p end end
+  netdebug.netOut(startedName, #data - 3, list)
   net.transport.send(list, data, unreliable)
 end
 
 function net.SendToServer()
   assert(not SERVER, 'net.SendToServer is client only')
+  local name = startedName
   local data, unreliable = finish()
+  netdebug.netOut(name, #data - 3, 'server')
   if net.need_hooks then hook.Run('net.SendToServer') end
   net.transport.toServer(data, unreliable)
 end

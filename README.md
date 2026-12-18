@@ -153,6 +153,11 @@ Filter them with `log_level debug|info|warn|error`, `log_channels name1,name2` a
 Selected convars:
 
 - Network: `net_graph 0-3`, `cl_interp`, `cl_interp_ratio`, `cl_predict`, `cl_smoothtime`, `cl_showerror`, `net_fakelag`, `net_fakeloss`
+- Network log (client and server, each its own): `net_debug 1` logs net library messages (addon traffic such as
+  `flashlight_toggle`), `net_debug 2` also engine messages (usercmds, snapshots, events, chat). A message is only logged
+  when it wasn't seen in the last `net_debug_quiet` seconds (default 5, 0 logs all); when it goes quiet one line says how
+  many were hidden, so continuous traffic and spam show once. `net_debug_filter flashlight,chat` keeps names containing
+  a word, `-snapshot` hides them.
 - Server: `sv_tickrate`, `sv_snapshotrate`, `sv_lagcompensation`, `sv_maxunlag`, `sv_maxplayers`, `sv_voice_range`, `sv_respawn_time`, `sv_forcerespawn_time`, `hostname`
 - Sound: `cl_footsteps`, `cl_footsteps_volume`, `volume` (master), `volume_ambience` (background sound: crickets at night, birds by day, 0.1; `game/addons/park_ambience`)
 - View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`, `r_decals` (bullet holes, 128)
