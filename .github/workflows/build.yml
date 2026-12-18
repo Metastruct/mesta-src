@@ -28,7 +28,7 @@ jobs:
         with:
           submodules: recursive
       - name: Build headless LÖVR
-        run: sh tools/build_server_linux.sh
+        run: sh tools/build_server_linux.sh 2
       - name: Tests
         run: engine/lovr/build-server/bin/lovr game --test all
       - name: Server smoke test
@@ -88,7 +88,7 @@ jobs:
       - name: Build LÖVR
         run: |
           cmake -S engine/lovr -B build -D CMAKE_BUILD_TYPE=Release -D LOVR_VERSION_HASH=${GITHUB_SHA::6}
-          cmake --build build -j
+          cmake --build build --parallel 2
       - name: Tests
         run: build/bin/lovr game --test all
       - name: Package
