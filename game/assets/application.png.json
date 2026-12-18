@@ -1,0 +1,7 @@
+{
+  "title": "mesta application icon (pixel art bird with a microphone)",
+  "author": "Metastruct (original mesta project contributors; individual author not recorded)",
+  "source_url": "https://github.com/Metastruct/mesta-src",
+  "license": "Unknown: from the original mesta project (mesta/assets/application.png); no license file came with it",
+  "notes": "Window icon (conf.lua t.window.icon). Copied from the original mesta checkout."
+}

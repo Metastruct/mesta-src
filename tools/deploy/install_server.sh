@@ -32,7 +32,7 @@ if [ ! -f "$cfg" ]; then
   pass=$(head -c 18 /dev/urandom | base64 | tr -d '/+=')
   as_user sh -c "cat > '$cfg'" <<CFG
 // mesta server config (not in git)
-hostname "mesta @ meta3"
+hostname "Mesta @ meta3"
 rcon_password "$pass"
 CFG
   chmod 600 "$cfg"

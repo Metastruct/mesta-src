@@ -213,7 +213,7 @@ cl.events.shot = function(shooter, ox, oy, oz, tx, ty, tz, hit)
   if mine and not thirdperson:bool() then ox, oy, oz = view.muzzlePosition() end
   if not melee then view.addTracer(ox, oy, oz, tx, ty, tz, hit, mine) end
   if not mine and hit ~= 3 and not melee then -- hit 3: a tool beam (toolgun), no gunshot
-    sounds.play('shot', ox, oy, oz, 0.8)
+    if w and w.shootsound then sounds.playFile(w.shootsound, ox, oy, oz, 0.8) else sounds.play('shot', ox, oy, oz, 0.8) end
   end
   if hit == 2 and mine then sounds.play('hit') end
   -- the shooter's weapon may have impact sounds, played where the shot lands
@@ -293,7 +293,7 @@ cl.events.cmd = function(cmd)
     view.recoil = 1
     if not w.melee then
       view.punch = view.punch + 0.025
-      sounds.play('shot')
+      if w.shootsound then sounds.playFile(w.shootsound, nil, nil, nil, 0.8) else sounds.play('shot') end
     end
   end
   if w and w.name == 'camera' and attack and not lastAttack then view.takePhoto = true end

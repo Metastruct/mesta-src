@@ -26,7 +26,7 @@ grab.init(sv)
 sv.grab = grab
 
 local port = con.var({ name = 'sv_port', default = proto.DEFAULT_PORT, help = 'UDP port (set on the command line)' })
-local hostname = con.var({ name = 'hostname', default = 'mesta server', flags = { replicated = true }, help = 'Server name' })
+local hostname = con.var({ name = 'hostname', default = 'Mesta server', flags = { replicated = true }, help = 'Server name' })
 local maxplayers = con.var({ name = 'sv_maxplayers', default = 32, help = 'Max players' })
 local snaprate = con.var({ name = 'sv_snapshotrate', default = 0, help = 'Snapshots per second (0 = every tick)' })
 local lagcomp = con.var({ name = 'sv_lagcompensation', default = 1, help = 'Rewind players for hitscan' })

@@ -20,7 +20,8 @@ function lovr.conf(t)
     t.modules.audio = false
     t.window = nil
   else
-    t.window.title = 'mesta'
+    t.window.title = 'Mesta'
+    t.window.icon = 'assets/application.png'
     t.window.width = 1600
     t.window.height = 900
     t.window.resizable = true

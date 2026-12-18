@@ -4,7 +4,7 @@
 -- Commands: worldtext_add <text...>  place a sign 1.5 m in front of the local player's eye, facing them
 --           worldtext_clear            remove the signs placed with worldtext_add
 --
--- A fixed welcome sign ("mesta" over one help line) sits at (0, 2.5, -6) facing +Z. Every sign gets a
+-- A fixed welcome sign ("Mesta" over one help line) sits at (0, 2.5, -6) facing +Z. Every sign gets a
 -- dark semi-transparent backing plane sized from font:getWidth, pushed slightly behind the text so the
 -- two do not z-fight. Signs fade out beyond 40 m from the local player's eye.
 
@@ -25,7 +25,7 @@ local BACKOFF = 0.02              -- backing plane sits this far behind the text
 local welcome = {
   x = 0, y = 2.5, z = -6, yaw = 0,
   lines = {
-    { text = 'mesta', scale = 0.4 },
+    { text = 'Mesta', scale = 0.4 },
     { text = 'E pick up props - physgun in slot 1 - T to chat', scale = 0.15 },
   },
 }

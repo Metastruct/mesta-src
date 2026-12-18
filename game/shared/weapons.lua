@@ -5,6 +5,7 @@
 --   name, print, slot, pos, holdtype ('normal' | 'pistol' | 'camera')
 --   damage, delay, range, spread, automatic   hitscan firing (server authoritative) when damage is set
 --   holddelay                                 semi-automatic: keep firing every holddelay s while held
+--   shootsound                                sound file for each shot (default: the built-in synthesized shot)
 --   melee                                     no tracer, gunshot sound or bullet hole (impactsounds still play)
 --   force                                     push given to a hit prop (default 25; melee pushes along the floor)
 --   clip, ammo, reload                        magazine size, starting reserve, reload seconds

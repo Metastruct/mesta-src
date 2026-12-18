@@ -143,7 +143,7 @@ local function drawScores(pass, w, h)
   local bw = 640
   local x, y = w / 2 - bw / 2, 120
   ui.rect(pass, x, y, bw, 60 + #list * 30, 0.05, 0.05, 0.08, 0.85)
-  ui.text(pass, cl.hostname ~= '' and cl.hostname or 'mesta', x + 16, y + 12, 24, 1, 0.8, 0.3, 1)
+  ui.text(pass, cl.hostname ~= '' and cl.hostname or 'Mesta', x + 16, y + 12, 24, 1, 0.8, 0.3, 1)
   ui.text(pass, string.format('%d players  |  tick %d', #list, cl.tickrate), x + bw - 16, y + 16, 16, 0.8, 0.8, 0.8, 1, 'right')
   y = y + 50
   for _, p in ipairs(list) do
