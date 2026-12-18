@@ -125,7 +125,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh release delete nightly --cleanup-tag --yes || true
-          gh release create nightly dist/* --prerelease --target "$GITHUB_SHA" --title "mesta nightly (${GITHUB_SHA::7})" --notes "Automatic build of ${GITHUB_REF_NAME} at ${GITHUB_SHA}.
+          cat > notes.md <<EOF
+          Automatic build of ${GITHUB_REF_NAME} at ${GITHUB_SHA}.
+
+          > [!WARNING]
+          > mesta runs code from the network on purpose (admin Lua, addons with full FFI, arbitrary sockets, and later code
+          > downloaded from servers). Treat it as remote code execution with arbitrary network access: run it inside a
+          > virtual machine, or at least under a separate Windows user account that cannot read your main account's files.
 
           Windows: unzip mesta-windows.zip and run mesta.bat. Linux: extract mesta-linux-x86_64.tar.gz and run ./mesta.sh.
-          It joins the public test server meta3.duckdns.org:27016. Change your name in the console (\` or F1): name yourname"
+          It joins the public test server meta3.duckdns.org:27016. Set your name in the console (backtick or F1): name yourname
+          EOF
+          gh release create nightly dist/* --prerelease --target "$GITHUB_SHA" --title "mesta nightly (${GITHUB_SHA::7})" --notes-file notes.md

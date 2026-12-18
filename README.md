@@ -4,6 +4,17 @@
 
 ![mesta: players at night around a lamp post in the dunes](docs/screenshot.jpg)
 
+> [!WARNING]
+> **mesta runs code from the network, on purpose.** It is meant for maximally creative coding, beyond a sandbox:
+> admins run Lua on the server and on clients (`lua_run`, `lua_run_cl`), addons are plain Lua with full LuaJIT FFI access,
+> and Lua code can open arbitrary network connections (`require 'socket'`). Future versions will download addons and code
+> from the servers you join. **Treat it as remote code execution with arbitrary network access.**
+>
+> Run it inside a **virtual machine**, or at least under a **separate Windows user account** that cannot read your main
+> account's files (check that the account is a standard user and that your main user folder denies it access).
+> That boundary is the security model, not the game. The same goes for servers: run them as an unprivileged user
+> that holds nothing else of value, because anyone with the `rcon_password` can run any code as that user.
+
 A multiplayer 3D chat sandbox built on the latest [LÖVR](https://github.com/bjornbytes/lovr) (dev branch).
 You walk around, jump, voice chat, text chat, take photos and shoot each other with a pistol.
 It uses a Source-engine-style netcode: a fixed tick, client prediction, interpolation and lag compensation.
@@ -12,6 +23,8 @@ This is a ground-up rewrite, on branch `next` of [mesta-src](https://github.com/
 The old code and its history stay on the `dev` branch.
 
 ## Play (join the public test server)
+
+**Read the warning at the top first: run mesta in a VM or under a separate, restricted Windows user account.**
 
 Download the latest automatic build from the [nightly release](https://github.com/Metastruct/mesta-src/releases/tag/nightly):
 
