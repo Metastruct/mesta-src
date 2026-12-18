@@ -31,7 +31,7 @@ for i, t in ipairs(TOOLS) do toolById[t.id] = i end
 local model, center, scale
 
 local toolgun = weapons.Register({
-  name = 'toolgun', print = 'Tool Gun', slot = 1, pos = 4, holdtype = 'pistol',
+  name = 'toolgun', print = 'Tool Gun', slot = 6, pos = 2, holdtype = 'pistol',
   muzzle = { 0, 0.03, -LENGTH / 2 - 0.02 },
 
   Draw = function(pass, m)

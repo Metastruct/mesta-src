@@ -114,7 +114,7 @@ powershell -File tools\run_client.ps1 +name yourname
 
 A `config.cfg` saved by an older version gets these defaults once (custom binds are reset then); `binds_default` resets them any time.
 
-Tool Gun (slot 1, hold Q to pick a tool): Remover (removes props; aimed at a player, kills them), Prop Spawner
+Tool Gun (slot 6, after the camera; hold Q to pick a tool): Remover (removes props; aimed at a player, kills them), Prop Spawner
 (pick the prop in the menu's settings column; Z undoes), Weld (click two props, or a prop and then the world; right click unwelds).
 
 Physics gun (slot 1): hold Mouse1 on a prop to grab it, let go to drop it. While holding: hold R and move the mouse to rotate it,

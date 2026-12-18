@@ -58,10 +58,10 @@ function weapons.Register(def)
   return def
 end
 
-weapons.Register({ name = 'hands', print = 'Hands', slot = 1, pos = 1, holdtype = 'normal' })
+weapons.Register({ name = 'hands', print = 'Hands', slot = 2, pos = 1, holdtype = 'normal' })
 
 weapons.Register({
-  name = 'camera', print = 'Camera', slot = 1, pos = 2, holdtype = 'camera',
+  name = 'camera', print = 'Camera', slot = 6, pos = 1, holdtype = 'camera',
   Draw = function(pass, m)
     pass:setColor(0.12, 0.12, 0.13)
     pass:box(mat4(m):translate(0, 0, -0.05):scale(0.14, 0.09, 0.06))

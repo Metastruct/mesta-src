@@ -1,6 +1,6 @@
 -- Pistol: semi-automatic hitscan, server authoritative (lag compensated) damage.
 weapons.Register({
-  name = 'pistol', print = 'Pistol', slot = 2, pos = 1, holdtype = 'pistol',
+  name = 'pistol', print = 'Pistol', slot = 2, pos = 2, holdtype = 'pistol',
   damage = 20, delay = 0.18, range = 300, spread = 0.008, automatic = false,
   clip = 12, ammo = 96, reload = 1.4,
   -- the slide racks at the end of the reload (The Free Firearm Sound Library, CC0)
