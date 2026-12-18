@@ -60,4 +60,29 @@ function sounds.play(name, x, y, z, volume)
   src:play()
 end
 
+-- the level's looping background sound. Call every frame with the file (or nil to stop) and a volume.
+function sounds.ambience(path, volume)
+  if not lovr.audio then return end
+  local a = sounds.amb
+  if a and a.path ~= path then a.src:stop() sounds.amb, a = nil, nil end
+  if not path or volume <= 0 then
+    if a then a.src:pause() end
+    return
+  end
+  if not a then
+    local ok, src = pcall(lovr.audio.newSource, path, { decode = false, spatial = false })
+    if not ok then
+      sounds.amb = { path = path, src = { stop = function() end, pause = function() end, play = function() end,
+        setVolume = function() end, isPlaying = function() return true end } }
+      print('ambience: could not load ' .. path .. ': ' .. tostring(src))
+      return
+    end
+    src:setLooping(true)
+    a = { path = path, src = src }
+    sounds.amb = a
+  end
+  a.src:setVolume(volume)
+  if not a.src:isPlaying() then a.src:play() end
+end
+
 return sounds

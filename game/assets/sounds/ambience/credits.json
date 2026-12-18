@@ -1,0 +1,13 @@
+{
+  "title": "Park ambiences (park_ambience_birds.wav)",
+  "author": "Thimras",
+  "author_url": "https://opengameart.org/users/thimras",
+  "source_url": "https://opengameart.org/content/park-ambiences",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "description": "Field recording near a copse of trees in a public park in Adelaide, South Australia, birds chattering before the rain.",
+  "modifications": "60 s taken from 1:30 of park_ambience_birds.wav, the following 4 s crossfaded (equal power) into the start so it loops seamlessly, normalized to -1 dBFS peak, encoded as OGG Vorbis q4.",
+  "files": [
+    "park_birds_loop.ogg"
+  ]
+}
