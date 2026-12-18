@@ -611,6 +611,7 @@ con.cmd('connect', function(args) cl.connect(args[1]) end, 'connect <host[:port]
 con.cmd('disconnect', function() cl.disconnect('user') end, 'Leave the server')
 con.cmd('retry', function() if cl.address then cl.connect(cl.address) end end, 'Reconnect to the last server')
 con.cmd('say', function(args, rest)
+  rest = con.unquote(rest)
   if rest == '' then return end
   if cl.state ~= 'connected' then return con.print('not connected') end
   send(W:reset():u8(proto.C_CHAT):str(rest):tostring())

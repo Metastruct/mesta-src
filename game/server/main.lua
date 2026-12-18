@@ -934,7 +934,7 @@ con.cmd('status', function()
   end
 end, 'Show server status')
 
-con.cmd('say', function(args, rest) serverSay(rest) end, 'Chat as the server')
+con.cmd('say', function(args, rest) serverSay(con.unquote(rest)) end, 'Chat as the server')
 
 -- for server addons
 sv.send, sv.broadcast, sv.msgPrint, sv.chatAll = send, broadcast, msgPrint, chatAll

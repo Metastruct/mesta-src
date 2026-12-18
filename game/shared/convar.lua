@@ -145,6 +145,11 @@ local function statements(line)
   return out
 end
 
+-- 'say "hi there"' -> 'hi there': drop one pair of quotes around the whole argument string, as Source does
+function con.unquote(s)
+  return s:match('^"(.*)"$') or s
+end
+
 -- Hook for commands not handled locally (client forwards to server etc). Return true if handled.
 con.fallback = nil
 
