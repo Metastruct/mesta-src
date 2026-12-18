@@ -226,11 +226,12 @@ end
 cl.events.playerJoined = function(id, x, y, z) sounds.playFile('assets/sounds/ui/ui_001.ogg', x, y + 1, z, 0.8) end
 cl.events.playerLeft = function(id, x, y, z) sounds.playFile('assets/sounds/ui/ui_002.ogg', x, y + 1, z, 0.8) end
 
-cl.events.reload = function(id, wid)
-  local w = weapons.byId[wid]
-  if not w or not w.reloadsound then return end
+-- the own reload starts locally on the key press (sound and lowering the gun) so it doesn't wait a round
+-- trip; view.reloadStart/reloadLen drive the viewmodel animation
+local function playReloadSound(w, own, id)
+  if not w.reloadsound then return end
   timer.Simple(w.reloadsounddelay or 0, function()
-    if id == cl.myId then
+    if own then
       if not cl.dead then sounds.playFile(w.reloadsound, nil, nil, nil, 0.8) end
       return
     end
@@ -241,12 +242,34 @@ cl.events.reload = function(id, wid)
   end)
 end
 
+local function reloading()
+  -- switching weapons cancels a reload (the server does the same)
+  return view.reloadStart and view.reloadWeapon == cl.weapon and lovr.timer.getTime() < view.reloadStart + view.reloadLen
+end
+
+local function startOwnReload(w)
+  view.reloadStart, view.reloadLen, view.reloadWeapon = lovr.timer.getTime(), w.reload or 1, w.id
+  playReloadSound(w, true)
+end
+
+cl.events.reload = function(id, wid)
+  local w = weapons.byId[wid]
+  if not w then return end
+  if id == cl.myId then
+    -- already started on the key press; the server started one by itself (empty magazine)
+    if not reloading() then startOwnReload(w) end
+    return
+  end
+  playReloadSound(w, false, id)
+end
+
 cl.events.damage = function(victim, attacker, amount, health)
   if victim == cl.myId then view.flash = 1 sounds.play('hurt') end
 end
 
 -- local fire prediction (effects only; damage is server authoritative)
 local lastAttack = false
+local lastReload = false
 local nextFire = 0
 local suppress = false -- this click throws a carried prop (same rule as the server)
 cl.events.cmd = function(cmd)
@@ -255,7 +278,12 @@ cl.events.cmd = function(cmd)
   local now = lovr.timer.getTime()
   if not attack then suppress = false end
   if attack and not lastAttack and cl.held and cl.held.mode == 'hands' then suppress = true end
-  if w and w.damage and attack and not lastAttack and not suppress and now >= nextFire and not cl.dead and not cl.reloading and (cl.clip or 1) > 0 then
+  local reload = bit.band(cmd.buttons, 64) ~= 0 -- IN_RELOAD
+  if w and w.clip and reload and not lastReload and not cl.dead and not cl.reloading and not reloading() then
+    startOwnReload(w)
+  end
+  lastReload = reload
+  if w and w.damage and attack and not lastAttack and not suppress and now >= nextFire and not cl.dead and not cl.reloading and not reloading() and (cl.clip or 1) > 0 then
     nextFire = now + w.delay
     view.recoil = 1
     view.punch = view.punch + 0.025
@@ -318,6 +346,13 @@ local function drawViewmodelFor(pass, cx, cy, cz, q, dt)
   local bx = math.sin(view.bob) * 0.012 * math.min(speed / 4.5, 1.5)
   local by = math.abs(math.cos(view.bob)) * 0.01 * math.min(speed / 4.5, 1.5)
   local m = mat4(cx, cy, cz):rotate(q)
+  -- reloading: swing the gun down out of view, hold it there, bring it back up at the end
+  if reloading() and view.reloadLen > 0 then
+    local t = (lovr.timer.getTime() - view.reloadStart) / view.reloadLen
+    local d = math.min(1, t / 0.2, (1 - t) / 0.2)
+    d = d * d * (3 - 2 * d)
+    m:translate(0, -0.12 * d, 0):rotate(-1.1 * d, 1, 0, 0)
+  end
   if w.ViewOffset then w.ViewOffset(m, bx, by, view.recoil, view)
   else m:translate(0.16 + bx, -0.15 + by, -0.3) end
   pass:setDepthTest('none') -- never clip into walls

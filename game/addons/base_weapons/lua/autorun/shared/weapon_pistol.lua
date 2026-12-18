@@ -3,8 +3,8 @@ weapons.Register({
   name = 'pistol', print = 'Pistol', slot = 2, pos = 2, holdtype = 'pistol',
   damage = 20, delay = 0.18, range = 300, spread = 0.008, automatic = false,
   clip = 12, ammo = 96, reload = 1.4,
-  -- the slide racks at the end of the reload (The Free Firearm Sound Library, CC0)
-  reloadsound = 'addons/base_weapons/assets/sounds/pistol_slide.ogg', reloadsounddelay = 0.95,
+  -- the slide racking (The Free Firearm Sound Library, CC0), played as soon as reload is pressed
+  reloadsound = 'addons/base_weapons/assets/sounds/pistol_slide.ogg', reloadsounddelay = 0,
   -- played at random where a shot lands (OwlStorm / Ashe Kirk, CC0)
   impactsounds = { 'addons/base_weapons/assets/sounds/impact1.ogg', 'addons/base_weapons/assets/sounds/impact2.ogg',
     'addons/base_weapons/assets/sounds/impact3.ogg' },

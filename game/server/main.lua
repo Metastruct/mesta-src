@@ -577,8 +577,11 @@ local function runCmd(p, cmd, dt)
     a.clip, a.reserve = a.clip + take, a.reserve - take
     p.reloadUntil, p.reloadWeapon = nil, nil
   end
-  local wantReload = bit.band(cmd.buttons, proto.IN_RELOAD) ~= 0 or (ammo and ammo.clip == 0)
-  if ammo and wantReload and not p.reloadUntil and ammo.clip < w.clip and ammo.reserve > 0 then
+  -- pressing reload always reloads, even with a full magazine (it just plays the animation); an empty
+  -- magazine reloads by itself while there is ammo left
+  local pressedReload = bit.band(pressed, proto.IN_RELOAD) ~= 0
+  local autoReload = ammo and ammo.clip == 0 and ammo.reserve > 0
+  if ammo and (pressedReload or autoReload) and not p.reloadUntil then
     p.reloadUntil, p.reloadWeapon = p.simTime + w.reload, w.id
     broadcast(W:reset():u8(proto.S_EVENT):u8(proto.EV_RELOAD):u16(p.id):u8(w.id):tostring())
   end
