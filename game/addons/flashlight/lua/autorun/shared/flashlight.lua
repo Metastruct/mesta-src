@@ -130,8 +130,22 @@ elseif CLIENT then
     input.defaults.f = 'flashlight' -- so "binds_default" keeps it
   end
 
+  -- the click: "Torch Click-Assorted" by TheWoodlandNomad (Freesound, CC0), see assets/sounds
+  local sounds = require 'client.sounds'
+  local SOUND_ON = 'addons/flashlight/assets/sounds/flashlight_on.ogg'
+  local SOUND_OFF = 'addons/flashlight/assets/sounds/flashlight_off.ogg'
+
+  local function playClick(id, on)
+    local path = on and SOUND_ON or SOUND_OFF
+    if id == cl.myId then return sounds.playFile(path, nil, nil, nil, 0.6) end
+    local p = cl.players[id]
+    local x, y, z = p and cl.playerState(p)
+    if x then sounds.playFile(path, x, y + EYE - 0.3, z, 0.6) end -- the torch is held a bit below the eye
+  end
+
   net.Receive('flashlight_state', function()
     local id, on = net.ReadUInt(16), net.ReadBool()
+    if (flashlight.states[id] == true) ~= on then pcall(playClick, id, on) end
     flashlight.states[id] = on
   end)
 

@@ -19,6 +19,9 @@ The global `flashlight` table and its `states` (player id → bool) exist in bot
 ## Files
 
 - `lua/autorun/shared/flashlight.lua` — one shared file; `if SERVER` / `elseif CLIENT` blocks.
+- `assets/sounds/flashlight_on.ogg`, `flashlight_off.ogg` — the clicks, cut from "Torch Click-Assorted" by
+  TheWoodlandNomad ([Freesound](https://freesound.org/people/TheWoodlandNomad/sounds/363087/), CC0). Played when a
+  `flashlight_state` change arrives: your own without position, others' at their position.
 
 ## How it works
 
