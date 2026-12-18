@@ -528,7 +528,8 @@ local function runCmd(p, cmd, dt)
   -- shove props we walked into
   for _, t in ipairs(touched) do
     local c = t[1]
-    if c:getTag() == 'prop' then
+    -- only what we walk into, not the prop we stand on (that kept nudging it under our feet)
+    if c:getTag() == 'prop' and math.abs(t[3]) < 0.7 then
       local speed = math.sqrt(s.vx * s.vx + s.vz * s.vz) + 1
       c:applyLinearImpulse(-t[2] * speed * 4, 0.5, -t[4] * speed * 4)
     end

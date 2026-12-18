@@ -118,6 +118,9 @@ local function slideMove(world, s, dt, touched)
     local len = math.sqrt(dx * dx + dy * dy + dz * dz)
     if len < 1e-7 then break end
     local frac, nx, ny, nz, collider = cast(world, s.x, s.y, s.z, dx, dy, dz, s.ducked)
+    -- a cast that starts touching a surface we move along (not into) reports a hit at 0: that contact
+    -- must not block, or we hang in the air next to a crate (the stuck-on-crate bug)
+    if frac < 1 and (nx * dx + ny * dy + nz * dz) / len > -0.02 then frac = 1 end
     if frac >= 1 then
       s.x, s.y, s.z = s.x + dx, s.y + dy, s.z + dz
       break
@@ -128,6 +131,17 @@ local function slideMove(world, s, dt, touched)
     s.x, s.y, s.z = s.x + dx * move, s.y + dy * move, s.z + dz * move
     timeLeft = timeLeft * (1 - frac)
 
+    -- the same plane again (Quake 3: "nudge" out along it) instead of a zero-length crease that stops us
+    local same = false
+    for i = 1, #planes do
+      local p = planes[i]
+      if nx * p[1] + ny * p[2] + nz * p[3] > 0.99 then same = true break end
+    end
+    if same then
+      s.vx, s.vy, s.vz = s.vx + nx * 0.05, s.vy + ny * 0.05, s.vz + nz * 0.05
+      ovx, ovy, ovz = s.vx, s.vy, s.vz
+      goto continue
+    end
     planes[#planes + 1] = { nx, ny, nz }
     -- clip velocity against all planes (Quake PM_SlideMove)
     local vx, vy, vz = clip(ovx, ovy, ovz, nx, ny, nz, 1.001)
@@ -149,6 +163,7 @@ local function slideMove(world, s, dt, touched)
     s.vx, s.vy, s.vz = vx, vy, vz
     ovx, ovy, ovz = vx, vy, vz
     if vx * vx + vy * vy + vz * vz < 1e-8 then break end
+    ::continue::
   end
 end
 
@@ -186,9 +201,18 @@ local function stepSlideMove(world, s, dt, touched)
 end
 
 local function categorize(world, s)
+  s.edgeX, s.edgeZ = nil, nil
   if s.vy > 2.5 then s.onground = false return end
   local frac, nx, ny, nz, collider = cast(world, s.x, s.y, s.z, 0, -0.06, 0, s.ducked)
-  if frac < 1 and ny >= 0.7 then
+  -- the rounded bottom resting on a prop's edge gives a slanted normal: still standing on it
+  -- (otherwise you hover there, unable to jump or fall off: the old stuck-on-a-crate bug)
+  local minNy = (collider and collider:getTag() == 'prop') and 0.3 or 0.7
+  if frac < 1 and ny < minNy and ny > 0.02 then
+    -- resting on an edge too steep to stand on: remember which way is off it (pm.move slides us off)
+    local hl = math.sqrt(nx * nx + nz * nz)
+    if hl > 1e-4 then s.edgeX, s.edgeZ = nx / hl, nz / hl end
+  end
+  if frac < 1 and ny >= minNy then
     s.onground = true
     s.gnx, s.gny, s.gnz = nx, ny, nz
     s.groundCollider = collider
@@ -300,6 +324,11 @@ function pm.move(world, s, cmd, dt, p)
     end
     s.vy = 0
   else
+    if s.edgeX and s.vy <= 0 then
+      -- hanging on a steep edge (the slide code can pin us in the crease): push off it
+      local out = s.vx * s.edgeX + s.vz * s.edgeZ
+      if out < 1.5 then s.vx, s.vz = s.vx + s.edgeX * (1.5 - out), s.vz + s.edgeZ * (1.5 - out) end
+    end
     airAccelerate(s, wx, wz, wishspeed, p.airaccel, dt, p.airspeedcap)
     s.vy = s.vy - p.gravity * dt * 0.5
     slideMove(world, s, dt, touched)

@@ -259,10 +259,8 @@ The public test server runs on `meta3.duckdns.org` (Debian), as the `srcds` user
 
 ## Known bugs
 
-- Standing on a crate you sometimes get stuck and can't jump off. Cause not found yet; a guess is that the movement code
-  overlaps the crate's physics body (prediction collides with the last known prop pose while the server moves it) and
-  `unstick` keeps pushing you back onto it. Possible fixes: categorize the ground against the prop's current pose, or give a
-  small upward nudge when jumping off a prop.
+None listed right now. (Fixed: hanging stuck in the air next to or on a crate, unable to jump: the slide move treated
+a grazing contact as a wall and a repeated plane as a crease; see `shared/pmove.lua`.)
 
 ## Ideas / roadmap (notes to continue later)
 
