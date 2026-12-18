@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mesta": {
+      "command": "python",
+      "args": ["-I", "tools/mcp/mesta_mcp.py"]
+    }
+  }
+}

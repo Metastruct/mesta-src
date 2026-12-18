@@ -229,6 +229,12 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
   Unlike `cl_bot` test clients they need no client process.
 - `sv_grab_debug 1` prints why carried props get dropped.
 - `tools/fix_glb.py in.glb out.glb`: adds smooth normals and RGBA vertex colors to glTF files that lack them.
+- **MCP bridge** (`game/addons/mcp_bridge` + `tools/mcp/mesta_mcp.py`): lets AI coding agents look inside running
+  clients and servers on your own machine. Tools: `list_games`, `run_lua` (returned values as JSON plus printed text),
+  `run_command` (console output), `screenshot` (client, returns the image) and `read_log`. `.mcp.json` registers it for
+  Claude Code in this repo; elsewhere: `claude mcp add mesta -- python -I X:/path/to/mesta-next/tools/mcp/mesta_mcp.py`.
+  Each game listens on 127.0.0.1 (from TCP 27040) with a random token that only your user account can read;
+  `+debugport 0` turns it off, and deleting the addon folder removes it.
 
 ## Deployment (public test server)
 
@@ -266,11 +272,9 @@ a grazing contact as a wall and a repeated plane as a crease; see `shared/pmove.
 
 Priority: keep multiplayer solid first.
 
-- **Console outside the game**: an MCP server and/or a separate console window, so the in-game console isn't the only way in.
+- **Console outside the game**: a separate console window, so the in-game console isn't the only way in.
   The console could be its own app, like [GTerm](https://github.com/Earu/GTerm) (an external console for Garry's Mod).
-  **Server MCP on localhost**: a TCP listener with `require 'socket'` (non-blocking, polled in the server tick),
-  bound to 127.0.0.1 only and protected by a token file. It speaks MCP over streamable
-  HTTP with tools `run_command` (console output), `lua_run` (JSON result, same code path as `server/admin.lua`), `status` and `get_log`.
+  The MCP bridge (see Testing) already gives local tools Lua and console access to running games.
   The same listener could serve `sv_downloadurl` files in development.
 - **Chat in the world** (try out the `net` API with it): messages show as speech bubbles over heads, live
   while the player types them, rtchat-style (`game/addons/chat_bubbles`, `cl_chatbubbles`, `cl_chatbubble_time`,

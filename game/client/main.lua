@@ -231,7 +231,8 @@ local function savePass(texture, prefix)
   lovr.filesystem.createDirectory('screenshots')
   local name = string.format('screenshots/%s_%s_%03d.png', prefix, os.date('%Y%m%d_%H%M%S'), math.floor(lovr.timer.getTime() * 1000) % 1000)
   lovr.filesystem.write(name, image:encode())
-  con.print('saved ' .. lovr.filesystem.getSaveDirectory() .. '/' .. name)
+  view.lastScreenshot = lovr.filesystem.getSaveDirectory() .. '/' .. name
+  con.print('saved ' .. view.lastScreenshot)
 end
 
 -- render the world into an offscreen texture (camera weapon photos / screenshots)
