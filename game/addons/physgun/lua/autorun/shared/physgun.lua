@@ -12,7 +12,7 @@ local ROTATE_SPEED = 0.006 -- radians per mouse count
 local model, center, scale
 
 local physgun = weapons.Register({
-  name = 'physgun', print = 'Physics Gun', slot = 1, pos = 1, holdtype = 'pistol',
+  name = 'physgun', print = 'Physics Gun', slot = 1, pos = 2, holdtype = 'pistol',
   muzzle = { 0, 0.03, -LENGTH / 2 - 0.02 },
 
   Draw = function(pass, m)

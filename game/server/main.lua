@@ -540,7 +540,14 @@ local function fire(p, cmd, w)
   elseif hitCollider then
     kind = 1
     if grab.propOf(hitCollider) then
-      hitCollider:applyLinearImpulse(dx * 25, dy * 25, dz * 25, ox + dx * hitDist, oy + dy * hitDist, oz + dz * hitDist)
+      -- melee pushes along the floor (a hit from above would only press the prop into the ground)
+      local ix, iy, iz = dx, dy, dz
+      if w.melee then
+        local hl = math.sqrt(dx * dx + dz * dz)
+        if hl > 0.01 then ix, iy, iz = dx / hl, 0.3, dz / hl end
+      end
+      local force = w.force or 25
+      hitCollider:applyLinearImpulse(ix * force, iy * force, iz * force, ox + dx * hitDist, oy + dy * hitDist, oz + dz * hitDist)
     end
   end
   local tx, ty, tz = ox + dx * hitDist, oy + dy * hitDist, oz + dz * hitDist
@@ -625,13 +632,19 @@ local function runCmd(p, cmd, dt)
   local pressedReload = bit.band(pressed, proto.IN_RELOAD) ~= 0
   local autoReload = ammo and ammo.clip == 0 and ammo.reserve > 0
   if ammo and (pressedReload or autoReload) and not p.reloadUntil then
+    -- reloading a full magazine throws its round away (the reload then takes one from the reserve)
+    if ammo.clip >= w.clip then ammo.clip = ammo.clip - 1 end
     p.reloadUntil, p.reloadWeapon = p.simTime + w.reload, w.id
     broadcast(W:reset():u8(proto.S_EVENT):u8(proto.EV_RELOAD):u16(p.id):u8(w.id):tostring())
   end
   local attack = bit.band(cmd.buttons, proto.IN_ATTACK) ~= 0 and not carrying and not p.attackSuppress
-  if w and w.damage and attack and p.simTime >= p.nextFire and (w.automatic or not p.attackHeld)
+  -- semi-automatic weapons with holddelay keep firing while the button is held, every holddelay seconds
+  local held = p.attackHeld and not w.automatic
+  if w and w.damage and attack and p.simTime >= p.nextFire
+    and (not held or (w.holddelay and p.simTime >= (p.lastShot or 0) + w.holddelay))
     and not p.reloadUntil and (not ammo or ammo.clip > 0) then
     p.nextFire = p.simTime + w.delay
+    p.lastShot = p.simTime
     if ammo then ammo.clip = ammo.clip - 1 end
     fire(p, cmd, w)
   end

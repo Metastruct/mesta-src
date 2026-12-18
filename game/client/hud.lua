@@ -269,19 +269,17 @@ function hud.draw(pass, w, h, dt)
       if hint then ui.text(pass, hint, w / 2, h / 2 + 24, 15, 1, 1, 1, 0.75, 'center') end
     end
 
-    -- health + weapon
-    ui.rect(pass, 30, h - 80, 170, 52, 0, 0, 0, 0.4)
-    ui.text(pass, 'HEALTH', 42, h - 70, 14, 1, 0.8, 0.3, 0.9)
-    ui.text(pass, tostring(cl.health), 190, h - 54, 40, cl.health < 30 and 1 or 1, cl.health < 30 and 0.2 or 0.85, cl.health < 30 and 0.2 or 0.4, 1, 'right', 'middle')
-    if wdef then
-      ui.rect(pass, w - 230, h - 80, 200, 52, 0, 0, 0, 0.4)
-      if cl.clip and wdef.clip then
-        ui.rect(pass, w - 460, h - 80, 220, 52, 0, 0, 0, 0.4)
-        ui.text(pass, cl.reloading and 'RELOADING' or 'AMMO', w - 450, h - 70, 14, 1, 0.8, 0.3, 0.9)
-        ui.text(pass, tostring(cl.clip), w - 305, h - 54, 40, cl.clip == 0 and 1 or 1, cl.clip == 0 and 0.3 or 0.85, cl.clip == 0 and 0.3 or 0.4, 1, 'right', 'middle')
-        ui.text(pass, '/ ' .. tostring(cl.reserve), w - 298, h - 46, 18, 1, 0.85, 0.4, 0.9, 'left', 'middle')
-      end
-      ui.text(pass, wdef.print, w - 130, h - 54, 26, 1, 0.85, 0.4, 1, 'center', 'middle')
+    -- health (hidden at full health) and ammo (the weapon name is in the weapon switcher, not here)
+    if cl.health < 100 then
+      ui.rect(pass, 30, h - 80, 170, 52, 0, 0, 0, 0.4)
+      ui.text(pass, 'HEALTH', 42, h - 70, 14, 1, 0.8, 0.3, 0.9)
+      ui.text(pass, tostring(cl.health), 190, h - 54, 40, 1, cl.health < 30 and 0.2 or 0.85, cl.health < 30 and 0.2 or 0.4, 1, 'right', 'middle')
+    end
+    if wdef and cl.clip and wdef.clip then
+      ui.rect(pass, w - 250, h - 80, 220, 52, 0, 0, 0, 0.4)
+      ui.text(pass, cl.reloading and 'RELOADING' or 'AMMO', w - 240, h - 70, 14, 1, 0.8, 0.3, 0.9)
+      ui.text(pass, tostring(cl.clip), w - 95, h - 54, 40, 1, cl.clip == 0 and 0.3 or 0.85, cl.clip == 0 and 0.3 or 0.4, 1, 'right', 'middle')
+      ui.text(pass, '/ ' .. tostring(cl.reserve), w - 88, h - 46, 18, 1, 0.85, 0.4, 0.9, 'left', 'middle')
     end
     if cl.dead then ui.text(pass, 'You are dead. Press JUMP to respawn', w / 2, h / 2 + 60, 28, 1, 0.3, 0.3, 1, 'center') end
 

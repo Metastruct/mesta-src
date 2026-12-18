@@ -207,16 +207,17 @@ end
 
 cl.events.shot = function(shooter, ox, oy, oz, tx, ty, tz, hit)
   local mine = shooter == cl.myId
+  local p = cl.players[shooter]
+  local w = weapons.byId[mine and cl.weapon or (p and p.weapon) or 0]
+  local melee = w and w.melee and hit ~= 3
   if mine and not thirdperson:bool() then ox, oy, oz = view.muzzlePosition() end
-  view.addTracer(ox, oy, oz, tx, ty, tz, hit, mine)
-  if not mine and hit ~= 3 then -- hit 3: a tool beam (toolgun), no gunshot
+  if not melee then view.addTracer(ox, oy, oz, tx, ty, tz, hit, mine) end
+  if not mine and hit ~= 3 and not melee then -- hit 3: a tool beam (toolgun), no gunshot
     sounds.play('shot', ox, oy, oz, 0.8)
   end
   if hit == 2 and mine then sounds.play('hit') end
   -- the shooter's weapon may have impact sounds, played where the shot lands
   if hit == 1 or hit == 2 then
-    local p = cl.players[shooter]
-    local w = weapons.byId[mine and cl.weapon or (p and p.weapon) or 0]
     local list = w and w.impactsounds
     if list and #list > 0 then sounds.playFile(list[lovr.math.random(#list)], tx, ty, tz, 0.7) end
   end
@@ -270,6 +271,7 @@ end
 -- local fire prediction (effects only; damage is server authoritative)
 local lastAttack = false
 local lastReload = false
+local lastShot = 0
 local nextFire = 0
 local suppress = false -- this click throws a carried prop (same rule as the server)
 cl.events.cmd = function(cmd)
@@ -283,11 +285,16 @@ cl.events.cmd = function(cmd)
     startOwnReload(w)
   end
   lastReload = reload
-  if w and w.damage and attack and not lastAttack and not suppress and now >= nextFire and not cl.dead and not cl.reloading and not reloading() and (cl.clip or 1) > 0 then
+  -- same rule as the server: a new click, or holding an automatic weapon, or holding one with holddelay
+  local canHold = w and (w.automatic or (w.holddelay and now >= lastShot + w.holddelay))
+  if w and w.damage and attack and (not lastAttack or canHold) and not suppress and now >= nextFire and not cl.dead and not cl.reloading and not reloading() and (cl.clip or 1) > 0 then
     nextFire = now + w.delay
+    lastShot = now
     view.recoil = 1
-    view.punch = view.punch + 0.025
-    sounds.play('shot')
+    if not w.melee then
+      view.punch = view.punch + 0.025
+      sounds.play('shot')
+    end
   end
   if w and w.name == 'camera' and attack and not lastAttack then view.takePhoto = true end
   lastAttack = attack

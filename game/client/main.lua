@@ -193,7 +193,7 @@ function lovr.update(dt)
     -- wander: walk forward, turn slowly, jump now and then, shoot when a player is near the crosshair
     input.actions['+forward'] = true
     input.actions['+jump'] = (t % 3) < 0.1 or cl.dead or nil
-    cl.weapon = 3
+    cl.weapon = weapons.byName.pistol.id
     -- cl_bot 2: aim at the nearest player and shoot
     local target, best
     if botVar:int() >= 2 then

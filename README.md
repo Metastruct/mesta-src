@@ -17,7 +17,7 @@
 
 A multiplayer 3D chat sandbox built on the latest [LÖVR](https://github.com/bjornbytes/lovr) (dev branch).
 You walk around, jump, voice chat, text chat (with speech bubbles over heads), take photos, pick up and throw props, move them
-with a physics gun and shoot each other (or server-side bots) with a pistol.
+with a physics gun and shoot each other (or server-side bots) with a pistol, or whack them with a crowbar.
 It uses a Source-engine-style netcode: a fixed tick, client prediction, interpolation and lag compensation.
 
 This is a ground-up rewrite, on branch `next` of [mesta-src](https://github.com/Metastruct/mesta-src).
@@ -53,7 +53,7 @@ The builds are unsigned, so Windows may warn before running them. The nightly re
 | `game/shared/` | Code that runs on both sides: protocol, player movement, level loading, convars, weapons registry. |
 | `game/server/` | Dedicated server: authoritative simulation, snapshots, lag compensation, voice relay, prop carrying (`grab.lua`), REPL, status page and web console (`http.lua`, `web/`). |
 | `game/client/` | Client: networking and prediction, rendering, avatars, HUD, console, input/binds, voice. |
-| `game/addons/` | GMod-style addons (see below). The pistol and the weapon switcher live here. |
+| `game/addons/` | GMod-style addons (see below). The pistol, the crowbar and the weapon switcher live here. |
 | `game/assets/`, `game/shaders/` | Models, avatar, sounds (each with credits metadata), sky and lighting shaders. |
 | `tools/` | Build, run and test scripts, and a glTF fixer. |
 | `logs/` | `console.log` files from every run (git-ignored). |
@@ -98,7 +98,7 @@ powershell -File tools\run_client.ps1 +name yourname
 |---|---|
 | WASD, Space, Shift, Ctrl | move, jump, run, crouch |
 | Mouse1 / Mouse2 | attack / secondary (camera: hold to zoom, wheel changes zoom) |
-| 1-6, wheel | HL2 weapon selector |
+| 1-6, wheel | HL2 weapon selector (1: crowbar, physics gun; 2: hands, pistol; 6: camera, tool gun) |
 | Q | hold: tool menu (pick a tool and a prop for the Tool Gun) |
 | Z | undo your last spawned prop |
 | F | flashlight |
@@ -361,6 +361,8 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
   A 60 s section crossfaded into a seamless loop and normalized; the background sound under day skies.
 - `game/addons/park_ambience/assets/sounds/night_crickets_loop.ogg`: "night-crickets-ambience-on-rural-property.wav" by Ashe Kirk
   ([OwlStorm](https://freesound.org/people/OwlStorm/), Owlish Arts), CC0, looped the same way; the background sound under night skies.
+- `game/addons/base_weapons/assets/models/crowbar.glb`: "Crowbar" by Clint Bellanger, via
+  [OpenGameArt](https://opengameart.org/content/crowbar), CC0 (exported from the .blend with Blender).
 - `game/addons/base_weapons/assets/sounds/pistol_slide.ogg`: Walther PPQ slide pull from [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library)
   by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, CC0 (raw master track `Walther PPQ/X_8.wav`, trimmed, mono, normalized). The pistol's reload sound.
 - `game/addons/base_weapons/assets/sounds/impact1-3.ogg`: `toasterstep1-3.wav` by Ashe Kirk ([OwlStorm](https://freesound.org/people/OwlStorm/), Owlish Arts), CC0,
