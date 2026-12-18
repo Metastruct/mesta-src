@@ -139,7 +139,8 @@ elseif CLIENT then
     local path = on and SOUND_ON or SOUND_OFF
     if id == cl.myId then return sounds.playFile(path, nil, nil, nil, 0.6) end
     local p = cl.players[id]
-    local x, y, z = p and cl.playerState(p)
+    if not p then return end
+    local x, y, z = cl.playerState(p) -- (not `p and cl.playerState(p)`: `and` keeps only the first value)
     if x then sounds.playFile(path, x, y + EYE - 0.3, z, 0.6) end -- the torch is held a bit below the eye
   end
 
