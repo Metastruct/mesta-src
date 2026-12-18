@@ -205,6 +205,13 @@ function view.muzzlePosition()
   return x + f[1] * 0.6 + r[1] * 0.18, y + f[2] * 0.6 - 0.12, z + f[3] * 0.6 + r[2] * 0.18
 end
 
+-- each shot a little higher or lower (the weapon's shootpitch range, e.g. { 0.95, 1.05 })
+function view.shotPitch(w)
+  local r = w.shootpitch
+  if not r then return 1 end
+  return r[1] + lovr.math.random() * (r[2] - r[1])
+end
+
 cl.events.shot = function(shooter, ox, oy, oz, tx, ty, tz, hit)
   local mine = shooter == cl.myId
   local p = cl.players[shooter]
@@ -213,7 +220,7 @@ cl.events.shot = function(shooter, ox, oy, oz, tx, ty, tz, hit)
   if mine and not thirdperson:bool() then ox, oy, oz = view.muzzlePosition() end
   if not melee then view.addTracer(ox, oy, oz, tx, ty, tz, hit, mine) end
   if not mine and hit ~= 3 and not melee then -- hit 3: a tool beam (toolgun), no gunshot
-    if w and w.shootsound then sounds.playFile(w.shootsound, ox, oy, oz, 0.8) else sounds.play('shot', ox, oy, oz, 0.8) end
+    if w and w.shootsound then sounds.playFile(w.shootsound, ox, oy, oz, 0.8, view.shotPitch(w)) else sounds.play('shot', ox, oy, oz, 0.8) end
   end
   if hit == 2 and mine then sounds.play('hit') end
   -- the shooter's weapon may have impact sounds, played where the shot lands
@@ -293,7 +300,7 @@ cl.events.cmd = function(cmd)
     view.recoil = 1
     if not w.melee then
       view.punch = view.punch + 0.025
-      if w.shootsound then sounds.playFile(w.shootsound, nil, nil, nil, 0.8) else sounds.play('shot') end
+      if w.shootsound then sounds.playFile(w.shootsound, nil, nil, nil, 0.8, view.shotPitch(w)) else sounds.play('shot') end
     end
   end
   if w and w.name == 'camera' and attack and not lastAttack then view.takePhoto = true end

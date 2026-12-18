@@ -5,7 +5,7 @@ weapons.Register({
   damage = 20, delay = 0.18, holddelay = 0.3, range = 300, spread = 0.008, automatic = false,
   clip = 12, ammo = 96, reload = 1.4,
   -- "9mm pistol shot" by michorvath (Freesound, CC0)
-  shootsound = 'addons/base_weapons/assets/sounds/pistol_shot.ogg',
+  shootsound = 'addons/base_weapons/assets/sounds/pistol_shot.ogg', shootpitch = { 0.95, 1.05 },
   -- the slide racking (The Free Firearm Sound Library, CC0), played as soon as reload is pressed
   reloadsound = 'addons/base_weapons/assets/sounds/pistol_slide.ogg', reloadsounddelay = 0,
   -- played at random where a shot lands (OwlStorm / Ashe Kirk, CC0)

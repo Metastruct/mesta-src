@@ -40,19 +40,19 @@ function sounds.spatialize(src, inner, minVolume)
   return src
 end
 
--- a sound file (decoded once, kept); playFile(path [, x, y, z [, volume]]) like play
-function sounds.playFile(path, x, y, z, volume)
+-- a sound file (decoded once, kept); playFile(path [, x, y, z [, volume [, pitch]]]) like play
+function sounds.playFile(path, x, y, z, volume, pitch)
   if not lovr.audio then return end
   if sounds.defs[path] == nil then
     local ok, snd = pcall(lovr.data.newSound, path, true)
     sounds.defs[path] = ok and snd or false
     if not ok then print('sound: could not load ' .. path .. ': ' .. tostring(snd)) end
   end
-  if sounds.defs[path] then sounds.play(path, x, y, z, volume) end
+  if sounds.defs[path] then sounds.play(path, x, y, z, volume, pitch) end
 end
 
--- play(name) non spatial, or play(name, x, y, z, volume) spatial
-function sounds.play(name, x, y, z, volume)
+-- play(name) non spatial, or play(name, x, y, z, volume) spatial; pitch: playback speed (default 1)
+function sounds.play(name, x, y, z, volume, pitch)
   if not lovr.audio or not sounds.defs[name] then return end
   local spatial = x ~= nil
   local key = name .. (spatial and '_s' or '')
@@ -68,6 +68,7 @@ function sounds.play(name, x, y, z, volume)
   src:stop()
   if spatial then src:setPosition(x, y, z) end
   src:setVolume(volume or 1)
+  src:setPitch(pitch or 1)
   src:play()
 end
 
