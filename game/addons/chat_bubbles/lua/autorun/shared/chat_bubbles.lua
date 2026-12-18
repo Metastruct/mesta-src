@@ -1,0 +1,223 @@
+-- Chat bubbles: shows player chat as billboarded speech bubbles stacked over players' heads. While
+-- someone has the chat box open, their bubble shows what they are typing as they type it (like
+-- Metastruct's rtchat), or just "..." if they turned cl_chatbubble_live off. Your own bubbles float in
+-- front of you in first person (over your head in third person); your own typing bubble is only shown
+-- in third person.
+-- Convars: cl_chatbubbles (default 1) toggles the addon; cl_chatbubble_time (default 8) is how
+-- many seconds a bubble lives (it fades out over its last second); cl_chatbubble_live (default 1)
+-- sends your text while you type (0: others only see that you are typing).
+-- One shared file: the server relays who is typing (chat_typing: client -> server bool open + string
+-- text, chat_typing_state: server -> everyone u16 id + bool + string, chat_typing_full: server ->
+-- joiner, u16 count then (u16 id, string text) x n).
+
+chat_bubbles = chat_bubbles or {}
+chat_bubbles.typing = chat_bubbles.typing or {} -- player id -> text typed so far ('' if not shared) while their chat box is open
+
+if SERVER then
+  util.AddNetworkString('chat_typing')
+  util.AddNetworkString('chat_typing_state')
+  util.AddNetworkString('chat_typing_full')
+
+  local MAX_RATE = 15 -- updates per second, per player (token bucket; clients send at most 10)
+  local MAX_TEXT = 120
+  local buckets = {}
+  local function rateOK(id)
+    local now = lovr.timer.getTime()
+    local b = buckets[id]
+    if not b then b = { tokens = MAX_RATE, t = now } buckets[id] = b end
+    b.tokens = math.min(MAX_RATE, b.tokens + (now - b.t) * MAX_RATE)
+    b.t = now
+    if b.tokens < 1 then return false end
+    b.tokens = b.tokens - 1
+    return true
+  end
+
+  local function set(p, on, text)
+    local v = on and (text or '') or nil
+    if chat_bubbles.typing[p.id] == v then return end
+    chat_bubbles.typing[p.id] = v
+    net.Start('chat_typing_state')
+    net.WriteUInt(p.id, 16)
+    net.WriteBool(v ~= nil)
+    net.WriteString(v or '')
+    net.Broadcast()
+  end
+
+  net.Receive('chat_typing', function(len, ply)
+    if not ply or not ply.ready then return end
+    local on = net.ReadBool()
+    local text = net.ReadString():gsub('[%c]', ' ')
+    if #text > MAX_TEXT then text = text:sub(1, MAX_TEXT) end
+    -- flooding: drop the update, but always let "stopped typing" through so no bubble gets stuck
+    if not rateOK(ply.id) and on then return end
+    set(ply, on, text)
+  end)
+
+  hook.Add('PlayerDisconnected', 'chat_bubbles', function(gone)
+    buckets[gone.id] = nil
+    set(gone, false)
+  end)
+
+  hook.Add('PlayerInitialSpawn', 'chat_bubbles', function(p)
+    local ids = {}
+    for id in pairs(chat_bubbles.typing) do ids[#ids + 1] = id end
+    net.Start('chat_typing_full')
+    net.WriteUInt(#ids, 16)
+    for _, id in ipairs(ids) do
+      net.WriteUInt(id, 16)
+      net.WriteString(chat_bubbles.typing[id])
+    end
+    net.Send(p)
+  end)
+
+elseif CLIENT then
+  local cl = require 'client.game'
+  local input = require 'client.input'
+  local view = require 'client.view'
+  local hud = require 'client.hud'
+
+  local enabled = con.var({ name = 'cl_chatbubbles', default = 1, flags = { archive = true }, help = 'Show player chat as speech bubbles over heads' })
+  local bubbleTime = con.var({ name = 'cl_chatbubble_time', default = 8, flags = { archive = true }, help = 'Seconds a chat bubble lives' })
+  local live = con.var({ name = 'cl_chatbubble_live', default = 1, flags = { archive = true }, help = 'Show others what you type while you type it (0: only that you are typing)' })
+
+  local bubbles = {} -- player id -> { { text, time }, ... }, oldest first, at most 3 per player
+
+  hook.Add('OnPlayerChat', 'chat_bubbles', function(p, text, isServer)
+    -- return nothing here: a true return would hide the message from the chat box
+    if not p or isServer then return end
+    if #text > 120 then text = text:sub(1, 120) end
+    local list = bubbles[p.id]
+    if not list then
+      list = {}
+      bubbles[p.id] = list
+    end
+    list[#list + 1] = { text = text, time = lovr.timer.getTime() }
+    while #list > 3 do table.remove(list, 1) end -- keep the newest three
+  end)
+
+  -- tell the server when the chat box opens and closes, and what is in it (at most 10 updates a
+  -- second; the last text always goes out)
+  local sentOpen, sentText, sentAt = false, '', 0
+  hook.Add('Think', 'chat_bubbles', function()
+    if cl.state ~= 'connected' then sentOpen, sentText = false, '' return end
+    local open = hud.chatOpen and true or false
+    local text = (open and live:bool()) and hud.chatText:sub(1, 120) or ''
+    local now = lovr.timer.getTime()
+    if open ~= sentOpen or (text ~= sentText and now - sentAt >= 0.1) then
+      sentOpen, sentText, sentAt = open, text, now
+      local ok, err = pcall(function()
+        net.Start('chat_typing')
+        net.WriteBool(open)
+        net.WriteString(text)
+        net.SendToServer()
+      end)
+      if not ok then print('chat_bubbles: ' .. tostring(err)) end
+    end
+  end)
+
+  net.Receive('chat_typing_state', function()
+    local id, on, text = net.ReadUInt(16), net.ReadBool(), net.ReadString()
+    chat_bubbles.typing[id] = on and text or nil
+  end)
+
+  net.Receive('chat_typing_full', function()
+    local t = chat_bubbles.typing
+    for k in pairs(t) do t[k] = nil end
+    for _ = 1, net.ReadUInt(16) do
+      local id = net.ReadUInt(16)
+      t[id] = net.ReadString()
+    end
+  end)
+
+  -- one stack of bubbles, newest lowest, starting at yBottom; s is the world height of a text line
+  local function drawStack(pass, font, face, fx, fz, x, yBottom, z, s, list, typing, now, lifetime)
+    local scale = s / font:getHeight() * font:getPixelDensity()
+    local lineH = scale * font:getHeight()
+    local wrap = 16 * font:getHeight() -- wrap long text at 16 line heights
+    local pad = 0.3 * lineH
+    local function bubble(text, fade)
+      local lines = font:getLines(text, wrap)
+      local maxW = 0
+      for _, line in ipairs(lines) do
+        local w = font:getWidth(line) * scale
+        if w > maxW then maxW = w end
+      end
+      local bh = #lines * lineH + 2 * pad
+      local yMid = yBottom + bh / 2
+      -- the background sits 0.01 m behind the text so they do not z-fight
+      pass:setColor(0.05, 0.05, 0.08, 0.75 * fade)
+      pass:plane(x - fx * 0.01, yMid, z - fz * 0.01, maxW + 2 * pad, bh, face)
+      pass:setColor(1, 1, 1, fade)
+      pass:text(text, x, yMid, z, scale, face, wrap, 'center', 'middle')
+      yBottom = yBottom + bh + 0.5 * lineH
+    end
+    if typing then
+      if typing ~= '' then
+        -- the text so far with a blinking cursor (a space while hidden, so the bubble keeps its width)
+        bubble(typing .. (math.floor(now * 2) % 2 == 0 and '|' or ' '), 0.85)
+      else
+        -- dots fill in one by one; the spaces keep the bubble the same width
+        local n = math.floor(now * 3) % 4
+        bubble(('.'):rep(n) .. (' '):rep(3 - n), 0.85)
+      end
+    end
+    for i = #list, 1, -1 do
+      local b = list[i]
+      bubble(b.text, math.min(1, math.max(0, lifetime - (now - b.time)))) -- fade over the last second
+    end
+  end
+
+  local EMPTY = {}
+
+  hook.Add('PostDrawOpaque', 'chat_bubbles', function(pass)
+    if not enabled:bool() then return end
+    local now = lovr.timer.getTime()
+    local lifetime = bubbleTime:num()
+    local font = lovr.graphics.getDefaultFont()
+    local face = quat(input.yaw, 0, 1, 0) -- billboard toward the camera yaw, like the name tags
+    local fx, fz = math.sin(input.yaw), math.cos(input.yaw) -- direction the billboard faces
+    local tp = con.vars.thirdperson
+    local firstPerson = not (tp and tp:bool())
+    local cx, cy, cz = view.camera()
+
+    pass:push('state')
+    pass:setShader()
+    pass:setDepthTest('gequal')
+    pass:setFont(font)
+
+    for id, list in pairs(bubbles) do
+      if not cl.players[id] then
+        bubbles[id] = nil -- the player is gone, forget their bubbles
+      else
+        for i = #list, 1, -1 do -- drop expired bubbles
+          if now - list[i].time >= lifetime then table.remove(list, i) end
+        end
+        if #list == 0 then bubbles[id] = nil end
+      end
+    end
+    for id in pairs(chat_bubbles.typing) do
+      if not cl.players[id] then chat_bubbles.typing[id] = nil end
+    end
+
+    for id, p in pairs(cl.players) do
+      local list = bubbles[id] or EMPTY
+      local own = id == cl.myId
+      local typing = not (own and firstPerson) and chat_bubbles.typing[id]
+      if (#list > 0 or typing) and p.rx then
+        if own and firstPerson then
+          -- in front of you, a little above eye level, so you see what you said
+          pass:setDepthTest('none')
+          drawStack(pass, font, face, fx, fz, cx - fx * 2, cy + 0.3, cz - fz * 2, 0.05, list, false, now, lifetime)
+          pass:setDepthTest('gequal')
+        else
+          local x, y, z = p.rx, p.ry, p.rz
+          local dist = math.sqrt((x - cx) ^ 2 + (y + 2.25 - cy) ^ 2 + (z - cz) ^ 2)
+          local s = 0.12 * math.max(1, dist / 12) -- line height, scales with distance like the name tags
+          drawStack(pass, font, face, fx, fz, x, y + 2.25, z, s, list, typing, now, lifetime) -- above the name tag (~+2.0)
+        end
+      end
+    end
+
+    pass:pop('state')
+  end)
+end

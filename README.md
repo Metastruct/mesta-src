@@ -272,9 +272,10 @@ Priority: keep multiplayer solid first.
   bound to 127.0.0.1 only and protected by a token file. It speaks MCP over streamable
   HTTP with tools `run_command` (console output), `lua_run` (JSON result, same code path as `server/admin.lua`), `status` and `get_log`.
   The same listener could serve `sv_downloadurl` files in development.
-- **Chat in the world** (try out the `net` API with it): sent messages already show as speech bubbles over heads
-  (`game/addons/chat_bubbles`, `cl_chatbubbles`, `cl_chatbubble_time`). Next: port Metastruct's `srvaddons/Chat/lua/autorun/rtchat.lua`
-  and `client/coh.lua` to show what people are typing as they type, so VR players don't need a HUD. The chatbox could use Dear ImGui or a custom UI.
+- **Chat in the world** (try out the `net` API with it): messages show as speech bubbles over heads, live
+  while the player types them, rtchat-style (`game/addons/chat_bubbles`, `cl_chatbubbles`, `cl_chatbubble_time`,
+  `cl_chatbubble_live 0` to only show that you are typing). Next: a chat box that works
+  in VR (typing without a HUD), using Dear ImGui or a custom UI.
 - **Q menu** (press Q once, GMod spawn menu style): a basic UI with name, playermodel, sky and settings. Dear ImGui via
   [cimgui](https://github.com/cimgui/cimgui) + LuaJIT FFI, drawn into a LÖVR pass (needs a renderer backend for LÖVR), or a custom UI.
   Holding Q opens the tool menu for now.
