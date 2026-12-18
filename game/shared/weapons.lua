@@ -6,6 +6,7 @@
 --   damage, delay, range, spread, automatic   hitscan firing (server authoritative) when damage is set
 --   clip, ammo, reload                        magazine size, starting reserve, reload seconds
 --   reloadsound, reloadsounddelay             sound file played on reload (everyone hears it), seconds after the start
+--   impactsounds                              list of sound files, one played at random where a shot lands
 --   Draw(pass, m)                             client: draw the item at matrix m (world and view model)
 --   ViewOffset(m, bobx, boby, recoil, view)   client: place the view model relative to the eye
 --   muzzle = { x, y, z }                      client: muzzle flash position in item space

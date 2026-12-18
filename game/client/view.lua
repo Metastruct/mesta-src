@@ -93,9 +93,87 @@ end
 ---------------------------------------------------------------------------
 function view.addTracer(ox, oy, oz, tx, ty, tz, hit, mine)
   table.insert(cl.effects, { kind = 'tracer', t = 0, life = 0.12, ox = ox, oy = oy, oz = oz, tx = tx, ty = ty, tz = tz })
-  if hit > 0 then
-    table.insert(cl.effects, { kind = 'impact', t = 0, life = 0.35, x = tx, y = ty, z = tz, blood = hit == 2 })
+  if hit == 1 then view.addDecal(ox, oy, oz, tx, ty, tz) end
+end
+
+-- bullet holes: a dark spot on the surface a shot hit. On a prop it is stored in the prop's own frame
+-- (from its client collider, which has the newest pose) and drawn on the prop's interpolated pose.
+local r_decals = con.var({ name = 'r_decals', default = 128, min = 0, max = 1024, flags = { archive = true }, help = 'Max bullet hole decals (0 = off)' })
+local DECAL_LIFE, DECAL_FADE = 40, 5
+view.decals = {}
+
+-- axis-angle that turns +Z (the way circles face) to the unit vector n
+local function facing(nx, ny, nz)
+  local ax, ay = -ny, nx -- (0, 0, 1) x n
+  local len = math.sqrt(ax * ax + ay * ay)
+  if len < 1e-6 then return nz > 0 and 0 or math.pi, 1, 0, 0 end
+  return math.atan2(len, nz), ax / len, ay / len, 0
+end
+
+function view.addDecal(ox, oy, oz, tx, ty, tz)
+  local max = r_decals:int()
+  if max <= 0 or not cl.world then return end
+  local dx, dy, dz = tx - ox, ty - oy, tz - oz
+  local len = math.sqrt(dx * dx + dy * dy + dz * dz)
+  if len < 1e-4 then return end
+  dx, dy, dz = dx / len, dy / len, dz / len
+  -- find the surface (and its normal) just around the server's hit point
+  local sx, sy, sz = tx - dx * 0.25, ty - dy * 0.25, tz - dz * 0.25
+  local ok, c, _, hx, hy, hz, nx, ny, nz = pcall(cl.world.raycast, cl.world, sx, sy, sz, tx + dx * 0.25, ty + dy * 0.25, tz + dz * 0.25, 'world prop')
+  if not ok or not c then return end
+  local nl = math.sqrt(nx * nx + ny * ny + nz * nz)
+  if nl < 1e-6 then return end
+  nx, ny, nz = nx / nl, ny / nl, nz / nl
+  if nx * dx + ny * dy + nz * dz > 0 then nx, ny, nz = -nx, -ny, -nz end -- face the shooter
+  local d = { t = 0, size = 0.028 + lovr.math.random() * 0.012, spin = lovr.math.random() * math.pi * 2 }
+  local pr = c:getUserData()
+  if type(pr) == 'table' and pr.id and cl.props[pr.id] == pr then
+    d.prop = pr
+    hx, hy, hz = c:getLocalPoint(hx, hy, hz)
+    nx, ny, nz = c:getLocalVector(nx, ny, nz)
   end
+  d.x, d.y, d.z, d.nx, d.ny, d.nz = hx, hy, hz, nx, ny, nz
+  d.angle, d.ax, d.ay, d.az = facing(nx, ny, nz)
+  table.insert(view.decals, d)
+  while #view.decals > max do table.remove(view.decals, 1) end
+end
+
+local function drawDecal(pass, d, a)
+  local off = 0.004
+  local x, y, z = d.x + d.nx * off, d.y + d.ny * off, d.z + d.nz * off
+  local m = mat4(x, y, z):rotate(d.angle, d.ax, d.ay, d.az):rotate(d.spin, 0, 0, 1)
+  pass:setColor(0.05, 0.045, 0.04, 0.55 * a)
+  pass:circle(mat4(m):scale(d.size * 1.8))
+  pass:setColor(0.01, 0.01, 0.01, 0.95 * a)
+  pass:circle(mat4(m):translate(0, 0, 0.0005):scale(d.size))
+end
+
+local function drawDecals(pass, dt)
+  if #view.decals == 0 then return end
+  pass:setShader()
+  pass:setDepthWrite(false)
+  for i = #view.decals, 1, -1 do
+    local d = view.decals[i]
+    d.t = d.t + dt
+    local pr = d.prop
+    if d.t > DECAL_LIFE or (pr and cl.props[pr.id] ~= pr) then
+      table.remove(view.decals, i)
+    else
+      local a = math.min(1, (DECAL_LIFE - d.t) / DECAL_FADE)
+      if pr then
+        if pr.rx then
+          pass:push()
+          pass:translate(pr.rx, pr.ry, pr.rz)
+          pass:rotate(pr.rq)
+          drawDecal(pass, d, a)
+          pass:pop()
+        end
+      else
+        drawDecal(pass, d, a)
+      end
+    end
+  end
+  pass:setDepthWrite(true)
 end
 
 -- where the prop we carry should be drawn: the server's hold point for our predicted view (so it doesn't
@@ -127,6 +205,13 @@ cl.events.shot = function(shooter, ox, oy, oz, tx, ty, tz, hit)
     sounds.play('shot', ox, oy, oz, 0.8)
   end
   if hit == 2 and mine then sounds.play('hit') end
+  -- the shooter's weapon may have impact sounds, played where the shot lands
+  if hit == 1 or hit == 2 then
+    local p = cl.players[shooter]
+    local w = weapons.byId[mine and cl.weapon or (p and p.weapon) or 0]
+    local list = w and w.impactsounds
+    if list and #list > 0 then sounds.playFile(list[lovr.math.random(#list)], tx, ty, tz, 0.7) end
+  end
 end
 
 cl.events.reload = function(id, wid)
@@ -372,6 +457,7 @@ function view.draw(pass, dt)
     end
   end
 
+  drawDecals(pass, dt)
   hook.Run('PostDrawOpaque', pass)
   -- effects
   pass:setShader()
@@ -388,9 +474,6 @@ function view.draw(pass, dt)
         local t0, t1 = math.min(1, e.t / e.life * 1.5), math.min(1, e.t / e.life * 1.5 + 0.35)
         pass:line(util.lerp(e.ox, e.tx, t0), util.lerp(e.oy, e.ty, t0), util.lerp(e.oz, e.tz, t0),
           util.lerp(e.ox, e.tx, t1), util.lerp(e.oy, e.ty, t1), util.lerp(e.oz, e.tz, t1))
-      elseif e.kind == 'impact' then
-        if e.blood then pass:setColor(0.8, 0.05, 0.05, a) else pass:setColor(0.8, 0.75, 0.6, a) end
-        pass:sphere(e.x, e.y, e.z, 0.04 + e.t * 0.4)
       end
     end
   end

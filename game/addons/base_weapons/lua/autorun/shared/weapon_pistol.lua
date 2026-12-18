@@ -5,6 +5,9 @@ weapons.Register({
   clip = 12, ammo = 96, reload = 1.4,
   -- the slide racks at the end of the reload (The Free Firearm Sound Library, CC0)
   reloadsound = 'addons/base_weapons/assets/sounds/pistol_slide.ogg', reloadsounddelay = 0.95,
+  -- played at random where a shot lands (OwlStorm / Ashe Kirk, CC0)
+  impactsounds = { 'addons/base_weapons/assets/sounds/impact1.ogg', 'addons/base_weapons/assets/sounds/impact2.ogg',
+    'addons/base_weapons/assets/sounds/impact3.ogg' },
   muzzle = { 0, 0.02, -0.23 },
 
   Draw = function(pass, m)

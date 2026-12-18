@@ -151,8 +151,8 @@ Selected convars:
 
 - Network: `net_graph 0-3`, `cl_interp`, `cl_interp_ratio`, `cl_predict`, `cl_smoothtime`, `cl_showerror`, `net_fakelag`, `net_fakeloss`
 - Server: `sv_tickrate`, `sv_snapshotrate`, `sv_lagcompensation`, `sv_maxunlag`, `sv_maxplayers`, `sv_voice_range`, `sv_respawn_time`, `sv_forcerespawn_time`, `hostname`
-- Sound: `cl_footsteps`, `cl_footsteps_volume`, `volume` (master), `volume_ambience` (map background sound, 0.1; `game/addons/park_ambience`)
-- View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`
+- Sound: `cl_footsteps`, `cl_footsteps_volume`, `volume` (master), `volume_ambience` (background sound: crickets at night, birds by day, 0.1; `game/addons/park_ambience`)
+- View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`, `r_decals` (bullet holes, 128)
 - Voice: `voice_enable`, `voice_scale`, `voice_loopback`, `voice_threshold`, `voice_spatial`, `voice_openmic`, `voice_devices`
 - Sky: `sky <name>`, `sky_list`, `sky_reload` (`shaders/sky/*.glsl` hot reloads)
 - Player: `name`, `cl_playermodel`, `models`, `model <name>`
@@ -347,9 +347,13 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
   originally Freesound pack [10338](https://freesound.org/people/Fantozzi/packs/10338/).
 - `game/addons/park_ambience/assets/sounds/park_birds_loop.ogg`: from "Park ambiences" (`park_ambience_birds.wav`) by
   [Thimras](https://opengameart.org/users/thimras) on [OpenGameArt](https://opengameart.org/content/park-ambiences), CC0.
-  A 60 s section crossfaded into a seamless loop and normalized; the dunes map's background sound.
+  A 60 s section crossfaded into a seamless loop and normalized; the background sound under day skies.
+- `game/addons/park_ambience/assets/sounds/night_crickets_loop.ogg`: "night-crickets-ambience-on-rural-property.wav" by Ashe Kirk
+  ([OwlStorm](https://freesound.org/people/OwlStorm/), Owlish Arts), CC0, looped the same way; the background sound under night skies.
 - `game/addons/base_weapons/assets/sounds/pistol_slide.ogg`: Walther PPQ slide pull from [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library)
   by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, CC0 (raw master track `Walther PPQ/X_8.wav`, trimmed, mono, normalized). The pistol's reload sound.
+- `game/addons/base_weapons/assets/sounds/impact1-3.ogg`: `toasterstep1-3.wav` by Ashe Kirk ([OwlStorm](https://freesound.org/people/OwlStorm/), Owlish Arts), CC0,
+  trimmed, mono, normalized. Played at random where a pistol shot lands.
 - `game/addons/physgun/assets/models/physgun.glb`: "Ray Gun" by [Quaternius](https://poly.pizza/u/Quaternius) (Scifi Gun Pack),
   via [Poly Pizza](https://poly.pizza/m/DIcib0mihf), CC0. Found by a local qwen4 model through opencode, checked by hand.
 - `game/lib/thirdparty/ljsocket/`: [luajitsocket](https://github.com/CapsAdmin/luajitsocket) by Elias Hogstvedt (CapsAdmin), MIT.
