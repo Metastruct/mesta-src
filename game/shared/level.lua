@@ -17,13 +17,14 @@ level.defs = {
       { x = 5, z = -6, height = 3.2, color = { 1.0, 0.72, 0.42 }, intensity = 9, range = 16, lamp = true },
     },
     surface = 'sand',             -- footstep sound set (assets/sounds/footsteps)
-    -- static models standing on the ground (exact mesh collision). height: meters tall; yaw: radians
+    -- static models standing on the ground (exact mesh collision). height: meters tall; yaw: radians;
+    -- sink: meters below the lowest ground under the footprint (default 0.3)
     models = {
-      { model = 'assets/models/radio_tower.glb', x = 34, z = -46, yaw = 0.6, height = 24 },
+      { model = 'assets/models/radio_tower.glb', x = 34, z = -46, yaw = 0.6, height = 24, sink = 0.5 },
     },
     -- spawn-list props the server places when the map starts (by spawn-list name; yaw: radians)
     startProps = {
-      { name = 'Radio', x = 3.6, z = -5.2, yaw = -2.2 },
+      { name = 'Radio', x = 3.6, z = -5.2, yaw = -0.6 }, -- front toward the spawn
     },
   },
 }
@@ -163,9 +164,17 @@ function level.load(name)
     end
     local s = (m.height or (maxy - miny)) / (maxy - miny)
     local cx, cz = (minx + maxx) / 2, (minz + maxz) / 2
-    local y = (groundAt(world, m.x, m.z) or 0) + (m.y or 0)
     local yaw = m.yaw or 0
     local cs, sn = math.cos(yaw), math.sin(yaw)
+    -- stand on the lowest ground under the footprint (center and corners), then sink `sink` m more, so on a
+    -- slope no leg floats
+    local y = groundAt(world, m.x, m.z) or 0
+    local hx, hz = (maxx - minx) / 2 * s, (maxz - minz) / 2 * s
+    for _, c in ipairs({ { -hx, -hz }, { hx, -hz }, { -hx, hz }, { hx, hz } }) do
+      local gy = groundAt(world, m.x + c[1] * cs + c[2] * sn, m.z - c[1] * sn + c[2] * cs)
+      if gy and gy < y then y = gy end
+    end
+    y = y - (m.sink or 0.3) + (m.y or 0)
     local out = {}
     for i = 1, #v, 3 do
       local lx, ly, lz = (v[i] - cx) * s, (v[i + 1] - miny) * s, (v[i + 2] - cz) * s

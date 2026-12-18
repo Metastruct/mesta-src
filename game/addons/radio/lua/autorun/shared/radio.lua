@@ -4,7 +4,7 @@
 -- page in your browser. A label over every radio shows what is playing.
 --
 -- Songs are not loaded from the game folder: the client downloads each one the first time a radio plays it
--- (client/fastdl.lua: sv_downloadurl, by default the GitHub CDN copy of this repo) and keeps it in its save
+-- (client/fastdl.lua: sv_downloadurl, by default GitHub's raw files of this repo) and keeps it in its save
 -- folder. Add songs with radio.addSong (shared, before the server starts) or by editing radio.songs below.
 --
 -- Network (one shared file, `if SERVER` / `elseif CLIENT`):
@@ -13,7 +13,10 @@
 --   radio_full   server -> joiner: u16 count, then radio_state's fields x n
 --   radio_cmd    client -> server: u16 prop id, u8 action (1 power, 2 next, 3 previous, 4 play song), u8 song
 -- The server advances to the next song when one ends. Commands need you within 6 m of the radio, 8 per second.
--- Convars (client): cl_radio_volume (default 0.6), cl_radio_panel (default 1: show the panel when close).
+-- Convars (client): cl_radio_volume (default 0.6), cl_radio_panel (default 1: show the panel when close),
+-- cl_radio_spatial (default 1: music comes from the radio and turns stereo right next to it; 0: stereo like a music
+-- player, only quieter with distance). The panel's Spatial toggle sets it.
+-- The panel and the label are fixed to the radio's front (they don't turn toward the camera).
 
 local props = require 'shared.props'
 
@@ -185,7 +188,13 @@ elseif CLIENT then
   local showPanel = con.var({ name = 'cl_radio_panel', default = 1, flags = { archive = true },
     help = 'Show the radio panel when you stand next to a radio' })
 
+  local spatialVar = con.var({ name = 'cl_radio_spatial', default = 1, flags = { archive = true },
+    help = '1: radio music comes from the radio (stereo when you are right next to it), 0: stereo, quieter with distance' })
+
   local PANEL_DIST = 3.2 -- the panel shows within this distance of a radio
+  local FRONT = 0 -- yaw from the radio model's +Z to its front (the panel and label face this way)
+  local INNER = 2.5 -- full volume within this distance, then 1 / (1 + (d - INNER)) (same as sounds.spatialize)
+  local NEAR, FAR = 0.6, 1.6 -- spatial mode: stereo within NEAR m (horizontally), fully spatial past FAR
   local LABEL_DIST = 30
   local playing = {} -- prop id -> { source, song, started }
   radio.playing = playing -- for debugging (the MCP bridge, lua_run_cl)
@@ -271,7 +280,7 @@ elseif CLIENT then
             return lovr.audio.newSource(snd, { spatial = true })
           end)
           if not ok then return print('radio: ' .. tostring(src)) end
-          sounds.spatialize(src, 2.5, 0)
+          sounds.spatialize(src, INNER, 0)
           local pos = lovr.timer.getTime() - entry.started
           if song.length > 0 and pos >= song.length then return end -- ended while downloading; the server moves on
           src:seek(math.max(0, pos))
@@ -282,7 +291,20 @@ elseif CLIENT then
       if p and p.source and pr then
         local x, y, z = pr.rx or 0, pr.ry or 0, pr.rz or 0
         p.source:setPosition(x, y, z)
-        p.source:setVolume(volume:num())
+        local cx, cy, cz = view.camera()
+        local d = math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2 + (z - cz) ^ 2)
+        if spatialVar:bool() then
+          -- from the radio's direction; blends to plain stereo when you are right next to it
+          -- horizontal distance: your eyes are 1.6 m up, so standing at the radio still counts as right next to it
+          local dh = math.sqrt((x - cx) ^ 2 + (z - cz) ^ 2)
+          local blend = math.min(1, math.max(0, (dh - NEAR) / (FAR - NEAR)))
+          p.source:setSpatialization(blend)
+          -- the spatializer applies the distance falloff; the stereo part needs it by hand
+          p.source:setVolume(volume:num() * (blend >= 1 and 1 or 1 / (1 + math.max(0, d - INNER))))
+        else
+          p.source:setSpatialization(0) -- in your ears like a music player, only quieter with distance
+          p.source:setVolume(volume:num() / (1 + math.max(0, d - INNER)))
+        end
         if not p.source:isPlaying() and (song.length == 0 or now - p.started < song.length - 0.5) then p.source:play() end
       end
     end
@@ -294,13 +316,13 @@ elseif CLIENT then
   -- its own font: the HUD changes the default font's pixel density, and chui sizes text in font units
   chui.setFont(lovr.graphics.newFont(32))
   chui.pointerDown = function() return input.down('+use') end
-  local panel, nowLabel, powerToggle
+  local panel, nowLabel, powerToggle, spatialToggle
   local panelRadio -- prop id the panel belongs to
 
   local function buildPanel()
     chui.reset()
     panel = chui.panel({ palette = chui.palettes[10] })
-    nowLabel = panel:label({ text = 'Radio', span = { 6, 0.8 }, text_scale = 1.6 })
+    nowLabel = panel:label({ text = 'Radio', span = { 6, 0.8 }, text_scale = 2.2 })
     panel:row()
     powerToggle = panel:toggle({ text = 'Power', span = { 2, 0.9 }, text_scale = 0.75, callback = function()
       if panelRadio then radio.command(panelRadio, ACTION_POWER) end
@@ -311,6 +333,8 @@ elseif CLIENT then
     panel:button({ text = '>>', span = { 1.2, 0.9 }, text_scale = 0.75, callback = function()
       if panelRadio then radio.command(panelRadio, ACTION_NEXT) end
     end })
+    spatialToggle = panel:toggle({ text = 'Spatial', span = { 2.3, 0.9 }, text_scale = 0.7, state = spatialVar:bool(),
+      callback = function(_, on) spatialVar:set(on and 1 or 0) end })
     for i, s in ipairs(radio.songs) do
       panel:row()
       panel:button({ text = s.title, span = { 4.4, 0.75 }, text_scale = 0.8, callback = function()
@@ -323,6 +347,11 @@ elseif CLIENT then
   end
 
   -- the closest radio within PANEL_DIST, and where the panel goes (over it, facing you)
+  -- a pose over the radio (up m above its center) facing the radio's front; follows the radio when it is moved
+  function radio.frontPose(pr, up)
+    return mat4(pr.rx, pr.ry, pr.rz, pr.rq or quat()):translate(0, up, 0):rotate(FRONT, 0, 1, 0)
+  end
+
   local function panelTarget()
     if cl.state ~= 'connected' or cl.dead or not showPanel:bool() then return nil end
     local mx, my, mz = cl.localPosition()
@@ -353,11 +382,10 @@ elseif CLIENT then
     if not panel.visible then panel:setVisible(true) end
     local st = radio.states[pr.id]
     nowLabel.text = songText(st)
-    if powerToggle:get() ~= (st and st.on or false) then powerToggle:set(st and st.on or false) end
-    -- over the radio, turned toward you (yaw only)
-    local mx, _, mz = cl.localPosition()
-    local yaw = math.atan2(mx - pr.rx, mz - pr.rz)
-    panel.pose:set(pr.rx, pr.ry + 0.55, pr.rz):rotate(yaw, 0, 1, 0):rotate(-0.25, 1, 0, 0):scale(0.1)
+    -- show the real state (set the field: chui's toggle:set would run the callback and press it again)
+    powerToggle.state = st and st.on or false
+    spatialToggle.state = spatialVar:bool()
+    panel.pose:set(radio.frontPose(pr, 0.55)):rotate(-0.25, 1, 0, 0):scale(0.1)
     panel:update(dt)
     -- E presses the panel instead of picking things up while the crosshair is on it
     for _, w in ipairs(panel.widgets) do
@@ -379,7 +407,7 @@ elseif CLIENT then
           local s = 0.1 * math.max(1, d / 10) -- line height in meters
           local st = radio.states[id]
           pass:setColor(st and st.on and 1 or 0.7, st and st.on and 0.9 or 0.7, st and st.on and 0.5 or 0.7, 1)
-          pass:text(songText(st), pr.rx, pr.ry + 0.55, pr.rz, s / font:getHeight() * font:getPixelDensity(), quat(input.yaw, 0, 1, 0))
+          pass:text(songText(st), mat4(radio.frontPose(pr, 0.45)):scale(s / font:getHeight() * font:getPixelDensity()))
         end
       end
     end

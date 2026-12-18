@@ -19,6 +19,7 @@ local TOOLS = {
   { id = 'spawn', name = 'Prop Spawner', help = 'Click: spawn the chosen prop.  Z: undo.' },
   { id = 'weld', name = 'Weld', help = 'Click two props (or a prop, then the world).  Right click: unweld.' },
   { id = 'nocollide', name = 'No Collide', help = 'Click two props: they pass through each other.  Right click: collide again.' },
+  { id = 'measure', name = 'Measure', help = 'Hold Mouse1 on one spot, drag to another: the distance.  Right click: clear.' },
 }
 local PROPS = props.spawnlist
 local toolById = {}
@@ -104,6 +105,7 @@ if SERVER then
     if not primary and not secondary then return end
     local hit = sv.trace(p, cmd, RANGE)
     if not hit then return end
+    if t.mode == 'measure' then return end -- client only (no beam either)
     if hook.Run('CanTool', p, hit, t.mode) == false then return end
     effect(p, hit)
 
@@ -177,6 +179,7 @@ if CLIENT then
   local view = require 'client.view'
 
   local state = { mode = 'spawn', prop = 2 }
+  toolgun.clientState = state -- the chosen tool and prop (for addons and debugging)
   local menu = { open = false, openedAt = 0, used = false, buttons = {}, scroll = 0, maxScroll = 0 }
 
   local function send()
@@ -351,7 +354,70 @@ if CLIENT then
     end
   end
 
+  ---------------------------------------------------------------------------
+  -- Measure tool (client only): press on a spot, drag, release; the line and the distance stay until the next
+  -- measurement or a right click
+  ---------------------------------------------------------------------------
+  local su = require 'shared.util'
+  local measure = {} -- a = start point, b = end point, dragging
+  local wasAttack, wasAttack2 = false, false
+
+  local function aimPoint()
+    if not cl.world then return nil end
+    local ex, ey, ez = view.camera()
+    local dx, dy, dz = su.viewDir(input.yaw, input.pitch)
+    local ok, c, _, hx, hy, hz = pcall(cl.world.raycast, cl.world, ex, ey, ez, ex + dx * RANGE, ey + dy * RANGE, ez + dz * RANGE, 'world prop')
+    if ok and c then return { hx, hy, hz } end
+  end
+
+  hook.Add('Think', 'toolgun_measure', function()
+    local active = cl.weapon == toolgun.id and state.mode == 'measure' and not cl.dead and not menu.open
+    local attack, attack2 = input.down('+attack'), input.down('+attack2')
+    if active then
+      if attack and not wasAttack then
+        local p = aimPoint()
+        if p then measure.a, measure.b, measure.dragging = p, p, true end
+      elseif attack and measure.dragging then
+        measure.b = aimPoint() or measure.b
+      elseif not attack and measure.dragging then
+        measure.dragging = false
+      end
+      if attack2 and not wasAttack2 then measure.a, measure.b, measure.dragging = nil, nil, false end
+    elseif measure.dragging then
+      measure.dragging = false
+    end
+    wasAttack, wasAttack2 = attack, attack2
+  end)
+
+  local function measured()
+    local a, b = measure.a, measure.b
+    if not a or not b then return nil end
+    local dx, dy, dz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+    return math.sqrt(dx * dx + dy * dy + dz * dz), math.sqrt(dx * dx + dz * dz), dy
+  end
+
+  hook.Add('PostDrawOpaque', 'toolgun_measure', function(pass)
+    local a, b = measure.a, measure.b
+    if not a or not b or cl.weapon ~= toolgun.id or state.mode ~= 'measure' then return end
+    pass:push('state')
+    pass:setShader()
+    pass:setDepthTest('none')
+    pass:setColor(1, 0.85, 0.3, 1)
+    pass:line(a[1], a[2], a[3], b[1], b[2], b[3])
+    pass:sphere(a[1], a[2], a[3], 0.04)
+    pass:sphere(b[1], b[2], b[3], 0.04)
+    pass:pop('state')
+  end)
+
   hook.Add('HUDPaint', 'toolgun', function(pass, w, h)
+    if cl.weapon == toolgun.id and state.mode == 'measure' and not menu.open then
+      local d, horiz, up = measured()
+      if d then
+        ui.text(pass, ('%.2f m'):format(d), w / 2, h / 2 + 24, 30, 1, 0.85, 0.3, 1, 'center', 'top')
+        ui.text(pass, ('horizontal %.2f m   height %+.2f m'):format(horiz, up), w / 2, h / 2 + 60, 16, 0.9, 0.9, 0.9, 0.9,
+          'center', 'top')
+      end
+    end
     if menu.open then
       renderThumbs()
       local list = {}

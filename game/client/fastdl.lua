@@ -7,7 +7,7 @@
 --   fastdl.state(path)                 nil, 'downloading', 'ready' or 'failed'
 --
 -- Sources, tried in order: the server's sv_downloadurl (replicated; space separated base URLs ending in /,
--- default the GitHub CDN copy of this repo), then the server machine itself: nginx on TCP 27016
+-- default GitHub's raw file server for branch next of this repo), then the server machine itself: nginx on TCP 27016
 -- (tools/deploy/install_server.sh) and the game server's own web port 27018 (server/http.lua).
 -- Downloads run in a thread (the http plugin blocks), one file at a time.
 local con = require 'shared.convar'

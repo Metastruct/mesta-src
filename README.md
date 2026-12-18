@@ -117,8 +117,16 @@ A `config.cfg` saved by an older version gets these defaults once (custom binds 
 
 Tool Gun (slot 6, after the camera; hold Q to pick a tool): Remover (removes props; aimed at a player, kills them), Prop Spawner
 (pick a prop from the menu's grid of thumbnails, which scrolls with the mouse wheel; Z undoes), Weld (click two props, or a prop
-and then the world; right click unwelds), No Collide (click two props so they pass through each other; right click undoes).
-The spawn list is in `game/shared/props.lua`: crates, balls, trees and a moai. Addons add props with
+and then the world; right click unwelds), No Collide (click two props so they pass through each other; right click undoes),
+Measure (hold Mouse1 on one spot and drag to another: the distance, also split into horizontal and height; right click clears;
+only you see it).
+The spawn list is in `game/shared/props.lua`: crates, balls, trees, a moai, a radio tower and (from its addon) the radio.
+
+Radio (`game/addons/radio`): one stands near the spawn, off until someone turns it on, and it can be moved and removed
+like any prop. Walk up to it and aim at its panel (fixed to the radio's front): E presses Power, previous / next, a song,
+a song's Link (opens its page in your browser) or Spatial. Spatial on (`cl_radio_spatial 1`, default): the music comes
+from the radio and turns stereo when you stand right next to it. Off: stereo like a music player, only quieter with
+distance. `cl_radio_volume` (0.6). A label over the radio says what is playing. Addons add props with
 `props.add({ name =, model = 'path.glb', size = meters, com = 0..1 })`; model props get a convex collision hull from their mesh.
 
 Physics gun (slot 1): hold Mouse1 on a prop to grab it, let go to drop it. While holding: hold R and move the mouse to rotate it,
@@ -224,11 +232,12 @@ GMod-style libraries:
 - `SetupLights` client hook: add point lights for the frame (`lights[#lights + 1] = { x, y, z, color = {r, g, b}, intensity, range }`, 8 max).
 - `PropSpawned(prop, spawnlistEntry, ply)` server hook: a map prop or a tool gun prop was spawned. Maps list fixed props in
   their level definition (`startProps = { { name = 'Radio', x, z, yaw } }`, by spawn-list name) and static models
-  (`models = { { model, x, z, yaw, height } }`, exact mesh collision; the radio tower on dunes).
+  (`models = { { model, x, z, yaw, height, sink } }`, exact mesh collision, standing on the lowest ground under the
+  footprint and `sink` m (0.3) deeper; the radio tower on dunes).
 - FastDL (`game/client/fastdl.lua`): `fastdl.get(path, size, callback)` downloads a game file the client needs only
   sometimes into its save folder (`download/<path>`) in a background thread, and reuses it after that. Sources in order:
-  the replicated `sv_downloadurl` (space separated base URLs; default the jsDelivr CDN copy of branch `next` of this repo,
-  `https://cdn.jsdelivr.net/gh/Metastruct/mesta-src@next/game/`), then the server machine's nginx (TCP 27016) and its own
+  the replicated `sv_downloadurl` (space separated base URLs; default GitHub's raw files of branch `next` of this repo,
+  `https://raw.githubusercontent.com/Metastruct/mesta-src/next/game/`; the http plugin refuses jsDelivr's `repo@branch` URLs), then the server machine's nginx (TCP 27016) and its own
   web port (27018, `server/http.lua` serves `/addons/` and `/assets/` like nginx does). The radio's songs come this way.
 - UI in the world: [chui](https://github.com/jmiskovic/chui) is vendored as `require 'lib.thirdparty.chui.chui'` (panels with
   buttons, toggles, sliders, labels). The crosshair is its pointer; set `chui.pointerDown` to choose the press key (the radio

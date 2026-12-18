@@ -26,7 +26,7 @@ vars.cheats = con.var({ name = 'sv_cheats', default = 0, flags = { replicated = 
 vars.noclip = con.var({ name = 'sbox_noclip', default = 1, flags = { replicated = true }, help = 'Allow players to noclip (V); addons can still refuse with the PlayerNoClip hook' })
 -- FastDL (client/fastdl.lua): where clients download content they need only sometimes (radio music)
 vars.downloadurl = con.var({ name = 'sv_downloadurl', flags = { replicated = true },
-  default = 'https://cdn.jsdelivr.net/gh/Metastruct/mesta-src@next/game/',
+  default = 'https://raw.githubusercontent.com/Metastruct/mesta-src/next/game/', -- (the http plugin refuses jsDelivr's '@' URLs)
   help = 'Base URLs (space separated, ending in /) clients download content from, like addons/radio/music/*.ogg' })
 
 -- GMod move types (same values as GMod); players use MOVETYPE_WALK or MOVETYPE_NOCLIP
