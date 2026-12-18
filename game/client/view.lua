@@ -214,6 +214,10 @@ cl.events.shot = function(shooter, ox, oy, oz, tx, ty, tz, hit)
   end
 end
 
+-- a chime where someone joined, another where someone left (OwlStorm / Ashe Kirk, CC0)
+cl.events.playerJoined = function(id, x, y, z) sounds.playFile('assets/sounds/ui/ui_001.ogg', x, y + 1, z, 0.8) end
+cl.events.playerLeft = function(id, x, y, z) sounds.playFile('assets/sounds/ui/ui_002.ogg', x, y + 1, z, 0.8) end
+
 cl.events.reload = function(id, wid)
   local w = weapons.byId[wid]
   if not w or not w.reloadsound then return end

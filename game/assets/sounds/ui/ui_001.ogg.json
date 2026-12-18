@@ -1,0 +1,11 @@
+{
+  "title": "UI_001.wav",
+  "author": "Ashe Kirk (OwlStorm, Owlish Arts)",
+  "author_url": "https://freesound.org/people/OwlStorm/",
+  "source_url": "https://freesound.org/people/OwlStorm/",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "project": "Owlish Media Sound Effects (zip of OwlStorm's Freesound uploads)",
+  "description": "OwlStorm's Freesound profile: all their sounds are CC0; credit Ashe Kirk or Owlish Arts if crediting.",
+  "modifications": "UI/UI_001.wav from the zip: silence trimmed, loudness normalized, OGG Vorbis q5. Played where a player joins."
+}

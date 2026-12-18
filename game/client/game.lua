@@ -146,6 +146,9 @@ local function getPlayer(id)
   if not p then
     p = { id = id, name = '?', model = 'cosmicperson', snaps = {}, health = 100, kills = 0, deaths = 0, ping = 0 }
     cl.players[id] = p
+    -- someone joining while we play (not everyone already there when we connect): events.playerJoined
+    -- fires at their first known position
+    if cl.myId and id ~= cl.myId and cl.connectedAt and lovr.timer.getTime() - cl.connectedAt > 2 then p.joinPending = true end
   end
   return p
 end
@@ -181,6 +184,7 @@ handlers[proto.S_WELCOME] = function(r)
   cl.hostname = r:str()
   cl.loadLevel(levelName)
   cl.state = 'connected'
+  cl.connectedAt = lovr.timer.getTime()
   cl.estTick = tick
   cl.cmdSeq, cl.cmds = 0, {}
   con.printf('Connected to "%s" (map %s, tickrate %d, you are #%d)', cl.hostname, levelName, cl.tickrate, cl.myId)
@@ -204,6 +208,13 @@ end
 
 handlers[proto.S_PLAYERLEAVE] = function(r)
   local id = r:u16()
+  local p = cl.players[id]
+  if p and cl.events.playerLeft then
+    local last = p.snaps[#p.snaps]
+    local x, y, z = p.rx, p.ry, p.rz
+    if not x and last then x, y, z = last.x, last.y, last.z end
+    if x then cl.events.playerLeft(id, x, y, z) end
+  end
   cl.players[id] = nil
   voice.removeSpeaker(id)
   footsteps.forget(id)
@@ -375,6 +386,10 @@ handlers[proto.S_SNAPSHOT] = function(r)
     p.heldMode = s.heldMode == 1 and 'physgun' or 'hands'
     pushSnap(p.snaps, s)
     seen[id] = true
+    if p.joinPending then
+      p.joinPending = nil
+      if cl.events.playerJoined then cl.events.playerJoined(id, s.x, s.y, s.z) end
+    end
   end
 
   local nprops = r:u16()

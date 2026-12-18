@@ -354,6 +354,8 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
   by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, CC0 (raw master track `Walther PPQ/X_8.wav`, trimmed, mono, normalized). The pistol's reload sound.
 - `game/addons/base_weapons/assets/sounds/impact1-3.ogg`: `toasterstep1-3.wav` by Ashe Kirk ([OwlStorm](https://freesound.org/people/OwlStorm/), Owlish Arts), CC0,
   trimmed, mono, normalized. Played at random where a pistol shot lands.
+- `assets/sounds/ui/ui_001.ogg`, `ui_002.ogg`: `UI_001.wav`, `UI_002.wav` by Ashe Kirk ([OwlStorm](https://freesound.org/people/OwlStorm/), Owlish Arts), CC0,
+  trimmed and normalized. Played where a player joins and where a player left.
 - `game/addons/physgun/assets/models/physgun.glb`: "Ray Gun" by [Quaternius](https://poly.pizza/u/Quaternius) (Scifi Gun Pack),
   via [Poly Pizza](https://poly.pizza/m/DIcib0mihf), CC0. Found by a local qwen4 model through opencode, checked by hand.
 - `game/lib/thirdparty/ljsocket/`: [luajitsocket](https://github.com/CapsAdmin/luajitsocket) by Elias Hogstvedt (CapsAdmin), MIT.
