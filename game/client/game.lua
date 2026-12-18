@@ -285,7 +285,7 @@ end
 -- apply authoritative state + replay unacknowledged commands
 local function reconcile(s, ack)
   if not cl.world then return end
-  local new = { x = s.x, y = s.y, z = s.z, vx = s.vx, vy = s.vy, vz = s.vz, onground = s.onground, jumpheld = s.jumpheld, dead = s.dead, noclip = s.noclip }
+  local new = { x = s.x, y = s.y, z = s.z, vx = s.vx, vy = s.vy, vz = s.vz, onground = s.onground, jumpheld = s.jumpheld, dead = s.dead, noclip = s.noclip, ducked = s.ducked }
   local interval = 1 / cl.tickrate
   if cl_predict:bool() and not new.dead then
     for seq = ack + 1, cl.cmdSeq do
@@ -539,7 +539,14 @@ function cl.update(dt)
     cl.cmds[cmd.seq % 256] = cmd
     if cl.pred and cl.world and cl_predict:bool() then
       cl.predPrev = pm.copy(cl.pred, cl.predPrev)
+      local wasDucked, wasGround = cl.pred.ducked or false, cl.pred.onground
       pm.move(cl.world, cl.pred, cmd, interval)
+      -- crouching / standing in the air moves the feet by the height difference in one tick: move the
+      -- previous state too, so the blend between the two (localPosition) doesn't sweep across it
+      if (cl.pred.ducked or false) ~= wasDucked and not wasGround then
+        local diff = pm.HEIGHT - pm.DUCK_HEIGHT
+        cl.predPrev.y = cl.predPrev.y + (cl.pred.ducked and diff or -diff)
+      end
     end
     if cl.events.cmd then cl.events.cmd(cmd) end
     hook.Run('Tick', cmd)

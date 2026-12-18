@@ -56,6 +56,14 @@ function view.eye()
   -- crouching lowers the eye smoothly (prediction switches it in one tick)
   local targetEye = pm.eye(cl.pred)
   view.eyeHeight = view.eyeHeight or targetEye
+  -- crouching in the air moves the feet up as much as the eye comes down (and standing up the reverse):
+  -- shift the eased height by the same amount so the camera stays put
+  local ducked = cl.pred and cl.pred.ducked or false
+  if view.lastDucked ~= nil and ducked ~= view.lastDucked and cl.pred and not cl.pred.onground then
+    local diff = pm.HEIGHT - pm.DUCK_HEIGHT
+    view.eyeHeight = view.eyeHeight + (ducked and -diff or diff)
+  end
+  view.lastDucked = ducked
   local now = lovr.timer.getTime()
   local edt = math.min(now - (view.eyeTime or now), 0.1)
   view.eyeTime = now
