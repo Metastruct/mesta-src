@@ -151,7 +151,7 @@ Selected convars:
 
 - Network: `net_graph 0-3`, `cl_interp`, `cl_interp_ratio`, `cl_predict`, `cl_smoothtime`, `cl_showerror`, `net_fakelag`, `net_fakeloss`
 - Server: `sv_tickrate`, `sv_snapshotrate`, `sv_lagcompensation`, `sv_maxunlag`, `sv_maxplayers`, `sv_voice_range`, `sv_respawn_time`, `sv_forcerespawn_time`, `hostname`
-- Sound: `cl_footsteps`, `cl_footsteps_volume`, `snd_ambience_volume` (map background sound, 0.35)
+- Sound: `cl_footsteps`, `cl_footsteps_volume`, `volume` (master), `volume_ambience` (map background sound, 0.1; `game/addons/park_ambience`)
 - View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`
 - Voice: `voice_enable`, `voice_scale`, `voice_loopback`, `voice_threshold`, `voice_spatial`, `voice_openmic`, `voice_devices`
 - Sky: `sky <name>`, `sky_list`, `sky_reload` (`shaders/sky/*.glsl` hot reloads)
@@ -345,9 +345,11 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
 - `assets/sounds/footsteps/`: "Fantozzi's Footsteps (Grass/Sand & Stone)" by [Fantozzi](https://freesound.org/people/Fantozzi/),
   submitted by qubodup on [OpenGameArt](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone), CC0;
   originally Freesound pack [10338](https://freesound.org/people/Fantozzi/packs/10338/).
-- `assets/sounds/ambience/park_birds_loop.ogg`: from "Park ambiences" (`park_ambience_birds.wav`) by
+- `game/addons/park_ambience/assets/sounds/park_birds_loop.ogg`: from "Park ambiences" (`park_ambience_birds.wav`) by
   [Thimras](https://opengameart.org/users/thimras) on [OpenGameArt](https://opengameart.org/content/park-ambiences), CC0.
-  A 60 s section crossfaded into a seamless loop and normalized; it is the dunes map's background sound (`ambience` in the level).
+  A 60 s section crossfaded into a seamless loop and normalized; the dunes map's background sound.
+- `game/addons/base_weapons/assets/sounds/pistol_slide.ogg`: Walther PPQ slide pull from [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library)
+  by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney, CC0 (raw master track `Walther PPQ/X_8.wav`, trimmed, mono, normalized). The pistol's reload sound.
 - `game/addons/physgun/assets/models/physgun.glb`: "Ray Gun" by [Quaternius](https://poly.pizza/u/Quaternius) (Scifi Gun Pack),
   via [Poly Pizza](https://poly.pizza/m/DIcib0mihf), CC0. Found by a local qwen4 model through opencode, checked by hand.
 - `game/lib/thirdparty/ljsocket/`: [luajitsocket](https://github.com/CapsAdmin/luajitsocket) by Elias Hogstvedt (CapsAdmin), MIT.

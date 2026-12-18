@@ -129,6 +129,21 @@ cl.events.shot = function(shooter, ox, oy, oz, tx, ty, tz, hit)
   if hit == 2 and mine then sounds.play('hit') end
 end
 
+cl.events.reload = function(id, wid)
+  local w = weapons.byId[wid]
+  if not w or not w.reloadsound then return end
+  timer.Simple(w.reloadsounddelay or 0, function()
+    if id == cl.myId then
+      if not cl.dead then sounds.playFile(w.reloadsound, nil, nil, nil, 0.8) end
+      return
+    end
+    local p = cl.players[id]
+    if not p or p.dead then return end
+    local x, y, z = cl.playerState(p)
+    if x then sounds.playFile(w.reloadsound, x, y + 1.2, z, 0.8) end
+  end)
+end
+
 cl.events.damage = function(victim, attacker, amount, health)
   if victim == cl.myId then view.flash = 1 sounds.play('hurt') end
 end

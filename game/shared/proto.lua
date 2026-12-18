@@ -39,6 +39,7 @@ proto.EV_SHOT = 1       -- shooter, from, to, hit kind
 proto.EV_DAMAGE = 2     -- victim, attacker, amount, health
 proto.EV_DEATH = 3      -- victim, attacker
 proto.EV_SPAWN = 4      -- player
+proto.EV_RELOAD = 5     -- player, weapon id
 
 -- buttons
 proto.IN_ATTACK = 1

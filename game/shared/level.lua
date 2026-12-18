@@ -17,7 +17,6 @@ level.defs = {
       { x = 5, z = -6, height = 3.2, color = { 1.0, 0.72, 0.42 }, intensity = 9, range = 16, lamp = true },
     },
     surface = 'sand',             -- footstep sound set (assets/sounds/footsteps)
-    ambience = 'assets/sounds/ambience/park_birds_loop.ogg', -- looping background sound (client)
   },
 }
 

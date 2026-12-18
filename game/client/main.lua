@@ -19,7 +19,7 @@ local defaultServer = con.var({ name = 'cl_defaultserver', default = 'localhost:
 local autoshot = con.var({ name = 'cl_autoscreenshot', default = 0, help = 'Take a screenshot after N seconds (testing)' })
 local botVar = con.var({ name = 'cl_bot', default = 0, help = 'Walk around, jump and shoot on its own (testing)' })
 local autoquit = con.var({ name = 'cl_autoquit', default = 0, help = 'Quit after N seconds (testing)' })
-local ambVolume = con.var({ name = 'snd_ambience_volume', default = 0.35, min = 0, max = 1, flags = { archive = true }, help = 'Background (map ambience) volume' })
+local masterVolume = con.var({ name = 'volume', default = 1, min = 0, max = 1, flags = { archive = true }, help = 'Master volume' })
 local fpsMax = con.var({ name = 'fps_max', default = 300, flags = { archive = true }, help = 'Frame rate cap (0 = none)' })
 
 con.luaenv = setmetatable({ cl = cl, con = con, view = view, hud = hud }, { __index = _G })
@@ -172,8 +172,9 @@ function lovr.filechanged(path)
 end
 
 local lastFrame = lovr.timer.getTime()
+local lastVolume
 function lovr.update(dt)
-  sounds.ambience(cl.state == 'connected' and cl.level and cl.level.def and cl.level.def.ambience or nil, ambVolume:num())
+  if lovr.audio and masterVolume:num() ~= lastVolume then lastVolume = masterVolume:num() lovr.audio.setVolume(lastVolume) end
   -- camera weapon zoom
   local w = weapons.byId[cl.weapon]
   hud.camera = w and w.name == 'camera' and not cl.dead and cl.state == 'connected'

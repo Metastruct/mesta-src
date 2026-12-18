@@ -260,6 +260,9 @@ handlers[proto.S_EVENT] = function(r)
     table.insert(cl.killfeed, entry)
     if #cl.killfeed > 6 then table.remove(cl.killfeed, 1) end
     if cl.events.death then cl.events.death(victim, attacker) end
+  elseif kind == proto.EV_RELOAD then
+    local id, wid = r:u16(), r:u8()
+    if cl.events.reload then cl.events.reload(id, wid) end
   elseif kind == proto.EV_SPAWN then
     local id = r:u16()
     local p = cl.players[id]

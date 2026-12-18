@@ -579,6 +579,7 @@ local function runCmd(p, cmd, dt)
   local wantReload = bit.band(cmd.buttons, proto.IN_RELOAD) ~= 0 or (ammo and ammo.clip == 0)
   if ammo and wantReload and not p.reloadUntil and ammo.clip < w.clip and ammo.reserve > 0 then
     p.reloadUntil, p.reloadWeapon = p.simTime + w.reload, w.id
+    broadcast(W:reset():u8(proto.S_EVENT):u8(proto.EV_RELOAD):u16(p.id):u8(w.id):tostring())
   end
   local attack = bit.band(cmd.buttons, proto.IN_ATTACK) ~= 0 and not carrying and not p.attackSuppress
   if w and w.damage and attack and p.simTime >= p.nextFire and (w.automatic or not p.attackHeld)

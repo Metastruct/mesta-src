@@ -1,0 +1,14 @@
+{
+  "title": "The Free Firearm Sound Library (Walther PPQ, X_8: pull back slide, loaded mag)",
+  "author": "Ben Jaszczak, Brian Nelson, Kevin Heras, Matthew Nanney",
+  "submitted_by": "bart",
+  "source_url": "https://opengameart.org/content/the-free-firearm-sound-library",
+  "original_url": "http://freefirearmsfx.com",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "project": "Kickstarter-funded open firearm sound library (2013), later hosted by Still North Media",
+  "modifications": "From the raw master tracks (Master Tracks/Walther PPQ/X_8.wav, 192 kHz 24 bit stereo): 0.80-1.45 s cut out, faded, mixed to mono, loudness normalized, resampled to 48 kHz, OGG Vorbis q5. The raw zip has no readme; matched to the library by its folder list, dates and the file's embedded comment.",
+  "files": [
+    "pistol_slide.ogg"
+  ]
+}
