@@ -293,6 +293,10 @@ Priority: keep multiplayer solid first.
   [Filament](https://github.com/google/filament) itself (a big C++ dependency; porting the shading model is likelier).
   Shadows for the sun and point lights, tonemapping, and baked lighting (lightmaps baked in Blender, a second UV set in the glTF).
   The map is night by default with one lamp post (`lights` in the level definition).
+- **Better shaders: shadows**: sun shadows (shadow maps, probably cascaded) and maybe point light shadows. They must
+  work in VR: two eyes per frame (LÖVR's multiview), so the shadow maps are rendered once per frame and shared by both
+  eyes, within the VR frame budget. Needs research into how to do this in LÖVR (depth-only passes into a shadow texture,
+  sampling it in `shaders/lit.glsl`).
 - **Indoor building** in the map to try lights in (point lights, light falloff, baked vs dynamic).
 - **Map editor**: levels are glTF now. Options: Blender as the editor (`.blend` → glTF export, custom properties for spawns,
   lights and entities, read from node `extras`); or Source-style brush editing with [J.A.C.K.](https://jack.hlfx.ru/) or
