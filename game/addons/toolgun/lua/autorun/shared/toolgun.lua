@@ -1,10 +1,13 @@
 -- Tool Gun (GMod style). Hold Q for the tool menu: pick a tool on the left, its settings on the right.
---   remove: removes the prop you aim at; aimed at a player, kills them
---   spawn:  spawns the chosen prop where you aim (Z undoes your last spawned prop)
---   weld:   click a prop, then a second prop (or the world) to weld them; right click removes a prop's welds
+--   remove:    removes the prop you aim at; aimed at a player, kills them
+--   spawn:     spawns the chosen prop where you aim (Z undoes your last spawned prop). The props come from
+--              shared/props.lua (props.add adds more); the menu shows them as a scrolling grid of thumbnails
+--   weld:      click a prop, then a second prop (or the world) to weld them; right click removes a prop's welds
+--   nocollide: click two props so they pass through each other; right click makes a prop collide again
 -- Selecting a tool or a prop in the menu switches to the Tool Gun.
 -- Server hook: CanTool(ply, hit, mode) -- return false to refuse (hit = SV.trace result).
 local proto = require 'shared.proto'
+local props = require 'shared.props'
 
 local MODEL = 'addons/physgun/assets/models/physgun.glb' -- same model as the physics gun, tinted
 local LENGTH = 0.28
@@ -15,16 +18,9 @@ local TOOLS = {
   { id = 'remove', name = 'Remover', help = 'Click: remove a prop. Players are killed.' },
   { id = 'spawn', name = 'Prop Spawner', help = 'Click: spawn the chosen prop.  Z: undo.' },
   { id = 'weld', name = 'Weld', help = 'Click two props (or a prop, then the world).  Right click: unweld.' },
+  { id = 'nocollide', name = 'No Collide', help = 'Click two props: they pass through each other.  Right click: collide again.' },
 }
-local PROPS = {
-  { name = 'Small crate', kind = 'crate', size = 0.5 },
-  { name = 'Crate', kind = 'crate', size = 0.8 },
-  { name = 'Big crate', kind = 'crate', size = 1.4 },
-  { name = 'Huge crate', kind = 'crate', size = 2.4 },
-  { name = 'Small ball', kind = 'ball', size = 0.4 },
-  { name = 'Ball', kind = 'ball', size = 0.8 },
-  { name = 'Big ball', kind = 'ball', size = 1.5 },
-}
+local PROPS = props.spawnlist
 local toolById = {}
 for i, t in ipairs(TOOLS) do toolById[t.id] = i end
 
@@ -73,11 +69,11 @@ if SERVER then
   end
 
   net.Receive('toolgun_set', function(len, p)
-    local mode, prop = net.ReadString(), net.ReadUInt(8)
+    local mode, prop = net.ReadString(), net.ReadUInt(16)
     local t = toolOf(p)
     if toolById[mode] then t.mode = mode end
     if PROPS[prop] then t.prop = prop end
-    t.weldFirst = nil
+    t.weldFirst, t.nocollideFirst = nil, nil
   end)
 
   local function undo(p)
@@ -120,9 +116,12 @@ if SERVER then
 
     elseif t.mode == 'spawn' and primary then
       local def = PROPS[t.prop] or PROPS[2]
-      local half = def.size / 2 + 0.02
-      local x, y, z = hit.x + hit.nx * half, hit.y + hit.ny * half, hit.z + hit.nz * half
-      local pr, err = sv.spawnProp(def.kind, def.size, x, y, z, { owner = p })
+      local off = props.offset(def, hit.nx, hit.ny, hit.nz)
+      local x, y, z = hit.x + hit.nx * off, hit.y + hit.ny * off, hit.z + hit.nz * off
+      local model = def.model and props.model(def.model, def.size, def.com) or nil
+      local pr, err = sv.spawnProp(def.kind, def.size, x, y, z, { owner = p, model = model })
+      -- models face the player who spawned them
+      if pr and model then pr.collider:setOrientation(p.yaw or 0, 0, 1, 0) end
       if pr then
         t.undo[#t.undo + 1] = pr
         if #t.undo > 50 then table.remove(t.undo, 1) end
@@ -146,6 +145,23 @@ if SERVER then
         local ok, err = pcall(sv.weld, a, b)
         sv.msgPrint(p, ok and (b and 'Welded' or 'Welded to the world') or ('Weld failed: ' .. tostring(err)))
       end
+
+    elseif t.mode == 'nocollide' then
+      if secondary then
+        if hit.prop then sv.msgPrint(p, ('%d prop(s) collide with this again'):format(sv.clearNocollide(hit.prop))) end
+        t.nocollideFirst = nil
+      elseif hit.prop then
+        if not t.nocollideFirst or t.nocollideFirst.removed then
+          t.nocollideFirst = hit.prop
+          sv.msgPrint(p, 'Now click the second prop')
+        else
+          local a = t.nocollideFirst
+          t.nocollideFirst = nil
+          if a == hit.prop then return sv.msgPrint(p, 'Pick a different prop') end
+          sv.nocollide(a, hit.prop)
+          sv.msgPrint(p, 'These two props no longer collide')
+        end
+      end
     end
   end
 end
@@ -157,14 +173,15 @@ if CLIENT then
   local cl = require 'client.game'
   local input = require 'client.input'
   local ui = require 'client.ui'
+  local view = require 'client.view'
 
   local state = { mode = 'spawn', prop = 2 }
-  local menu = { open = false, openedAt = 0, used = false, buttons = {}, mx = 0, my = 0 }
+  local menu = { open = false, openedAt = 0, used = false, buttons = {}, scroll = 0, maxScroll = 0 }
 
   local function send()
     net.Start('toolgun_set')
     net.WriteString(state.mode)
-    net.WriteUInt(state.prop, 8)
+    net.WriteUInt(state.prop, 16)
     net.SendToServer()
   end
   local sentOnce = false
@@ -197,7 +214,64 @@ if CLIENT then
     end
   end
 
-  -- while the menu is open the mouse moves a cursor instead of the view, and clicks pick buttons
+  ---------------------------------------------------------------------------
+  -- prop thumbnails: each spawn list entry rendered once into a small texture
+  ---------------------------------------------------------------------------
+  local THUMB = 128
+  local thumbs = {} -- spawn list index -> texture (false if it failed)
+  local thumbShader
+  local function renderThumbs()
+    local passes = {}
+    thumbShader = thumbShader or lovr.graphics.newShader('unlit', [[
+      vec4 lovrmain() {
+        vec4 c = DefaultColor;
+        if (c.a < 0.35) discard;
+        vec3 n = normalize(Normal);
+        float l = 0.5 + 0.6 * max(dot(n, normalize(vec3(0.4, 0.9, 0.7))), 0.0);
+        return vec4(c.rgb * l, 1.0);
+      }
+    ]])
+    for i, e in ipairs(props.spawnlist) do
+      if thumbs[i] == nil then
+        local ok, err = pcall(function()
+          local tex = lovr.graphics.newTexture(THUMB, THUMB, { usage = { 'render', 'sample' }, mipmaps = false })
+          local pass = lovr.graphics.newPass(tex)
+          pass:setClear(0.16, 0.15, 0.14, 1)
+          local hx, hy, hz
+          if e.model then
+            local m = props.model(e.model, e.size, e.com)
+            hx, hy, hz = m.half[1], m.half[2], m.half[3]
+          else
+            hx, hy, hz = e.size / 2, e.size / 2, e.size / 2
+          end
+          local r = math.sqrt(hx * hx + hy * hy + hz * hz)
+          local fov = math.rad(30)
+          local d = r / math.sin(fov / 2) * 1.02
+          local dx, dy, dz = 0.55, 0.35, 1
+          local len = math.sqrt(dx * dx + dy * dy + dz * dz)
+          pass:setViewPose(1, mat4():target(vec3(dx / len * d, dy / len * d, dz / len * d), vec3(0, 0, 0), vec3(0, 1, 0)))
+          pass:setProjection(1, mat4():perspective(fov, 1, 0.01, 0))
+          pass:setShader(thumbShader)
+          if e.model then
+            view.drawPropModel(pass, props.model(e.model, e.size, e.com), mat4())
+          elseif e.kind == 'ball' then
+            pass:setColor(0.85, 0.25, 0.2)
+            pass:sphere(0, 0, 0, e.size / 2)
+          else
+            pass:setMaterial(view.crateTexture)
+            pass:box(0, 0, 0, e.size, e.size, e.size)
+          end
+          passes[#passes + 1] = pass
+          thumbs[i] = tex
+        end)
+        if not ok then thumbs[i] = false con.print('toolgun: thumbnail for ' .. e.name .. ' failed: ' .. tostring(err)) end
+      end
+    end
+    if #passes > 0 then lovr.graphics.submit(passes) end
+  end
+
+  -- while the menu is open the mouse moves a cursor instead of the view, clicks pick buttons and the
+  -- wheel scrolls the prop grid
   hook.Add('InputMouseApply', 'toolgun', function() if menu.open then return true end end)
   hook.Add('PlayerBindPress', 'toolgun', function(cmd, key)
     if not menu.open then return end
@@ -209,6 +283,10 @@ if CLIENT then
       return true
     end
     if cmd == '+attack2' then return true end
+    if cmd == 'invprev' or cmd == 'invnext' then
+      menu.scroll = math.max(0, math.min(menu.maxScroll, menu.scroll + (cmd == 'invnext' and 1 or -1) * 90))
+      return true
+    end
   end)
 
   -- make sure the server has our settings once we hold the gun
@@ -216,9 +294,13 @@ if CLIENT then
     if not sentOnce and cl.myId and cl.weapon == toolgun.id then send() sentOnce = true end
   end)
 
-  local function button(pass, list, x, y, w, h, label, selected, data)
+  local function hovering(x, y, w, h)
     local mx, my = lovr.system.getMousePosition()
-    local hover = mx >= x and mx <= x + w and my >= y and my <= y + h
+    return mx >= x and mx <= x + w and my >= y and my <= y + h
+  end
+
+  local function button(pass, list, x, y, w, h, label, selected, data)
+    local hover = hovering(x, y, w, h)
     ui.rect(pass, x, y, w, h, selected and 0.55 or (hover and 0.25 or 0.08), selected and 0.38 or (hover and 0.2 or 0.08),
       selected and 0.08 or (hover and 0.12 or 0.1), 0.85)
     ui.text(pass, label, x + 12, y + h / 2, 20, 1, selected and 0.95 or 0.85, selected and 0.6 or 0.8, 1, 'left', 'middle')
@@ -226,24 +308,68 @@ if CLIENT then
     list[#list + 1] = data
   end
 
+  -- the spawn list as a grid of thumbnails in the box x, y, w, h; scrolls when it doesn't fit
+  local function propGrid(pass, list, x, y, w, h)
+    local tile, gap, label = 112, 10, 20
+    local cols = math.max(1, math.floor((w + gap) / (tile + gap)))
+    local rows = math.ceil(#PROPS / cols)
+    menu.maxScroll = math.max(0, rows * (tile + label + gap) - gap - h)
+    menu.scroll = math.min(menu.scroll, menu.maxScroll)
+    local sw, sh = pass:getDimensions()
+    pass:setScissor(math.max(0, math.floor(x)), math.max(0, math.floor(y)), math.min(sw, math.floor(w)), math.min(sh, math.floor(h)))
+    for i, e in ipairs(PROPS) do
+      local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+      local tx, ty = x + col * (tile + gap), y + row * (tile + label + gap) - menu.scroll
+      if ty + tile + label >= y and ty <= y + h then
+        local selected = state.prop == i and state.mode == 'spawn'
+        local hover = hovering(tx, ty, tile, tile + label) and hovering(x, y, w, h)
+        ui.rect(pass, tx - 3, ty - 3, tile + 6, tile + label + 6, selected and 1 or (hover and 0.5 or 0), selected and 0.7 or (hover and 0.45 or 0),
+          selected and 0.2 or (hover and 0.4 or 0), selected and 0.9 or (hover and 0.6 or 0))
+        local tex = thumbs[i]
+        if tex then
+          pass:setColor(1, 1, 1, 1)
+          pass:setMaterial(tex)
+          pass:plane(tx + tile / 2, ty + tile / 2, 0, tile, -tile)
+          pass:setMaterial()
+        else
+          ui.rect(pass, tx, ty, tile, tile, 0.2, 0.2, 0.2, 1)
+        end
+        if selected then
+          ui.text(pass, e.name, tx + tile / 2, ty + tile + 2, 15, 0.12, 0.08, 0.02, 1, 'center', 'top')
+        else
+          ui.text(pass, e.name, tx + tile / 2, ty + tile + 2, 15, 0.85, 0.85, 0.85, 1, 'center', 'top')
+        end
+        if hovering(x, y, w, h) then list[#list + 1] = { prop = i, x = tx, y = ty, w = tile, h = tile + label } end
+      end
+    end
+    pass:setScissor()
+    if menu.maxScroll > 0 then -- scroll bar
+      local barH = h * h / (h + menu.maxScroll)
+      ui.rect(pass, x + w + 4, y, 4, h, 1, 1, 1, 0.1)
+      ui.rect(pass, x + w + 4, y + (h - barH) * menu.scroll / menu.maxScroll, 4, barH, 1, 0.8, 0.3, 0.8)
+    end
+  end
+
   hook.Add('HUDPaint', 'toolgun', function(pass, w, h)
     if menu.open then
+      renderThumbs()
       local list = {}
-      local bw, bh, gap = 240, 38, 6
-      local x0, y0 = w / 2 - bw - 20, h / 2 - 180
-      ui.rect(pass, x0 - 14, y0 - 46, bw * 2 + 68, 420, 0, 0, 0, 0.55)
+      local bw, bh, gap = 220, 38, 6
+      -- a big panel: the tools on the left, the rest for the chosen tool (the prop grid)
+      local pw, ph = math.min(w - 80, 1240), math.min(h - 120, 760)
+      local x0, y0 = (w - pw) / 2 + 14, (h - ph) / 2 + 46
+      ui.rect(pass, x0 - 14, y0 - 46, pw, ph, 0, 0, 0, 0.6)
       ui.text(pass, 'Tools', x0, y0 - 36, 22, 1, 0.8, 0.3, 1)
       for i, t in ipairs(TOOLS) do
         button(pass, list, x0, y0 + (i - 1) * (bh + gap), bw, bh, t.name, state.mode == t.id, { tool = t.id })
       end
-      local x1 = x0 + bw + 40
+      local x1 = x0 + bw + 30
       local tool = TOOLS[toolById[state.mode]]
-      ui.text(pass, tool.name .. ' settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
       if state.mode == 'spawn' then
-        for i, pr in ipairs(PROPS) do
-          button(pass, list, x1, y0 + (i - 1) * (bh + gap), bw, bh, ('%s  (%.1f m)'):format(pr.name, pr.size), state.prop == i, { prop = i })
-        end
+        ui.text(pass, ('Props (%d)   mouse wheel scrolls'):format(#PROPS), x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
+        propGrid(pass, list, x1, y0, pw - (x1 - x0) - 40, ph - 70)
       else
+        ui.text(pass, tool.name .. ' settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
         ui.text(pass, tool.help, x1, y0 + 8, 18, 0.9, 0.9, 0.9, 1)
         ui.text(pass, 'No settings.', x1, y0 + 36, 18, 0.6, 0.6, 0.6, 1)
       end

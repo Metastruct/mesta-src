@@ -104,7 +104,7 @@ powershell -File tools\run_client.ps1 +name yourname
 | F | flashlight |
 | R | reload |
 | E | pick up / drop a prop (Mouse1 throws it, Mouse2 drops it) |
-| T / Y | chat |
+| T / Y | chat (Enter sends, Shift+Enter starts a new line) |
 | V | noclip (`sbox_noclip`) |
 | K | push to talk (`voice_openmic 1` for open mic) |
 | Tab | scoreboard |
@@ -115,7 +115,10 @@ powershell -File tools\run_client.ps1 +name yourname
 A `config.cfg` saved by an older version gets these defaults once (custom binds are reset then); `binds_default` resets them any time.
 
 Tool Gun (slot 6, after the camera; hold Q to pick a tool): Remover (removes props; aimed at a player, kills them), Prop Spawner
-(pick the prop in the menu's settings column; Z undoes), Weld (click two props, or a prop and then the world; right click unwelds).
+(pick a prop from the menu's grid of thumbnails, which scrolls with the mouse wheel; Z undoes), Weld (click two props, or a prop
+and then the world; right click unwelds), No Collide (click two props so they pass through each other; right click undoes).
+The spawn list is in `game/shared/props.lua`: crates, balls, trees and a moai. Addons add props with
+`props.add({ name =, model = 'path.glb', size = meters, com = 0..1 })`; model props get a convex collision hull from their mesh.
 
 Physics gun (slot 1): hold Mouse1 on a prop to grab it, let go to drop it. While holding: hold R and move the mouse to rotate it,
 the wheel pushes it away or pulls it closer, Mouse2 freezes it in place. R on a frozen prop unfreezes it.
@@ -197,7 +200,9 @@ GMod-style libraries:
 - Server addons get the server as the `SV` global: `SV.players`, `SV.props`, `SV.world`, `SV.grab` (carrying props,
   `server/grab.lua`), `SV.damage`, `SV.spawnPlayer`, `SV.addBot`, `SV.removePlayer`, `SV.rcon`, `SV.send`, `SV.broadcast`,
   `SV.msgPrint`, `SV.chatAll`, `SV.findPlayer`, and for props `SV.spawnProp(kind, size, x, y, z, opts)`, `SV.removeProp(prop)`,
-  `SV.weld(a, b)` (b = nil welds to the world), `SV.unweld(prop)`, `SV.propById(id)`, `SV.trace(p, cmd, range)` (what the view ray hits).
+  `SV.weld(a, b)` (b = nil welds to the world), `SV.unweld(prop)`, `SV.nocollide(a, b)`, `SV.clearNocollide(prop)`,
+  `SV.propById(id)`, `SV.trace(p, cmd, range)` (what the view ray hits). Model props: `SV.spawnProp('model', nil, x, y, z,
+  { model = props.model(path, size, com) })` with `props = require 'shared.props'`.
   `SV.propCount(p)`. Each player can spawn `sbox_maxprops` (30) props; `sv_maxprops_total` (250) caps the whole server.
   A player's props are removed when they leave.
 - `timer.Simple(delay, fn)`, `timer.Create(name, delay, reps, fn)`, `timer.Remove`, `timer.Adjust`, `timer.Pause`, and the rest of the GMod API.
@@ -341,6 +346,9 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
 `lovr game --test assets` fails when a file under `assets/` has no credits, and the `credits` console command lists them all.
 
 - `assets/models/tree.glb`: "Tree" by ParfaitUwU, via [Poly Pizza](https://poly.pizza/m/MSuchZNT2G), CC BY 3.0.
+- `assets/models/moai.glb`: "Stylized Moai" by [Duznot](https://sketchfab.com/duz_vr), via
+  [Sketchfab](https://sketchfab.com/3d-models/stylized-moai-98672d2663894303b32b7affef6dabc4), CC BY 4.0 (converted to one .glb,
+  base color texture only).
 - `assets/models/dunes_path*.glb`: "Dunes Path Tile" by Google (Data Arts Team), via [Poly Pizza](https://poly.pizza/m/mfN1MSSF4E), CC BY 3.0.
   `dunes_path_fixed.glb` is the same model with generated smooth normals and RGBA vertex colors (`tools/fix_glb.py`).
 - `assets/avatars/cosmicperson.vrm`: CosmicPerson from 100Avatars Round 2 by Polygonal Mind, CC0

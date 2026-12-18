@@ -1,0 +1,9 @@
+{
+  "title": "Stylized Moai",
+  "author": "Duznot",
+  "author_url": "https://sketchfab.com/duz_vr",
+  "source_url": "https://sketchfab.com/3d-models/stylized-moai-98672d2663894303b32b7affef6dabc4",
+  "license": "CC-BY-4.0",
+  "license_url": "http://creativecommons.org/licenses/by/4.0/",
+  "notes": "Converted from glTF to a single .glb with only the base color texture (normal and metallic-roughness maps dropped)."
+}

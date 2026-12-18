@@ -13,6 +13,7 @@ local voice = require 'client.voice'
 local net = require 'shared.net'
 local footsteps = require 'client.footsteps'
 local avatar = require 'client.avatar'
+local props = require 'shared.props'
 
 local cl = {
   state = 'disconnected',
@@ -395,16 +396,20 @@ handlers[proto.S_SNAPSHOT] = function(r)
   local nprops = r:u16()
   local seenProps = {}
   for _ = 1, nprops do
-    local id, pflags, size = r:u16(), r:u8(), r:u8() / 100
+    local id, pflags, sizeByte = r:u16(), r:u8(), r:u8()
+    local size = sizeByte / 100
     local kind = bit.band(pflags, proto.PROP_BALL)
+    local model = bit.band(pflags, proto.PROP_MODEL) ~= 0 and props.models[sizeByte] or nil
     local s = { tick = tick, x = r:f32(), y = r:f32(), z = r:f32() }
     s.qx, s.qy, s.qz, s.qw = r:fx16(32767), r:fx16(32767), r:fx16(32767), r:fx16(32767)
     seenProps[id] = true
     local pr = cl.props[id]
     if not pr then
-      pr = { id = id, kind = kind == 1 and 'ball' or 'crate', size = size, snaps = {} }
+      pr = { id = id, kind = model and 'model' or (kind == 1 and 'ball' or 'crate'), size = size, model = model, snaps = {} }
+      if model then pr.size = math.max(model.half[1], model.half[2], model.half[3]) * 2 end
       if cl.world then
-        if pr.kind == 'ball' then pr.collider = cl.world:newSphereCollider(s.x, s.y, s.z, size / 2)
+        if model then pr.collider = cl.world:newConvexCollider(s.x, s.y, s.z, model.shape)
+        elseif pr.kind == 'ball' then pr.collider = cl.world:newSphereCollider(s.x, s.y, s.z, size / 2)
         else pr.collider = cl.world:newBoxCollider(s.x, s.y, s.z, size, size, size) end
         pr.collider:setKinematic(true)
         pr.collider:setTag('prop')
@@ -610,12 +615,13 @@ end
 con.cmd('connect', function(args) cl.connect(args[1]) end, 'connect <host[:port]>')
 con.cmd('disconnect', function() cl.disconnect('user') end, 'Leave the server')
 con.cmd('retry', function() if cl.address then cl.connect(cl.address) end end, 'Reconnect to the last server')
-con.cmd('say', function(args, rest)
-  rest = con.unquote(rest)
-  if rest == '' then return end
+-- send a chat message (may contain line breaks: the chat box sends Shift+Enter lines)
+function cl.say(text)
+  if text == '' then return end
   if cl.state ~= 'connected' then return con.print('not connected') end
-  send(W:reset():u8(proto.C_CHAT):str(rest):tostring())
-end, 'Send a chat message')
+  send(W:reset():u8(proto.C_CHAT):str(text):tostring())
+end
+con.cmd('say', function(args, rest) cl.say(con.unquote(rest)) end, 'Send a chat message')
 con.cmd('kill', function() setInfo('cmd', 'kill') end, 'Suicide')
 con.cmd('noclip', function() setInfo('cmd', 'noclip') end, 'Toggle flying through walls (V; sbox_noclip)')
 con.cmd('rcon', function(args, rest)

@@ -38,9 +38,23 @@ function hud.textinput(text)
   hud.chatText = hud.chatText .. text
 end
 
+local MAX_CHAT_LINES = 8
+
+local function lineCount(s)
+  local n = 1
+  for _ in s:gmatch('\n') do n = n + 1 end
+  return n
+end
+
 function hud.keypressed(key)
   if key == 'return' or key == 'kpenter' then
-    if hud.chatText ~= '' then con.exec('say "' .. hud.chatText:gsub('"', "'") .. '"') end
+    if lovr.system.isKeyDown('lshift', 'rshift') then
+      -- Shift+Enter: a new line in the same message
+      if lineCount(hud.chatText) < MAX_CHAT_LINES then hud.chatText = hud.chatText .. '\n' end
+      return
+    end
+    local text = hud.chatText:gsub('^%s+', ''):gsub('%s+$', '')
+    if text ~= '' then cl.say(text) end
     hud.chatOpen = false
   elseif key == 'escape' then
     hud.chatOpen = false
@@ -49,37 +63,60 @@ function hud.keypressed(key)
     -- strip a dangling utf8 continuation
     while #hud.chatText > 0 and bit.band(hud.chatText:byte(-1), 0xC0) == 0x80 do hud.chatText = hud.chatText:sub(1, -2) end
   elseif key == 'v' and lovr.system.isKeyDown('lctrl', 'rctrl') then
-    hud.chatText = hud.chatText .. (lovr.system.getClipboardText() or ''):gsub('[\r\n]', ' ')
+    hud.chatText = hud.chatText .. (lovr.system.getClipboardText() or ''):gsub('\r\n?', '\n')
   end
 end
 
 ---------------------------------------------------------------------------
 -- drawing pieces
 ---------------------------------------------------------------------------
+local function splitLines(s)
+  local t = {}
+  for line in (s .. '\n'):gmatch('(.-)\n') do t[#t + 1] = line end
+  return t
+end
+
 local function drawChat(pass, w, h)
   local now = lovr.timer.getTime()
-  local y = h - 210
   local size = 19
+  local lineH = size + 4
+  -- the input box grows upwards with Shift+Enter lines; its bottom stays put
+  local inputLines = hud.chatOpen and splitLines(hud.chatText) or {}
+  local boxH = #inputLines * lineH + 10
+  local boxTop = h - 152 - boxH
+  local y = math.min(h - 210, boxTop - 28)
   local shown = 0
   for i = #cl.chat, 1, -1 do
     local m = cl.chat[i]
     local age = now - m.time
     local a = hud.chatOpen and 1 or util.clamp(12 - age, 0, 1)
-    if a > 0 and shown < 10 then
-      shown = shown + 1
+    if a > 0 and shown < 14 then
+      local lines = splitLines(m.text)
+      shown = shown + #lines
+      -- a message of several lines: the first one at the top, the rest under it, all above older messages
+      local top = y - (#lines - 1) * lineH
+      local x = 20
       if m.server then
-        ui.text(pass, m.text, 20, y, size, 0.6, 0.85, 1, a)
+        for j, line in ipairs(lines) do ui.text(pass, line, x, top + (j - 1) * lineH, size, 0.6, 0.85, 1, a) end
       else
-        ui.text(pass, m.name .. ':', 20, y, size, 1, 0.75, 0.3, a)
-        ui.text(pass, m.text, 26 + ui.textWidth(m.name .. ':', size), y, size, 1, 1, 1, a)
+        ui.text(pass, m.name .. ':', x, top, size, 1, 0.75, 0.3, a)
+        local tx = 26 + ui.textWidth(m.name .. ':', size)
+        for j, line in ipairs(lines) do ui.text(pass, line, tx, top + (j - 1) * lineH, size, 1, 1, 1, a) end
       end
-      y = y - size - 4
+      y = top - lineH
     end
   end
   if hud.chatOpen then
-    ui.rect(pass, 14, h - 182, 520, 30, 0, 0, 0, 0.6)
+    ui.rect(pass, 14, boxTop, 520, boxH, 0, 0, 0, 0.6)
     local caret = math.floor(now * 2) % 2 == 0 and '_' or ''
-    ui.text(pass, 'Say: ' .. hud.chatText .. caret, 22, h - 177, size, 1, 1, 1, 1)
+    local tx = 22 + ui.textWidth('Say: ', size)
+    ui.text(pass, 'Say:', 22, boxTop + 5, size, 1, 0.8, 0.3, 1)
+    for j, line in ipairs(inputLines) do
+      ui.text(pass, line .. (j == #inputLines and caret or ''), tx, boxTop + 5 + (j - 1) * lineH, size, 1, 1, 1, 1)
+    end
+    if #inputLines > 1 or hud.chatText == '' then
+      ui.text(pass, 'Enter: send   Shift+Enter: new line', 534, boxTop + boxH - 16, 13, 0.7, 0.7, 0.7, 0.8, 'right')
+    end
   end
 end
 

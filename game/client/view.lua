@@ -369,6 +369,20 @@ end
 
 view.cameraZoom = 1
 
+-- a model prop (shared/props.lua) at the pose m: its bounding box middle sits at the collider position
+view.propModels = {}
+function view.drawPropModel(pass, model, m)
+  local mdl = view.propModels[model.path]
+  if mdl == nil then
+    local ok, loaded = pcall(lovr.graphics.newModel, model.path)
+    mdl = ok and loaded or false
+    view.propModels[model.path] = mdl
+  end
+  if not mdl then return end
+  local c = model.center
+  pass:draw(mdl, m:scale(model.scale):translate(-c[1], -c[2], -c[3]))
+end
+
 function view.draw(pass, dt)
   local w, h = pass:getDimensions()
   local skyName = sky.name(vars.sky.value)
@@ -427,7 +441,10 @@ function view.draw(pass, dt)
     if not x then x, y, z, pq = cl.propPose(pr) end
     pr.rx, pr.ry, pr.rz, pr.rq = x, y, z, pq -- drawn pose, for addons (physics gun beam)
     if x then
-      if pr.kind == 'ball' then
+      if pr.model then
+        if pr.frozen then pass:setColor(0.7, 0.85, 1.2) else pass:setColor(1, 1, 1) end
+        view.drawPropModel(pass, pr.model, mat4(x, y, z, pq))
+      elseif pr.kind == 'ball' then
         pass:setColor(0.85, 0.25, 0.2)
         pass:sphere(x, y, z, pr.size / 2, pq)
       else

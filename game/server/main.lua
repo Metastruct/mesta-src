@@ -10,6 +10,7 @@ local weapons = require 'shared.weapons'
 local net = require 'shared.net'
 local util = require 'shared.util'
 local grab = require 'server.grab'
+local props = require 'shared.props'
 local http = require 'server.http' -- at load time, so server.cfg can set its sv_http_* convars
 
 local sv = {
@@ -91,7 +92,8 @@ end)
 -- prop ids are never reused (until they wrap at 65535), so clients never mistake a new prop for an old one
 local nextPropId = 0
 
--- spawn a physics prop. kind 'crate' | 'ball', size in meters (0.1 - 2.5). Returns the prop or nil, error.
+-- spawn a physics prop. kind 'crate' | 'ball', size in meters (0.1 - 2.5), or kind 'model' with opts.model
+-- (a model from shared/props.lua: props.model(path, size)). Returns the prop or nil, error.
 -- opts: spawn (respawn point when it falls out of the world; without one it is removed), owner (player)
 function sv.spawnProp(kind, size, x, y, z, opts)
   opts = opts or {}
@@ -99,22 +101,32 @@ function sv.spawnProp(kind, size, x, y, z, opts)
   if opts.owner and sv.propCount(opts.owner) >= maxprops:int() then
     return nil, 'you reached the prop limit (sbox_maxprops ' .. maxprops:int() .. ')'
   end
-  size = util.clamp(tonumber(size) or 0.8, 0.1, 2.5)
-  kind = kind == 'ball' and 'ball' or 'crate'
-  local c
-  if kind == 'ball' then
-    c = sv.world:newSphereCollider(x, y, z, size / 2)
+  local c, model
+  if kind == 'model' then
+    model = opts.model
+    if not model then return nil, 'no model' end
+    size = math.max(model.half[1], model.half[2], model.half[3]) * 2
+    c = sv.world:newConvexCollider(x, y, z, model.shape)
+    c:setMass(model.mass)
+    if model.com then c:setCenterOfMass(model.com[1], model.com[2], model.com[3]) end
   else
-    c = sv.world:newBoxCollider(x, y, z, size, size, size)
+    size = util.clamp(tonumber(size) or 0.8, 0.1, 2.5)
+    kind = kind == 'ball' and 'ball' or 'crate'
+    if kind == 'ball' then
+      c = sv.world:newSphereCollider(x, y, z, size / 2)
+    else
+      c = sv.world:newBoxCollider(x, y, z, size, size, size)
+    end
+    c:setMass(20 * size ^ 3 + 2)
   end
   c:setTag('prop')
-  c:setMass(20 * size ^ 3 + 2)
   c:setFriction(0.8)
   c:setRestitution(0.2)
   c:setLinearDamping(0.05)
   c:setAngularDamping(0.1)
   repeat nextPropId = nextPropId % 65535 + 1 until not sv.propById(nextPropId)
-  local pr = { id = nextPropId, kind = kind, size = size, collider = c, spawn = opts.spawn, owner = opts.owner, welds = {} }
+  local pr = { id = nextPropId, kind = kind, size = size, model = model, collider = c, spawn = opts.spawn, owner = opts.owner,
+    welds = {}, nocollide = {} }
   c:setUserData(pr)
   sv.props[#sv.props + 1] = pr
   return pr
@@ -155,11 +167,42 @@ function sv.unweld(pr)
   return n
 end
 
+-- stop two props from colliding with each other (the nocollide tool); see the world filter in setupWorld
+function sv.nocollide(a, b)
+  if a == b then return false end
+  a.nocollide[b], b.nocollide[a] = true, true
+  a.collider:setAwake(true) b.collider:setAwake(true)
+  return true
+end
+
+-- let a prop collide with everything again; returns how many pairs were removed
+function sv.clearNocollide(pr)
+  local n = 0
+  for other in pairs(pr.nocollide) do
+    other.nocollide[pr] = nil
+    n = n + 1
+  end
+  pr.nocollide = {}
+  return n
+end
+
+-- contacts between two props marked with sv.nocollide are ignored
+local function setupWorld(world)
+  world:setCallbacks({
+    filter = function(a, b)
+      local pa, pb = a:getUserData(), b:getUserData()
+      if type(pa) == 'table' and type(pb) == 'table' and pa.nocollide and pa.nocollide[pb] then return false end
+      return true
+    end,
+  })
+end
+
 function sv.removeProp(pr)
   for i, o in ipairs(sv.props) do
     if o == pr then
       if pr.heldBy then grab.stop(pr.heldBy) end
       sv.unweld(pr)
+      sv.clearNocollide(pr)
       pr.collider:destroy()
       table.remove(sv.props, i)
       pr.removed = true
@@ -637,7 +680,11 @@ local handlers = {}
 handlers[proto.C_CMD] = onCmds
 
 handlers[proto.C_CHAT] = function(p, r)
-  local text = r:str():gsub('[%c]', ''):sub(1, 200)
+  -- line breaks (Shift+Enter in the chat box) are kept, at most 8 lines; other control characters go
+  local text = r:str():gsub('\r\n?', '\n'):gsub('[%z\1-\9\11-\31\127]', ''):sub(1, 400)
+  text = text:gsub('\n\n\n+', '\n\n'):gsub('^%s+', ''):gsub('%s+$', '')
+  local lines = 1
+  text = text:gsub('\n', function() lines = lines + 1 return lines <= 8 and '\n' or ' ' end)
   if text == '' then return end
   if not allow(p, 'chat', 5, 1) then msgPrint(p, 'You are sending messages too fast') return end
   local replaced = hook.Run('PlayerSay', p, text)
@@ -812,7 +859,9 @@ local function writeSnapshot(w, p)
     local x, y, z, a, ax, ay, az = pr.collider:getPose()
     local q = quat(a, ax, ay, az)
     local flags = (pr.kind == 'ball' and proto.PROP_BALL or 0) + (pr.heldBy and proto.PROP_HELD or 0) + (pr.frozen and proto.PROP_FROZEN or 0)
-    w:u16(pr.id):u8(flags):u8(math.floor(pr.size * 100))
+      + (pr.model and proto.PROP_MODEL or 0)
+    -- model props send their model index (shared/props.lua) instead of the size
+    w:u16(pr.id):u8(flags):u8(pr.model and pr.model.index or math.floor(pr.size * 100))
     w:f32(x):f32(y):f32(z)
     w:fx16(q.x, 32767):fx16(q.y, 32767):fx16(q.z, 32767):fx16(q.w, 32767)
   end
@@ -996,6 +1045,7 @@ function lovr.load(args)
 
   sv.level = level.load(level.default)
   sv.world = sv.level.world
+  setupWorld(sv.world)
   vars.sky:set(sv.level.def.sky or vars.sky.value)
   spawnProps()
 

@@ -3,7 +3,7 @@ local buf = require 'lib.buf'
 
 local proto = {}
 
-proto.VERSION = 6
+proto.VERSION = 7
 proto.DEFAULT_PORT = 27016
 
 -- enet channels
@@ -60,6 +60,7 @@ proto.PF_DUCKED = 8
 proto.PROP_BALL = 1
 proto.PROP_HELD = 2     -- carried (hands or physics gun): movement ignores it
 proto.PROP_FROZEN = 4   -- frozen in place by the physics gun
+proto.PROP_MODEL = 8    -- a model prop: the size byte is the model's index in shared/props.lua
 
 -- usercmd: what the client wants to do on one tick
 --   seq, buttons, yaw, pitch, forward(-1..1), side(-1..1), weapon, viewTick (for lag compensation),
