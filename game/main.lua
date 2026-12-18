@@ -5,6 +5,8 @@ timer = require 'lib.timer'
 con = require 'shared.convar'
 weapons = require 'shared.weapons'
 require 'lib.log' -- Msg, MsgN, MsgC, ErrorNoHalt, Color globals
+-- LuaSocket-style sockets (pure FFI): require 'socket'
+package.preload.socket = function() return require 'lib.socket' end
 SERVER = MESTA_SERVER and true or false
 CLIENT = not SERVER and not MESTA_TEST
 -- route Lua print() through the console so it reaches console.log too

@@ -1,0 +1,11 @@
+{
+  "title": "luajitsocket (ljsocket.lua)",
+  "author": "Elias Hogstvedt (CapsAdmin)",
+  "author_url": "https://github.com/CapsAdmin",
+  "license": "MIT",
+  "license_url": "LICENSE",
+  "source_url": "https://github.com/CapsAdmin/luajitsocket",
+  "download_url": "https://github.com/CapsAdmin/luajitsocket/blob/8641a62/ljsocket.lua",
+  "modifications": "none; vendored as is at commit 8641a62. The LuaSocket-style API on top is game/lib/socket.lua.",
+  "files": ["ljsocket.lua"]
+}

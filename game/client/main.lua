@@ -61,7 +61,8 @@ function lovr.load(args)
   voice.init()
   view.init()
 
-  con.print('mesta client - lovr ' .. table.concat({ lovr.getVersion() }, '.', 1, 3))
+  local build = lovr.filesystem.read('BUILD') -- written by CI builds
+  con.print('mesta client - lovr ' .. table.concat({ lovr.getVersion() }, '.', 1, 3) .. (build and (', build ' .. build:gsub('%s', '')) or ''))
   con.loadDefaults('cfg/client_defaults.cfg')
   if not MESTA_NOCONFIG then con.load(CONFIG) end
   if lovr.filesystem.isFile('cfg/autoexec.cfg') then con.exec('exec autoexec') end

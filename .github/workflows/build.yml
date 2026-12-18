@@ -1,0 +1,131 @@
+# Builds mesta (LÖVR + game) for Windows and Linux, runs the headless tests, and publishes
+# ready-to-run downloads as the rolling "nightly" prerelease on pushes to the main branches.
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: Linux server + tests
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libx11-dev libx11-xcb-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+            libxcb1-dev libxcb-xkb-dev libxcb-xinput-dev libxkbcommon-dev libxkbcommon-x11-dev
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Build headless LÖVR
+        run: sh tools/build_server_linux.sh
+      - name: Tests
+        run: engine/lovr/build-server/bin/lovr game --test all
+      - name: Server smoke test
+        run: |
+          engine/lovr/build-server/bin/lovr game --server +sv_port 27099 > server.out 2>&1 &
+          pid=$!
+          for i in $(seq 1 30); do grep -q "on UDP" server.out && break; sleep 1; done
+          kill $pid || true
+          cat server.out
+          grep -q "on UDP \*:27099" server.out
+
+  windows:
+    name: Windows client
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Apply engine patches
+        shell: bash
+        run: for p in engine/patches/*.patch; do git -C engine/lovr apply --check "../patches/$(basename "$p")" 2>/dev/null && git -C engine/lovr apply "../patches/$(basename "$p")"; done; true
+      - name: Build LÖVR
+        run: |
+          cmake -S engine/lovr -B build -D LOVR_VERSION_HASH=$("${{ github.sha }}".Substring(0, 6))
+          cmake --build build --config Release --parallel
+      - name: Tests
+        run: build\Release\lovr.exe game --test all
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/mesta
+          cp build/Release/lovr.exe build/Release/*.dll dist/mesta/
+          cp -r game dist/mesta/game
+          rm -rf dist/mesta/game/logs
+          echo "${GITHUB_SHA::7}" > dist/mesta/game/BUILD
+          printf '@echo off\r\nrem Starts mesta and joins the public test server (see game\\cfg\\client_defaults.cfg).\r\nrem Extra options work too, e.g.  mesta.bat +name yourname  or  mesta.bat +connect localhost\r\nstart "" "%%~dp0lovr.exe" "%%~dp0game" %%*\r\n' > dist/mesta/mesta.bat
+          cp README.md dist/mesta/README.md
+          cd dist && 7z a -tzip -mx=7 ../mesta-windows.zip mesta > /dev/null
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mesta-windows
+          path: mesta-windows.zip
+
+  linux:
+    name: Linux client
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xorg-dev libx11-xcb-dev libxcb-glx0-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb-xkb-dev
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Apply engine patches
+        run: for p in engine/patches/*.patch; do git -C engine/lovr apply --check "../patches/$(basename "$p")" 2>/dev/null && git -C engine/lovr apply "../patches/$(basename "$p")"; done; true
+      - name: Build LÖVR
+        run: |
+          cmake -S engine/lovr -B build -D CMAKE_BUILD_TYPE=Release -D LOVR_VERSION_HASH=${GITHUB_SHA::6}
+          cmake --build build -j
+      - name: Tests
+        run: build/bin/lovr game --test all
+      - name: Package
+        run: |
+          mkdir -p dist/mesta
+          cp -r build/bin/. dist/mesta/
+          cp -r game dist/mesta/game
+          rm -rf dist/mesta/game/logs
+          echo "${GITHUB_SHA::7}" > dist/mesta/game/BUILD
+          printf '#!/bin/sh\n# Starts mesta and joins the public test server. Extra options work too: ./mesta.sh +name yourname\ncd "$(dirname "$0")" && exec ./lovr game "$@"\n' > dist/mesta/mesta.sh
+          chmod +x dist/mesta/mesta.sh dist/mesta/lovr
+          cp README.md dist/mesta/README.md
+          tar -C dist -czf mesta-linux-x86_64.tar.gz mesta
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mesta-linux-x86_64
+          path: mesta-linux-x86_64.tar.gz
+
+  nightly:
+    name: Publish nightly
+    needs: [server, windows, linux]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/next' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Update the nightly prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete nightly --cleanup-tag --yes || true
+          gh release create nightly dist/* --prerelease --target "$GITHUB_SHA" --title "mesta nightly (${GITHUB_SHA::7})" --notes "Automatic build of ${GITHUB_REF_NAME} at ${GITHUB_SHA}.
+
+          Windows: unzip mesta-windows.zip and run mesta.bat. Linux: extract mesta-linux-x86_64.tar.gz and run ./mesta.sh.
+          It joins the public test server meta3.duckdns.org:27016. Change your name in the console (\` or F1): name yourname"

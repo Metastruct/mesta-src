@@ -1,11 +1,29 @@
 # mesta
 
+[![Build](https://github.com/Metastruct/mesta-src/actions/workflows/build.yml/badge.svg?branch=next)](https://github.com/Metastruct/mesta-src/actions/workflows/build.yml)
+
+![mesta: players at night around a lamp post in the dunes](docs/screenshot.jpg)
+
 A multiplayer 3D chat sandbox built on the latest [LÖVR](https://github.com/bjornbytes/lovr) (dev branch).
 You walk around, jump, voice chat, text chat, take photos and shoot each other with a pistol.
 It uses a Source-engine-style netcode: a fixed tick, client prediction, interpolation and lag compensation.
 
-This repository is a ground-up rewrite. The old `mesta-src` code and its history are kept on branch
-`backup/2026-12-18` of the old checkout (`X:\do\GMod\mesta\mesta`, remote https://github.com/Metastruct/mesta-src).
+This is a ground-up rewrite, on branch `next` of [mesta-src](https://github.com/Metastruct/mesta-src).
+The old code and its history stay on the `dev` branch.
+
+## Play (join the public test server)
+
+Download the latest automatic build from the [nightly release](https://github.com/Metastruct/mesta-src/releases/tag/nightly):
+
+- **Windows**: [mesta-windows.zip](https://github.com/Metastruct/mesta-src/releases/download/nightly/mesta-windows.zip).
+  Unzip it and run `mesta.bat`.
+- **Linux** (x86_64): [mesta-linux-x86_64.tar.gz](https://github.com/Metastruct/mesta-src/releases/download/nightly/mesta-linux-x86_64.tar.gz).
+  Extract it and run `./mesta.sh`.
+
+It joins `meta3.duckdns.org:27016` on start. Open the console with `` ` `` or F1 and type `name yourname` to set your name,
+`connect host[:port]` to join another server. A Vulkan capable GPU is needed. The builds are unsigned, so Windows may warn
+before running them. The nightly release is rebuilt by GitHub Actions on every push to `next`
+(see `.github/workflows/build.yml`), which also runs the tests and a server smoke test on Linux.
 
 ## Layout (monorepo)
 
@@ -13,7 +31,9 @@ This repository is a ground-up rewrite. The old `mesta-src` code and its history
 |---|---|
 | `engine/lovr` | LÖVR, vendored as a git submodule (pinned to the upstream `dev` commit the game is tested with). |
 | `game/` | The LÖVR project: `main.lua` / `conf.lua` dispatch to the server, client or tests. |
-| `game/lib/` | Realm-agnostic libraries: `buf` (FFI byte buffers), `hook`, `timer` (GMod-style), `addons` (loader), `json`, `credits`. |
+| `game/lib/` | Realm-agnostic libraries: `buf` (FFI byte buffers), `hook`, `timer` (GMod-style), `addons` (loader), `json`, `credits`, `log`, `socket`. |
+| `engine/patches/` | Small fixes applied to LÖVR at build time (CI and the Linux server build). |
+| `.github/workflows/` | CI: builds, tests and the nightly downloads. |
 | `game/shared/` | Code that runs on both sides: protocol, player movement, level loading, convars, weapons registry. |
 | `game/server/` | Dedicated server: authoritative simulation, snapshots, lag compensation, voice relay, REPL. |
 | `game/client/` | Client: networking and prediction, rendering, avatars, HUD, console, input/binds, voice. |
@@ -34,7 +54,7 @@ powershell -File tools\build_lovr.ps1
 This builds `engine\lovr\build-win\Release\lovr.exe`. The run scripts fall back to `X:\do\GMod\lovr\build-win\Release\lovr.exe`,
 or use the `LOVR` environment variable when it is set.
 
-Linux headless server (no window, graphics, audio or headset; not yet tried on a real machine):
+Linux headless server (no window, graphics, audio or headset; runs the public test server):
 
 ```sh
 tools/build_server_linux.sh
@@ -88,6 +108,11 @@ Remote Lua, like GMod:
 - `lua_run <code>` on the client runs Lua on the server and prints what it returns as JSON, plus anything it printed.
   It works only when the server's `rcon_password` is set and yours matches; 5 wrong passwords lock you out for a minute.
   In the code, `me` is your player. On the server console `lua_run` runs locally.
+
+Sockets: `require 'socket'` is a LuaSocket-compatible subset (`socket.tcp`, `socket.udp`, `socket.bind`, `socket.connect`,
+`socket.select`, `socket.gettime`, `socket.sleep`, `socket.dns.toip`; `receive('*l' | '*a' | n)`, `settimeout`) on top of
+[luajitsocket](https://github.com/CapsAdmin/luajitsocket), which is pure LuaJIT FFI, so nothing native is built. IPv4 only, and no
+`socket.http`. Use `settimeout(0)` and poll from a `Think`/`Tick` hook so the game never blocks.
 
 Logging (`lib/log.lua`): `Msg`, `MsgN`, `MsgC(Color(255, 0, 0), 'red', ...)` and `ErrorNoHalt` globals, colored in the console,
 plain text in the log file. Named loggers: `local log = require('lib.log').new('mything')`, then `log.debug/info/warn/error(fmt, ...)`.
@@ -147,7 +172,8 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
 
 ### Testing
 
-- `lovr game --test all`: headless tests (byte buffers, JSON, asset credits, level loading and collision, movement, net library).
+- `lovr game --test all`: headless tests (byte buffers, JSON, asset credits, level loading and collision, movement, net library,
+  TCP/UDP sockets over loopback). CI runs them on Windows and Linux.
 - `powershell -File tools\test_mp.ps1 -Seconds 10 -Bots 2 -BotMode 2 -ViewerArgs "+thirdperson 1 +net_graph 2"`:
   starts a server, bots (`cl_bot 1` wanders, `cl_bot 2` aims and shoots) and a viewer, then saves a screenshot of the viewer.
   Test clients run with `--noconfig`, so they don't read or change your `config.cfg`.
@@ -179,8 +205,8 @@ Priority: keep multiplayer solid first.
 
 - **Console outside the game**: an MCP server and/or a separate console window, so the in-game console isn't the only way in.
   The console could be its own app, like [GTerm](https://github.com/Earu/GTerm) (an external console for Garry's Mod).
-  **Server MCP on localhost**: LÖVR has no TCP sockets (only enet), so: a small TCP listener via LuaJIT FFI (winsock / BSD sockets,
-  non-blocking, polled in the server tick), bound to 127.0.0.1 only and protected by a token file. It speaks MCP over streamable
+  **Server MCP on localhost**: a TCP listener with `require 'socket'` (non-blocking, polled in the server tick),
+  bound to 127.0.0.1 only and protected by a token file. It speaks MCP over streamable
   HTTP with tools `run_command` (console output), `lua_run` (JSON result, same code path as `server/admin.lua`), `status` and `get_log`.
   The same listener could serve `sv_downloadurl` files in development.
 - **Chat in the world** (try out the `net` API with it): port Metastruct's `srvaddons/Chat/lua/autorun/rtchat.lua` and
@@ -224,11 +250,11 @@ Far future:
   (`lua/entities/<class>/`). Props and players would become entities.
 - Switch to [Steam Audio](https://github.com/ValveSoftware/steam-audio) directly (LÖVR uses it only for spatialization now):
   occlusion, reflections and reverb from the level geometry.
-- **Native Lua modules through `require`**: a way to load C modules like [LuaSocket](https://github.com/lunarmodules/luasocket)
-  (`package.cpath` set to an addon or `bin/` folder, built per platform). LuaSocket would also give the localhost MCP listener
-  its TCP sockets instead of hand-written FFI sockets.
-  - Async HTTP, e.g. [Lua-cURLv3](https://github.com/Lua-cURL/Lua-cURLv3) (curl multi interface polled each frame or tick),
-    for GMod-style `HTTP{...}` and `http.Fetch(url, onSuccess, onFailure)` / `http.Post`.
+- **Native Lua modules**: LÖVR already loads C modules placed next to the executable (`require 'foo'` finds `foo.dll`/`foo.so`),
+  and its CMake takes plugins from `LOVR_PLUGINS`. Sockets don't need one any more (`require 'socket'`, pure FFI, see above).
+  - Async HTTP for GMod-style `HTTP{...}` and `http.Fetch(url, onSuccess, onFailure)` / `http.Post`: plain HTTP can be built on
+    the non-blocking `socket` module, polled every frame or tick; HTTPS needs TLS (luajitsocket's `ljtls.lua` is client only and
+    unfinished by its author's account) or [Lua-cURLv3](https://github.com/Lua-cURL/Lua-cURLv3) via the curl multi interface.
   - SQLite database access for the server and the client (lsqlite3 or LuaJIT FFI), e.g. for persistent player data and settings,
     with GMod's `sql.Query` API.
 - **`act` console command** like GMod's (`act dance`, `act wave`, ...): play a gesture animation on your playermodel, networked to
@@ -251,4 +277,5 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
 - `assets/sounds/footsteps/`: "Fantozzi's Footsteps (Grass/Sand & Stone)" by [Fantozzi](https://freesound.org/people/Fantozzi/),
   submitted by qubodup on [OpenGameArt](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone), CC0;
   originally Freesound pack [10338](https://freesound.org/people/Fantozzi/packs/10338/).
+- `game/lib/thirdparty/ljsocket/`: [luajitsocket](https://github.com/CapsAdmin/luajitsocket) by Elias Hogstvedt (CapsAdmin), MIT.
 - LÖVR is MIT licensed. The sky shaders and the other sounds are made in this repo (procedural).

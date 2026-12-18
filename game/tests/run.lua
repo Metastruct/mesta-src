@@ -1,4 +1,4 @@
--- Headless self tests:  lovr game --test all|buf|json|assets|level|move|net
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|move|net|socket
 local tests = {}
 
 function tests.level()
@@ -153,6 +153,71 @@ function tests.net()
   print('net ok')
 end
 
+-- TCP and UDP over loopback with lib/socket.lua (luajitsocket)
+function tests.socket()
+  local socket = require 'socket'
+  local server = assert(socket.bind('127.0.0.1', 0))
+  local _, port = server:getsockname()
+  assert(type(port) == 'number' and port > 0, 'no port: ' .. tostring(port))
+  server:settimeout(0)
+  local none, err = server:accept()
+  assert(not none and err == 'timeout', 'non-blocking accept should time out, got ' .. tostring(err))
+
+  local client = socket.tcp()
+  client:settimeout(2)
+  assert(client:connect('127.0.0.1', port))
+  server:settimeout(2)
+  local peer = assert(server:accept())
+  peer:settimeout(2)
+
+  assert(client:send('hello\r\nwor') == 10)
+  assert(client:send('ld\n12345'))
+  assert(peer:receive('*l') == 'hello')
+  assert(peer:receive('*l') == 'world')
+  assert(peer:receive(3) == '123')
+  peer:settimeout(0)
+  local line, rerr, partial = peer:receive('*l')
+  assert(not line and rerr == 'timeout' and partial == '45', 'partial line: ' .. tostring(rerr) .. ' ' .. tostring(partial))
+
+  -- select sees the readable peer
+  client:send('x')
+  local readable = socket.select({ peer }, nil, 1)
+  assert(readable[peer], 'select should report the peer readable')
+  assert(peer:receive(1) == 'x')
+
+  -- big payload in both directions, then '*a' until the client closes
+  local big = string.rep('0123456789', 50000)
+  peer:settimeout(2)
+  assert(client:send(big) == #big)
+  assert(peer:receive(#big) == big)
+  client:send('tail')
+  client:close()
+  assert(peer:receive('*a') == 'tail')
+  local closed, cerr = peer:receive('*l')
+  assert(not closed and cerr == 'closed', 'expected closed, got ' .. tostring(cerr))
+  peer:close()
+  server:close()
+
+  -- UDP
+  local a, b = socket.udp(), socket.udp()
+  assert(a:setsockname('127.0.0.1', 0))
+  assert(b:setsockname('127.0.0.1', 0))
+  local _, bport = b:getsockname()
+  b:settimeout(2)
+  assert(a:sendto('ping', '127.0.0.1', bport))
+  local data, ip = b:receivefrom()
+  assert(data == 'ping' and ip == '127.0.0.1', 'udp got ' .. tostring(data) .. ' from ' .. tostring(ip))
+  a:close() b:close()
+
+  -- connecting to a closed port fails instead of hanging
+  local refused = socket.tcp()
+  refused:settimeout(1)
+  local ok = refused:connect('127.0.0.1', port)
+  assert(not ok, 'connect to a closed port should fail')
+  refused:close()
+  print('socket ok')
+end
+
 return function(which)
   local ok, err = xpcall(function()
     if which == 'all' then
@@ -162,6 +227,7 @@ return function(which)
       tests.level()
       tests.move()
       tests.net()
+      tests.socket()
     else
       assert(tests[which], 'no test ' .. which)()
     end
