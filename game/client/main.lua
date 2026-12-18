@@ -64,7 +64,13 @@ function lovr.load(args)
   local build = lovr.filesystem.read('BUILD') -- written by CI builds
   con.print('mesta client - lovr ' .. table.concat({ lovr.getVersion() }, '.', 1, 3) .. (build and (', build ' .. build:gsub('%s', '')) or ''))
   con.loadDefaults('cfg/client_defaults.cfg')
-  if not MESTA_NOCONFIG then con.load(CONFIG) end
+  if not MESTA_NOCONFIG then
+    con.load(CONFIG)
+    if lovr.filesystem.isFile(CONFIG) and input.loadedBindsVersion ~= input.BINDS_VERSION then
+      input.resetBinds()
+      con.print('key binds reset to the new defaults (config.cfg was from an older version)')
+    end
+  end
   if lovr.filesystem.isFile('cfg/autoexec.cfg') then con.exec('exec autoexec') end
 
   -- +convar value / +connect host style command line

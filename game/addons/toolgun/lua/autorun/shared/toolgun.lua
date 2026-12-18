@@ -2,7 +2,7 @@
 --   remove: removes the prop you aim at; aimed at a player, kills them
 --   spawn:  spawns the chosen prop where you aim (Z undoes your last spawned prop)
 --   weld:   click a prop, then a second prop (or the world) to weld them; right click removes a prop's welds
--- A quick tap on Q still switches to the last weapon. Selecting a tool in the menu switches to the Tool Gun.
+-- Selecting a tool or a prop in the menu switches to the Tool Gun.
 -- Server hook: CanTool(ply, hit, mode) -- return false to refuse (hit = SV.trace result).
 local proto = require 'shared.proto'
 
@@ -183,8 +183,6 @@ if CLIENT then
     if not menu.open then return end
     menu.open = false
     if input.captured then lovr.system.setMouseMode('relative') end
-    -- quick tap without choosing anything: last weapon, like Q did before
-    if not menu.used and lovr.timer.getTime() - menu.openedAt < 0.25 then con.exec('lastinv') end
   end)
 
   local function choose(b)

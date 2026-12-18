@@ -96,23 +96,23 @@ powershell -File tools\run_client.ps1 +name yourname
 
 | Key | Action |
 |---|---|
-| WASD, Space, Shift | move, jump, run |
+| WASD, Space, Shift, Ctrl | move, jump, run, crouch |
 | Mouse1 / Mouse2 | attack / secondary (camera: hold to zoom, wheel changes zoom) |
 | 1-6, wheel | HL2 weapon selector |
-| Q | hold: tool menu (Tool Gun); tap: last weapon |
+| Q | hold: tool menu (pick a tool and a prop for the Tool Gun) |
 | Z | undo your last spawned prop |
 | F | flashlight |
 | R | reload |
 | E | pick up / drop a prop (Mouse1 throws it, Mouse2 drops it) |
 | T / Y | chat |
 | V | noclip (`sbox_noclip`) |
-| X | push to talk (`voice_openmic 1` for open mic) |
+| K | push to talk (`voice_openmic 1` for open mic) |
 | Tab | scoreboard |
 | F3 / F6 / F12 | third person / net_graph / screenshot |
-| K | kill |
+| Delete | kill yourself |
 | ` or F1 | console; Esc frees the mouse |
 
-Binds saved in an older `config.cfg` keep their old keys; `binds_default` resets them to these.
+A `config.cfg` saved by an older version gets these defaults once (custom binds are reset then); `binds_default` resets them any time.
 
 Tool Gun (slot 1, hold Q to pick a tool): Remover (removes props; aimed at a player, kills them), Prop Spawner
 (pick the prop in the menu's settings column; Z undoes), Weld (click two props, or a prop and then the world; right click unwelds).
@@ -257,6 +257,13 @@ The public test server runs on `meta3.duckdns.org` (Debian), as the `srcds` user
   logs in `~srcds/mesta/logs/server.console.log` and `journalctl _SYSTEMD_USER_UNIT=mesta.service` (as root).
 - Admin: copy `rcon_password` from `~srcds/mesta/game/cfg/server.cfg` into your client (`rcon_password ...`), then use `lua_run` / `rcon`.
 
+## Known bugs
+
+- Standing on a crate you sometimes get stuck and can't jump off. Cause not found yet; a guess is that the movement code
+  overlaps the crate's physics body (prediction collides with the last known prop pose while the server moves it) and
+  `unstick` keeps pushing you back onto it. Possible fixes: categorize the ground against the prop's current pose, or give a
+  small upward nudge when jumping off a prop.
+
 ## Ideas / roadmap (notes to continue later)
 
 Priority: keep multiplayer solid first.
@@ -272,7 +279,7 @@ Priority: keep multiplayer solid first.
   and `client/coh.lua` to show what people are typing as they type, so VR players don't need a HUD. The chatbox could use Dear ImGui or a custom UI.
 - **Q menu** (press Q once, GMod spawn menu style): a basic UI with name, playermodel, sky and settings. Dear ImGui via
   [cimgui](https://github.com/cimgui/cimgui) + LuaJIT FFI, drawn into a LÖVR pass (needs a renderer backend for LÖVR), or a custom UI.
-  Q is currently the "last weapon" key; quick tap vs. hold can decide.
+  Holding Q opens the tool menu for now.
 - **Lighting and shaders**: the lit shader is a placeholder (sun, hemisphere ambient, fog, 8 point lights). Goals: proper PBR,
   e.g. port [filamented](https://github.com/vrclearn/filamented) (Filament's PBR for VRChat/Unity) to LÖVR GLSL, or integrate
   [Filament](https://github.com/google/filament) itself (a big C++ dependency; porting the shading model is likelier).

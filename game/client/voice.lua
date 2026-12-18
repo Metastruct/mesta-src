@@ -1,5 +1,5 @@
 -- Voice chat: microphone -> 16kHz mono -> 8-bit mu-law (16 KB/s) -> server relay -> spatial playback.
--- Push to talk with +voicerecord (V). voice_loopback 1 plays your own mic back.
+-- Push to talk with +voicerecord (K). voice_loopback 1 plays your own mic back.
 -- TODO: Opus via FFI for ~10x less bandwidth.
 local ffi = require 'ffi'
 local con = require 'shared.convar'

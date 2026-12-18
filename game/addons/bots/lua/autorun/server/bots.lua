@@ -90,13 +90,13 @@ local function think(p, dt)
   else
     local t = b.target
     if t and (not sv.players[t.id] or not t.ready or t.state.dead) then t, b.target = nil, nil end
-    local ex, ey, ez = s.x, s.y + pm.EYE, s.z
+    local ex, ey, ez = s.x, s.y + pm.eye(s), s.z
     if t then
       local ts = t.state
       local dx, dy, dz = ts.x - ex, ts.y + 1.2 - ey, ts.z - ez
       local flat = math.sqrt(dx * dx + dz * dz)
       local dist = math.sqrt(flat * flat + dy * dy)
-      local seen = visible(ex, ey, ez, ts.x, ts.y + pm.EYE, ts.z)
+      local seen = visible(ex, ey, ez, ts.x, ts.y + pm.eye(ts), ts.z)
       if seen then b.lastSeen = sv.time end
       if dist > range:num() or sv.time - (b.lastSeen or 0) > 12 then
         b.target = nil

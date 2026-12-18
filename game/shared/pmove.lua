@@ -1,7 +1,7 @@
 -- Player movement, Quake/Source style. Pure function of (state, cmd, dt, world) so the
 -- server (authoritative) and the client (prediction) produce the same result.
 --
--- state: { x, y, z (feet), vx, vy, vz, onground, jumpheld }
+-- state: { x, y, z (feet), vx, vy, vz, onground, jumpheld, ducked }
 -- cmd:   { buttons, yaw, forward, side }
 local proto = require 'shared.proto'
 
@@ -10,6 +10,9 @@ local pm = {}
 pm.RADIUS = 0.3
 pm.HEIGHT = 1.8
 pm.EYE = 1.62
+pm.DUCK_HEIGHT = 1.15 -- crouching (+duck, Ctrl)
+pm.DUCK_EYE = 0.98
+pm.DUCK_SPEED = 0.4 -- move speed scale while crouched
 pm.STEP = 0.4
 pm.SKIN = 0.005
 pm.FILTER = 'world prop'
@@ -28,24 +31,30 @@ pm.params = {
   maxspeed = 30,
 }
 
+function pm.height(s) return s and s.ducked and pm.DUCK_HEIGHT or pm.HEIGHT end
+function pm.eye(s) return s and s.ducked and pm.DUCK_EYE or pm.EYE end
+
 local shapes = setmetatable({}, { __mode = 'k' })
-local function capsule(world)
-  local s = shapes[world]
+local duckShapes = setmetatable({}, { __mode = 'k' })
+local function capsule(world, ducked)
+  local cache = ducked and duckShapes or shapes
+  local s = cache[world]
   if not s then
-    s = lovr.physics.newCapsuleShape(pm.RADIUS, pm.HEIGHT - 2 * pm.RADIUS)
-    shapes[world] = s
+    s = lovr.physics.newCapsuleShape(pm.RADIUS, (ducked and pm.DUCK_HEIGHT or pm.HEIGHT) - 2 * pm.RADIUS)
+    cache[world] = s
   end
   return s
 end
 pm.capsule = capsule
 
-local HALF = pm.HEIGHT / 2
+local HALF, DUCK_HALF = pm.HEIGHT / 2, pm.DUCK_HEIGHT / 2
 local ROT_A, ROT_X, ROT_Y, ROT_Z = math.pi / 2, 1, 0, 0 -- lovr capsules are Z aligned; stand it up
 
 -- cast the player capsule from feet position by (dx,dy,dz). returns fraction, nx, ny, nz, collider
-local function cast(world, x, y, z, dx, dy, dz)
-  local collider, shape, px, py, pz, nx, ny, nz, tri, frac = world:shapecast(capsule(world),
-    x, y + HALF, z, x + dx, y + HALF + dy, z + dz, ROT_A, ROT_X, ROT_Y, ROT_Z, pm.FILTER)
+local function cast(world, x, y, z, dx, dy, dz, ducked)
+  local half = ducked and DUCK_HALF or HALF
+  local collider, shape, px, py, pz, nx, ny, nz, tri, frac = world:shapecast(capsule(world, ducked),
+    x, y + half, z, x + dx, y + half + dy, z + dz, ROT_A, ROT_X, ROT_Y, ROT_Z, pm.FILTER)
   if not collider then return 1 end
   -- normals of mesh triangles can face either way; make it oppose the motion
   if nx * dx + ny * dy + nz * dz > 0 then nx, ny, nz = -nx, -ny, -nz end
@@ -56,8 +65,8 @@ pm.cast = cast
 -- push the capsule out of anything it overlaps (spawning inside props etc)
 local function unstick(world, s)
   for _ = 1, 4 do
-    local collider, shape, px, py, pz, nx, ny, nz, tri, depth = world:overlapShape(capsule(world),
-      s.x, s.y + HALF, s.z, ROT_A, ROT_X, ROT_Y, ROT_Z, 0, pm.FILTER)
+    local collider, shape, px, py, pz, nx, ny, nz, tri, depth = world:overlapShape(capsule(world, s.ducked),
+      s.x, s.y + (s.ducked and DUCK_HALF or HALF), s.z, ROT_A, ROT_X, ROT_Y, ROT_Z, 0, pm.FILTER)
     if not collider or not depth or depth <= 1e-4 then return end
     -- penetration axis moves shape 2 out; we move ourselves the other way
     local len = math.sqrt(nx * nx + ny * ny + nz * nz)
@@ -68,6 +77,31 @@ local function unstick(world, s)
   end
 end
 pm.unstick = unstick
+
+-- would a standing (or crouched) player at feet x,y,z overlap anything?
+local function blocked(world, x, y, z, ducked)
+  local collider, _, _, _, _, _, _, _, _, depth = world:overlapShape(capsule(world, ducked),
+    x, y + (ducked and DUCK_HALF or HALF), z, ROT_A, ROT_X, ROT_Y, ROT_Z, 0, pm.FILTER)
+  return collider ~= nil and (depth or 1) > 1e-3
+end
+
+-- Source style crouch: on the ground the head comes down; in the air the feet come up (crouch jumps).
+-- Standing up needs room above (or, in the air, below).
+local function duck(world, s, want)
+  local diff = pm.HEIGHT - pm.DUCK_HEIGHT
+  if want and not s.ducked then
+    s.ducked = true
+    if not s.onground then s.y = s.y + diff end
+  elseif not want and s.ducked then
+    if not s.onground and not blocked(world, s.x, s.y - diff, s.z, false) then
+      s.ducked = false
+      s.y = s.y - diff
+    elseif not blocked(world, s.x, s.y, s.z, false) then
+      s.ducked = false
+    end
+  end
+end
+pm.duck = duck
 
 local function clip(vx, vy, vz, nx, ny, nz, overbounce)
   local back = (vx * nx + vy * ny + vz * nz) * overbounce
@@ -83,7 +117,7 @@ local function slideMove(world, s, dt, touched)
     local dx, dy, dz = s.vx * timeLeft, s.vy * timeLeft, s.vz * timeLeft
     local len = math.sqrt(dx * dx + dy * dy + dz * dz)
     if len < 1e-7 then break end
-    local frac, nx, ny, nz, collider = cast(world, s.x, s.y, s.z, dx, dy, dz)
+    local frac, nx, ny, nz, collider = cast(world, s.x, s.y, s.z, dx, dy, dz, s.ducked)
     if frac >= 1 then
       s.x, s.y, s.z = s.x + dx, s.y + dy, s.z + dz
       break
@@ -129,13 +163,13 @@ local function stepSlideMove(world, s, dt, touched)
   if not s.onground then return end
 
   -- step up
-  local up = cast(world, sx, sy, sz, 0, pm.STEP, 0)
+  local up = cast(world, sx, sy, sz, 0, pm.STEP, 0, s.ducked)
   local stepUp = math.max(0, up * pm.STEP - pm.SKIN)
   if stepUp < 0.02 then return end
-  local t = { x = sx, y = sy + stepUp, z = sz, vx = svx, vy = svy, vz = svz }
+  local t = { x = sx, y = sy + stepUp, z = sz, vx = svx, vy = svy, vz = svz, ducked = s.ducked }
   slideMove(world, t, dt, nil)
   -- step back down
-  local down, nx, ny, nz = cast(world, t.x, t.y, t.z, 0, -(stepUp + pm.STEP), 0)
+  local down, nx, ny, nz = cast(world, t.x, t.y, t.z, 0, -(stepUp + pm.STEP), 0, s.ducked)
   if down < 1 then
     if ny < 0.7 then return end -- would land on a steep slope, keep the plain move
     t.y = t.y - math.max(0, down * (stepUp + pm.STEP) - pm.SKIN)
@@ -153,7 +187,7 @@ end
 
 local function categorize(world, s)
   if s.vy > 2.5 then s.onground = false return end
-  local frac, nx, ny, nz, collider = cast(world, s.x, s.y, s.z, 0, -0.06, 0)
+  local frac, nx, ny, nz, collider = cast(world, s.x, s.y, s.z, 0, -0.06, 0, s.ducked)
   if frac < 1 and ny >= 0.7 then
     s.onground = true
     s.gnx, s.gny, s.gnz = nx, ny, nz
@@ -204,7 +238,7 @@ function pm.move(world, s, cmd, dt, p)
   p = p or pm.params
   local touched = {}
 
-  if s.dead then return touched end
+  if s.dead then s.ducked = false return touched end
 
   if s.noclip then
     local fx, fz = pm.forward(cmd.yaw)
@@ -218,9 +252,11 @@ function pm.move(world, s, cmd, dt, p)
     if bit.band(cmd.buttons, proto.IN_JUMP) ~= 0 then s.vy = s.vy + speed end
     s.x, s.y, s.z = s.x + s.vx * dt, s.y + s.vy * dt, s.z + s.vz * dt
     s.onground = false
+    s.ducked = false
     return touched
   end
 
+  duck(world, s, bit.band(cmd.buttons, proto.IN_DUCK) ~= 0)
   unstick(world, s)
   categorize(world, s)
 
@@ -232,6 +268,7 @@ function pm.move(world, s, cmd, dt, p)
   local wl = math.sqrt(wx * wx + wz * wz)
   local running = bit.band(cmd.buttons, proto.IN_SPEED) ~= 0
   local wishspeed = (running and p.runspeed or p.speed) * math.min(wl, 1)
+  if s.ducked then wishspeed = wishspeed * pm.DUCK_SPEED end
   if wl > 1e-6 then wx, wz = wx / wl, wz / wl end
 
   local jump = bit.band(cmd.buttons, proto.IN_JUMP) ~= 0
@@ -256,7 +293,7 @@ function pm.move(world, s, cmd, dt, p)
     stepSlideMove(world, s, dt, touched)
     -- stick to ground when walking down
     if s.vy <= 0.5 then
-      local frac, nx, ny, nz = cast(world, s.x, s.y, s.z, 0, -pm.STEP, 0)
+      local frac, nx, ny, nz = cast(world, s.x, s.y, s.z, 0, -pm.STEP, 0, s.ducked)
       if frac < 1 and ny >= 0.7 then
         s.y = s.y - math.max(0, frac * pm.STEP - pm.SKIN)
       end

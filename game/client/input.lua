@@ -20,10 +20,15 @@ input.defaults = {
   mouse1 = '+attack', mouse2 = '+attack2',
   ['1'] = 'slot1', ['2'] = 'slot2', ['3'] = 'slot3', ['4'] = 'slot4', ['5'] = 'slot5', ['6'] = 'slot6',
   mwheelup = 'invprev', mwheeldown = 'invnext', q = '+menu',
-  t = 'messagemode', y = 'messagemode', x = '+voicerecord', tab = '+showscores', f = 'flashlight',
+  t = 'messagemode', y = 'messagemode', k = '+voicerecord', tab = '+showscores', f = 'flashlight',
   f3 = 'toggle thirdperson', f6 = 'toggle net_graph 0 1 2 3', f12 = 'screenshot',
-  k = 'kill', v = 'noclip', z = 'undo',
+  delete = 'kill', v = 'noclip', z = 'undo',
 }
+
+-- bump when the defaults change: a config.cfg saved with an older version gets the new defaults
+input.BINDS_VERSION = 2
+input.loadedBindsVersion = nil
+con.cmd('binds_version', function(args) input.loadedBindsVersion = tonumber(args[1]) end, 'Set by config.cfg')
 
 function input.resetBinds()
   input.binds = {}
@@ -131,7 +136,7 @@ function input.saveLines()
   local keys = {}
   for k in pairs(input.binds) do keys[#keys + 1] = k end
   table.sort(keys)
-  local out = { 'unbindall' }
+  local out = { 'binds_version ' .. input.BINDS_VERSION, 'unbindall' }
   for _, k in ipairs(keys) do out[#out + 1] = string.format('bind "%s" "%s"', k, input.binds[k]) end
   return out
 end

@@ -328,6 +328,7 @@ handlers[proto.S_SNAPSHOT] = function(r)
   own.jumpheld = bit.band(flags, 2) ~= 0
   own.dead = bit.band(flags, 4) ~= 0
   own.noclip = bit.band(flags, 8) ~= 0
+  own.ducked = bit.band(flags, 16) ~= 0
   cl.health = r:u8()
   cl.clip, cl.reserve, cl.reloading = r:u8(), r:u16(), r:u8() == 1
   if cl.clip == 255 then cl.clip = nil end
@@ -365,6 +366,7 @@ handlers[proto.S_SNAPSHOT] = function(r)
     p.kills, p.deaths, p.ping, p.health = kills, deaths, ping, s.health
     p.dead = bit.band(s.flags, proto.PF_DEAD) ~= 0
     p.talking = bit.band(s.flags, proto.PF_TALKING) ~= 0
+    p.ducked = bit.band(s.flags, proto.PF_DUCKED) ~= 0
     p.weapon = s.weapon
     p.heldProp = s.held ~= 0 and s.held or nil
     p.heldMode = s.heldMode == 1 and 'physgun' or 'hands'

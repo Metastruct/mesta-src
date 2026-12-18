@@ -210,7 +210,7 @@ local function rotateBone(inst, key, q)
 end
 
 -- Animate one frame. speed = horizontal speed m/s, onground, pitch (look), dt, weapon holdtype
-function avatar.animate(inst, dt, speed, onground, pitch, holdtype)
+function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked)
   local e = inst.e
   local model = inst.model
   model:resetNodeTransforms()
@@ -219,6 +219,7 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype)
   inst.blend = inst.blend + (moving - inst.blend) * math.min(dt * 10, 1)
   inst.phase = inst.phase + dt * (2.2 + speed * 0.9) * (speed > 0.2 and 1 or 0)
   inst.air = inst.air + ((onground and 0 or 1) - inst.air) * math.min(dt * 8, 1)
+  inst.duck = (inst.duck or 0) + ((ducked and 1 or 0) - (inst.duck or 0)) * math.min(dt * 12, 1)
 
   if e.anims.walk and speed > 0.2 then
     model:animate(e.anims.walk, inst.phase * 0.5)
@@ -234,12 +235,14 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype)
   local side = e.leftArmSide or 1
 
   -- legs (positive X rotation with forward sign swings the foot forward)
-  local legSwing = 0.55 * b * s
-  local air = inst.air
-  rotateBone(inst, 'lUpLeg', X(-legSwing - 0.5 * air))
-  rotateBone(inst, 'rUpLeg', X(legSwing - 0.2 * air))
-  rotateBone(inst, 'lLeg', X(math.max(0, s) * 0.9 * b + 0.9 * air))
-  rotateBone(inst, 'rLeg', X(math.max(0, -s) * 0.9 * b + 0.4 * air))
+  local d = inst.duck
+  local legSwing = 0.55 * b * s * (1 - 0.5 * d)
+  local air = inst.air * (1 - d)
+  -- crouch: thighs forward, shins back, hips down (feet stay on the ground)
+  rotateBone(inst, 'lUpLeg', X(-legSwing - 0.5 * air - 1.25 * d))
+  rotateBone(inst, 'rUpLeg', X(legSwing - 0.2 * air - 1.25 * d))
+  rotateBone(inst, 'lLeg', X(math.max(0, s) * 0.9 * b + 0.9 * air + 2.0 * d))
+  rotateBone(inst, 'rLeg', X(math.max(0, -s) * 0.9 * b + 0.4 * air + 2.0 * d))
 
   -- arms: down from T-pose, swing opposite to legs
   local down = 1.25 - (e.armRest or 0) -- hang ~72 degrees below horizontal whatever the rest pose
@@ -268,11 +271,12 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype)
   local look = (pitch or 0)
   rotateBone(inst, 'chest', X(-look * 0.3))
   rotateBone(inst, 'head', X(-look * 0.5))
-  rotateBone(inst, 'spine', X(0.06 * b))
+  rotateBone(inst, 'spine', X(0.06 * b + 0.35 * d))
 
   if e.rig.hips then
     local x, y, z = model:getNodePosition(e.rig.hips)
-    model:setNodePosition(e.rig.hips, x, y - math.abs(math.cos(inst.phase * 2)) * 0.03 * b / e.scale, z)
+    local drop = math.abs(math.cos(inst.phase * 2)) * 0.03 * b + 0.45 * d
+    model:setNodePosition(e.rig.hips, x, y - drop / e.scale, z)
   end
 end
 

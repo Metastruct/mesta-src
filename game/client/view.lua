@@ -53,7 +53,15 @@ end
 ---------------------------------------------------------------------------
 function view.eye()
   local x, y, z = cl.localPosition()
-  local eyeY = y + pm.EYE
+  -- crouching lowers the eye smoothly (prediction switches it in one tick)
+  local targetEye = pm.eye(cl.pred)
+  view.eyeHeight = view.eyeHeight or targetEye
+  local now = lovr.timer.getTime()
+  local edt = math.min(now - (view.eyeTime or now), 0.1)
+  view.eyeTime = now
+  view.eyeHeight = view.eyeHeight + (targetEye - view.eyeHeight) * math.min(edt * 14, 1)
+  if math.abs(targetEye - view.eyeHeight) > 1 then view.eyeHeight = targetEye end
+  local eyeY = y + view.eyeHeight
   -- view bob while walking on ground
   local p = cl.pred
   if p and p.onground then
@@ -319,7 +327,8 @@ function view.draw(pass, dt)
         footsteps.update(id, dt, x, y, z, speed, onground, isMe, surface, dead or noclip)
       end
       if visible and p.avatar then
-        avatar.animate(p.avatar, dt, speed, onground, pitch, wdef and wdef.holdtype)
+        local ducked = (isMe and cl.pred and cl.pred.ducked) or (not isMe and p.ducked)
+        avatar.animate(p.avatar, dt, speed, onground, pitch, wdef and wdef.holdtype, ducked)
         local talk = isMe and (voice.transmitting and voice.level or 0) or voice.speakerLevel(id)
         avatar.face(p.avatar, dt, talk, dead)
         local base
@@ -339,10 +348,11 @@ function view.draw(pass, dt)
         end
       elseif visible then
         pass:setColor(0.3, 0.6, 1)
-        pass:capsule(x, y + 0.9, z, pm.RADIUS, pm.HEIGHT - 2 * pm.RADIUS, math.pi / 2, 1, 0, 0)
+        local hgt = p.ducked and pm.DUCK_HEIGHT or pm.HEIGHT
+        pass:capsule(x, y + hgt / 2, z, pm.RADIUS, hgt - 2 * pm.RADIUS, math.pi / 2, 1, 0, 0)
       end
       if not isMe and drawNames:bool() then
-        labels[#labels + 1] = { p, x, y + pm.HEIGHT + 0.25, z }
+        labels[#labels + 1] = { p, x, y + (p.ducked and pm.DUCK_HEIGHT or pm.HEIGHT) + 0.25, z }
       end
     end
   end

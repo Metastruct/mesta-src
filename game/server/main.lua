@@ -425,7 +425,7 @@ end
 -- Returns { player =, collider =, prop =, x, y, z, nx, ny, nz, dist } or nil when nothing is in range.
 function sv.trace(p, cmd, range)
   local s = p.state
-  local ox, oy, oz = s.x, s.y + pm.EYE, s.z
+  local ox, oy, oz = s.x, s.y + pm.eye(s), s.z
   local dx, dy, dz = util.viewDir(cmd.yaw, cmd.pitch)
   range = range or 200
   local hit = { dist = range }
@@ -442,7 +442,7 @@ function sv.trace(p, cmd, range)
     if o ~= p and o.ready and not o.state.dead then
       local x, y, z, wasDead = positionAt(o, viewTick)
       if not wasDead then
-        local t = util.rayCapsule(ox, oy, oz, dx, dy, dz, hit.dist, x, y + pm.RADIUS, y + pm.HEIGHT - pm.RADIUS, z, pm.RADIUS + 0.05)
+        local t = util.rayCapsule(ox, oy, oz, dx, dy, dz, hit.dist, x, y + pm.RADIUS, y + pm.height(o.state) - pm.RADIUS, z, pm.RADIUS + 0.05)
         if t and t < hit.dist then hit.dist, hit.player, hit.collider, hit.prop = t, o, nil, nil hit.nx, hit.ny, hit.nz = -dx, -dy, -dz end
       end
     end
@@ -454,7 +454,7 @@ end
 
 local function fire(p, cmd, w)
   local s = p.state
-  local ox, oy, oz = s.x, s.y + pm.EYE, s.z
+  local ox, oy, oz = s.x, s.y + pm.eye(s), s.z
   local spread = w.spread or 0
   local yaw = cmd.yaw + (lovr.math.random() - .5) * spread * 2
   local pitch = cmd.pitch + (lovr.math.random() - .5) * spread * 2
@@ -481,7 +481,7 @@ local function fire(p, cmd, w)
     if o ~= p and o.ready and not o.state.dead then
       local x, y, z, wasDead = positionAt(o, viewTick)
       if not wasDead then
-        local t = util.rayCapsule(ox, oy, oz, dx, dy, dz, hitDist, x, y + pm.RADIUS, y + pm.HEIGHT - pm.RADIUS, z, pm.RADIUS + 0.05)
+        local t = util.rayCapsule(ox, oy, oz, dx, dy, dz, hitDist, x, y + pm.RADIUS, y + pm.height(o.state) - pm.RADIUS, z, pm.RADIUS + 0.05)
         if t and t < hitDist then hitDist, hitPlayer = t, o end
       end
     end
@@ -490,7 +490,7 @@ local function fire(p, cmd, w)
   local kind = 0
   if hitPlayer then
     kind = 2
-    local headY = select(2, positionAt(hitPlayer, viewTick)) + pm.HEIGHT - 0.25
+    local headY = select(2, positionAt(hitPlayer, viewTick)) + pm.height(hitPlayer.state) - 0.25
     local amount = w.damage
     if oy + dy * hitDist > headY then amount = amount * 2 end -- headshot
     damage(hitPlayer, p, math.floor(amount))
@@ -768,7 +768,7 @@ local function writeSnapshot(w, p)
   -- own authoritative movement state (full precision for prediction)
   local s = p.state
   w:f32(s.x):f32(s.y):f32(s.z):f32(s.vx):f32(s.vy):f32(s.vz)
-  local own = (s.onground and 1 or 0) + (s.jumpheld and 2 or 0) + (s.dead and 4 or 0) + (s.noclip and 8 or 0)
+  local own = (s.onground and 1 or 0) + (s.jumpheld and 2 or 0) + (s.dead and 4 or 0) + (s.noclip and 8 or 0) + (s.ducked and 16 or 0)
   w:u8(own):u8(p.health)
   local am = p.ammo and p.ammo[p.weapon]
   w:u8(am and am.clip or 255):u16(am and am.reserve or 0):u8(p.reloadUntil and 1 or 0)
@@ -792,6 +792,7 @@ local function writeSnapshot(w, p)
     if o.ready then
       local os = o.state
       local flags = (os.onground and proto.PF_ONGROUND or 0) + (os.dead and proto.PF_DEAD or 0) + (sv.time < o.voiceUntil and proto.PF_TALKING or 0)
+        + (os.ducked and proto.PF_DUCKED or 0)
       w:u16(o.id):f32(os.x):f32(os.y):f32(os.z)
       w:fx16(os.vx, 100):fx16(os.vy, 100):fx16(os.vz, 100)
       w:angle(o.yaw or 0):fx16(o.pitch or 0, 10000)
@@ -853,7 +854,14 @@ local function simulate(dt)
         if s.dead or s.noclip then
           p.collider:setPosition(0, -1000 - p.id * 3, 0)
         else
-          p.collider:moveKinematic(s.x, s.y + pm.HEIGHT / 2, s.z, math.pi / 2, 1, 0, 0, dt)
+          local ducked = s.ducked == true
+          if p.colliderDucked ~= ducked then
+            -- crouching: shorter body for props to collide with
+            p.colliderDucked = ducked
+            local shape = p.collider:getShape()
+            if shape and shape.setLength then shape:setLength(pm.height(s) - 2 * pm.RADIUS) end
+          end
+          p.collider:moveKinematic(s.x, s.y + pm.height(s) / 2, s.z, math.pi / 2, 1, 0, 0, dt)
         end
       end
     elseif sv.time - p.joinTime > 15 then

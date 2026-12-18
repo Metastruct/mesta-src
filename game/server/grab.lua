@@ -40,7 +40,7 @@ grab.dbg = dbg
 
 local function eye(p)
   local s = p.state
-  return s.x, s.y + pm.EYE, s.z
+  return s.x, s.y + pm.eye(s), s.z
 end
 
 function grab.propOf(collider)
