@@ -146,6 +146,41 @@ function tests.net()
   net.Incoming(sent:sub(2, 6), me)
   assert(errs == 2, 'underrun should be reported')
   ErrorNoHalt = quiet
+  -- signed values with bit counts that are not multiples of 8, out-of-range unsigned, data bounds, sequential tables
+  net.Receivers.test_msg = nil
+  net.SafeReceivers.test_msg = nil
+  net.Start('test_msg')
+  for _, bits in ipairs({ 3, 5, 9, 13, 31, 32 }) do net.WriteInt(-1, bits) net.WriteInt(-(2 ^ (bits - 1)), bits) net.WriteInt(2 ^ (bits - 1) - 1, bits) end
+  net.WriteUInt(7, 3)
+  net.WriteData('abc', 99)
+  net.WriteTable({ 'a', 'b', 'c' }, true)
+  net.WriteType(Color(10, 20, 30))
+  net.WriteType({ r = 0.5, g = 0.5, b = 0.5, name = 'x' })
+  net.Send(me)
+  local got2
+  net.Receive('test_msg', function()
+    local t = {}
+    for _, bits in ipairs({ 3, 5, 9, 13, 31, 32 }) do t[#t + 1] = { net.ReadInt(bits), net.ReadInt(bits), net.ReadInt(bits), bits } end
+    got2 = { ints = t, u = net.ReadUInt(3), data = net.ReadData(), seq = net.ReadTable(true), col = net.ReadType(), plain = net.ReadType() }
+  end)
+  net.Incoming(sent:sub(2), me)
+  for _, v in ipairs(got2.ints) do
+    local bits = v[4]
+    assert(v[1] == -1 and v[2] == -(2 ^ (bits - 1)) and v[3] == 2 ^ (bits - 1) - 1, 'ReadInt ' .. bits .. ' bits: ' .. v[1] .. ' ' .. v[2] .. ' ' .. v[3])
+  end
+  assert(got2.u == 7 and got2.data == 'abc', 'uint/data')
+  assert(#got2.seq == 3 and got2.seq[3] == 'c', 'sequential table')
+  assert(IsColor(got2.col) and got2.col.g == 20, 'color')
+  assert(not IsColor(got2.plain) and got2.plain.r == 0.5 and got2.plain.name == 'x', 'a table with r/g/b is not a Color')
+  -- hostile input: deeply nested tables are rejected, not a stack overflow
+  -- message id 1, then key 'k' (string) -> value table -> key 'k' -> value table ... 2000 levels deep
+  local hostile = string.char(1, 0) .. string.rep(string.char(4, 1, 0) .. 'k' .. string.char(5), 2000)
+  errs = 0
+  ErrorNoHalt = function() errs = errs + 1 end
+  net.Receive('test_msg', function() net.ReadTable() end)
+  net.Incoming(hostile, me)
+  assert(errs == 1, 'deep table should be an error')
+  ErrorNoHalt = quiet
   local ok = pcall(net.Start, 'not_registered')
   assert(not ok, 'unregistered names must error')
   net.Reset()
@@ -208,6 +243,50 @@ function tests.socket()
   local data, ip = b:receivefrom()
   assert(data == 'ping' and ip == '127.0.0.1', 'udp got ' .. tostring(data) .. ' from ' .. tostring(ip))
   a:close() b:close()
+
+  -- non-blocking connect: 'timeout' while connecting, then 1; half-close with shutdown('send')
+  local srv = assert(socket.bind('127.0.0.1', 0))
+  local _, sport = srv:getsockname()
+  local nb = socket.tcp()
+  nb:settimeout(0)
+  local first, ferr = nb:connect('127.0.0.1', sport)
+  assert(first == 1 or ferr == 'timeout', 'non-blocking connect: ' .. tostring(ferr))
+  local t0 = socket.gettime()
+  while first ~= 1 do
+    first, ferr = nb:connect('127.0.0.1', sport)
+    assert(first == 1 or ferr == 'timeout', 'finishing connect: ' .. tostring(ferr))
+    assert(socket.gettime() - t0 < 2, 'connect never finished')
+  end
+  srv:settimeout(2)
+  local sp = assert(srv:accept())
+  sp:settimeout(2)
+  nb:settimeout(2)
+  assert(nb:send('request'))
+  assert(nb:shutdown('send'))
+  assert(sp:receive('*a') == 'request', 'half-closed request')
+  assert(sp:send('reply') == 5)
+  sp:close()
+  assert(nb:receive('*a') == 'reply', 'reply after half-close')
+  nb:close() srv:close()
+  assert(socket.gettime() > 1.7e9, 'gettime should be epoch seconds')
+  assert(socket.dns.toip('localhost') == '127.0.0.1', 'dns.toip')
+
+  -- UDP: empty datagrams, and a send to a closed port doesn't break the socket (Windows ICMP reset)
+  local u1, u2 = socket.udp(), socket.udp()
+  assert(u1:setsockname('127.0.0.1', 0)) assert(u2:setsockname('127.0.0.1', 0))
+  local _, u2port = u2:getsockname()
+  local dead = socket.udp() dead:setsockname('127.0.0.1', 0)
+  local _, deadport = dead:getsockname()
+  dead:close()
+  u1:sendto('nobody', '127.0.0.1', deadport)
+  socket.sleep(0.05)
+  u2:settimeout(2) u1:settimeout(2)
+  assert(u1:sendto('', '127.0.0.1', u2port) == 0)
+  local empty, eip, eport = u2:receivefrom()
+  assert(empty == '' and eip == '127.0.0.1' and eport > 0, 'empty datagram: ' .. tostring(eip))
+  assert(u2:sendto('back', eip, eport))
+  assert(u1:receive() == 'back', 'socket survives an ICMP port unreachable')
+  u1:close() u2:close()
 
   -- connecting to a closed port fails instead of hanging
   local refused = socket.tcp()

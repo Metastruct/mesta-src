@@ -9,7 +9,8 @@ on:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  # never cancel a run on next halfway: its last job deletes and recreates the nightly release
+  cancel-in-progress: ${{ github.ref != 'refs/heads/next' }}
 
 permissions:
   contents: read
@@ -55,6 +56,8 @@ jobs:
           cmake -S engine/lovr -B build -D LOVR_VERSION_HASH=$("${{ github.sha }}".Substring(0, 6))
           cmake --build build --config Release --parallel
       - name: Tests
+        # cmd waits for lovr.exe (a GUI-subsystem program in Release) and sees its exit code; pwsh would not
+        shell: cmd
         run: build\Release\lovr.exe game --test all
       - name: Package
         shell: bash
@@ -66,6 +69,9 @@ jobs:
           echo "${GITHUB_SHA::7}" > dist/mesta/game/BUILD
           printf '@echo off\r\nrem Starts mesta and joins the public test server (see game\\cfg\\client_defaults.cfg).\r\nrem Extra options work too, e.g.  mesta.bat +name yourname  or  mesta.bat +connect localhost\r\nstart "" "%%~dp0lovr.exe" "%%~dp0game" %%*\r\n' > dist/mesta/mesta.bat
           cp README.md dist/mesta/README.md
+          sh tools/collect_licenses.sh dist/mesta/licenses
+          # the MSVC runtime, so a fresh Windows install or VM doesn't need the VC++ redistributable
+          for f in vcruntime140.dll vcruntime140_1.dll msvcp140.dll; do cp "/c/Windows/System32/$f" dist/mesta/ || true; done
           cd dist && 7z a -tzip -mx=7 ../mesta-windows.zip mesta > /dev/null
       - uses: actions/upload-artifact@v7
         with:
@@ -101,6 +107,7 @@ jobs:
           printf '#!/bin/sh\n# Starts mesta and joins the public test server. Extra options work too: ./mesta.sh +name yourname\ncd "$(dirname "$0")" && exec ./lovr game "$@"\n' > dist/mesta/mesta.sh
           chmod +x dist/mesta/mesta.sh dist/mesta/lovr
           cp README.md dist/mesta/README.md
+          sh tools/collect_licenses.sh dist/mesta/licenses
           tar -C dist -czf mesta-linux-x86_64.tar.gz mesta
       - uses: actions/upload-artifact@v7
         with:

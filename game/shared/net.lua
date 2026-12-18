@@ -154,7 +154,7 @@ function net.Start(name, unreliable)
   if not id then
     error(string.format('Call util.AddNetworkString(%q) before net.Start', tostring(name)), 2)
   end
-  if hook then hook.Run('net.Start', name, unreliable) end
+  if net.need_hooks and hook then hook.Run('net.Start', name, unreliable) end
   writer:reset()
   writer:u8(net.transport and net.transport.header or 0)
   writer:u16(id)
@@ -236,13 +236,13 @@ end
 
 function net.ReadUInt(bits)
   checkReading()
-  local n = bytesFor(bits)
+  local n, b = bytesFor(bits)
   local v, mul = 0, 1
   for _ = 1, n do
     v = v + reader:u8() * mul
     mul = mul * 256
   end
-  return v
+  return v % (2 ^ b) -- a peer can't send values outside the bit range
 end
 
 function net.WriteInt(v, bits)
@@ -253,10 +253,9 @@ function net.WriteInt(v, bits)
 end
 
 function net.ReadInt(bits)
-  local n, b = bytesFor(bits)
+  local _, b = bytesFor(bits)
   local v = net.ReadUInt(b)
-  local top = 2 ^ (n * 8)
-  if v >= top / 2 then v = v - top end
+  if v >= 2 ^ (b - 1) then v = v - 2 ^ b end
   return v
 end
 
@@ -280,7 +279,9 @@ function net.ReadString() checkReading() return reader:str() end
 
 function net.WriteData(s, len)
   checkStarted()
-  len = len or #s
+  s = tostring(s)
+  len = math.min(math.floor(tonumber(len) or #s), #s)
+  if len < 0 or len > 65535 then error('net.WriteData: length must be 0..65535', 2) end
   writer:u16(len)
   writer:raw(s, len)
 end
@@ -320,9 +321,12 @@ end
 net.WriteEntity, net.ReadEntity = net.WritePlayer, net.ReadPlayer
 
 -- typed values (WriteType / WriteTable), like GMod: nil, string, number, table, bool, vector, color
+local readTable -- defined below WriteTable
 local T_NIL, T_STRING, T_NUMBER, T_TABLE, T_BOOL, T_VECTOR, T_COLOR = 0, 4, 3, 5, 1, 10, 255
 
-local function isColor(v) return type(v) == 'table' and v.r ~= nil and v.g ~= nil and v.b ~= nil end
+-- only real Color() objects (lib/log.lua gives them a metatable) are sent as colors; other tables as tables
+local COLOR_META = require('lib.log').ColorMeta
+local function isColor(v) return type(v) == 'table' and getmetatable(v) == COLOR_META end
 
 function net.WriteType(v)
   local t = type(v)
@@ -341,36 +345,65 @@ function net.ReadType(typeid)
   elseif typeid == T_STRING then return net.ReadString()
   elseif typeid == T_NUMBER then return net.ReadDouble()
   elseif typeid == T_BOOL then return net.ReadBool()
-  elseif typeid == T_TABLE then return net.ReadTable()
+  elseif typeid == T_TABLE then return readTable()
   elseif typeid == T_VECTOR then return net.ReadVector()
   elseif typeid == T_COLOR then return net.ReadColor()
   end
   error('net.ReadType: unknown type id ' .. tostring(typeid), 2)
 end
 
-function net.WriteTable(tab, depth)
-  depth = (depth or 0) + 1
-  if depth > 32 then error('net.WriteTable: table nested too deep (cycle?)', 2) end
+local MAX_DEPTH = 32
+
+local function writeTable(tab, depth)
+  if depth > MAX_DEPTH then error('net.WriteTable: table nested too deep (cycle?)', depth + 2) end
   for k, v in pairs(tab) do
+    net.WriteType(k)
     if type(v) == 'table' and not isColor(v) then
-      net.WriteType(k)
       net.WriteUInt(T_TABLE, 8)
-      net.WriteTable(v, depth)
+      writeTable(v, depth + 1)
     else
-      net.WriteType(k)
       net.WriteType(v)
     end
   end
   net.WriteType(nil)
 end
 
-function net.ReadTable()
+-- GMod signature: WriteTable(tab, sequential). sequential = only the array part, without keys.
+function net.WriteTable(tab, sequential)
+  checkStarted()
+  if sequential then
+    net.WriteUInt(#tab, 32)
+    for i = 1, #tab do net.WriteType(tab[i]) end
+  else
+    writeTable(tab, 1)
+  end
+end
+
+local readDepth = 0
+function readTable()
+  readDepth = readDepth + 1
+  if readDepth > MAX_DEPTH then readDepth = 0 error('net.ReadTable: table nested too deep', 3) end
   local tab = {}
   while true do
     local k = net.ReadType()
-    if k == nil then return tab end
+    if k == nil then break end
     tab[k] = net.ReadType()
   end
+  readDepth = readDepth - 1
+  return tab
+end
+
+function net.ReadTable(sequential)
+  checkReading()
+  if sequential then
+    local n = net.ReadUInt(32)
+    if n > reader:remaining() then error('net.ReadTable: bad length', 2) end
+    local tab = {}
+    for i = 1, n do tab[i] = net.ReadType() end
+    return tab
+  end
+  readDepth = 0
+  return readTable()
 end
 
 return net

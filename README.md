@@ -34,8 +34,10 @@ Download the latest automatic build from the [nightly release](https://github.co
   Extract it and run `./mesta.sh`.
 
 It joins `meta3.duckdns.org:27016` on start. Open the console with `` ` `` or F1 and type `name yourname` to set your name,
-`connect host[:port]` to join another server. A Vulkan capable GPU is needed. The builds are unsigned, so Windows may warn
-before running them. The nightly release is rebuilt by GitHub Actions on every push to `next`
+`connect host[:port]` to join another server. A Vulkan capable GPU is needed. In a VM that means GPU passthrough or a
+hypervisor with Vulkan support for the guest (Hyper-V, VirtualBox and VMware usually don't offer it); a separate Windows
+user account works on any PC. The Windows zip includes the MSVC runtime and the third-party license texts (`licenses/`).
+The builds are unsigned, so Windows may warn before running them. The nightly release is rebuilt by GitHub Actions on every push to `next`
 (see `.github/workflows/build.yml`), which also runs the tests and a server smoke test on Linux.
 
 ## Layout (monorepo)
@@ -119,7 +121,8 @@ Remote Lua, like GMod:
 
 - `lua_run_cl <code>` runs Lua on the client.
 - `lua_run <code>` on the client runs Lua on the server and prints what it returns as JSON, plus anything it printed.
-  It works only when the server's `rcon_password` is set and yours matches; 5 wrong passwords lock you out for a minute.
+  It works only when the server's `rcon_password` is set and yours matches. 5 wrong passwords lock that IP out for a minute
+  (also across reconnects), and more than 20 wrong passwords a minute from anyone lock out everyone; `rcon` shares the limit.
   In the code, `me` is your player. On the server console `lua_run` runs locally.
 
 Sockets: `require 'socket'` is a LuaSocket-compatible subset (`socket.tcp`, `socket.udp`, `socket.bind`, `socket.connect`,
@@ -176,7 +179,9 @@ GMod-style libraries:
   `net.Receive(name, fn(len, ply))`, `net.ReceiveSafe(name, fn, keepOnError)` (receiver is dropped when it errors or leaves data unread),
   `net.BytesLeft`, `net.BytesWritten`. Hooks: `netincoming` (return false to drop), and `net.Start` / `net.Send` / `net.Broadcast` /
   `net.SendOmit` / `net.SendToServer` when `net.need_hooks = true`. Unlike GMod, values are byte aligned and a message can be up to 64 KB.
-  The server sends the name table to clients when they join and whenever a name is added.
+  The server sends the name table to clients when they join and whenever a name is added. Add names at load time: a name
+  added later is announced reliably, so an unreliable message sent right after it can arrive first and be dropped.
+  `net.WriteTable(t, true)` / `net.ReadTable(true)` send only the array part, like GMod's `sequential` flag.
 - `SetupLights` client hook: add point lights for the frame (`lights[#lights + 1] = { x, y, z, color = {r, g, b}, intensity, range }`, 8 max).
 
 Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show up in `models`. Set face blend shapes with
@@ -197,7 +202,9 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
 The public test server runs on `meta3.duckdns.org` (Debian), as the `srcds` user's systemd user service, with linger enabled:
 
 - Game: UDP 27016. HTTP downloads (`addons/` and `assets/` only, for the future `sv_downloadurl`): nginx on TCP 27016.
-- Install or update from the dev machine (Windows OpenSSH; the Git Bash ssh doesn't use the Windows ssh-agent):
+- Install or update from the dev machine (Windows OpenSSH; the Git Bash ssh doesn't use the Windows ssh-agent).
+  The installer expects a branch called `main`; in a clone of the public repo (branch `next`) run `git branch -f main next` first.
+  Root runs the installer from its own temporary clone, never from the srcds-owned checkout.
 
   ```powershell
   git bundle create $env:TEMP\mesta.bundle HEAD main
@@ -209,7 +216,7 @@ The public test server runs on `meta3.duckdns.org` (Debian), as the `srcds` user
   (`tools/build_server_linux.sh`, which applies `engine/patches/*.patch`), writes `game/cfg/server.cfg` with a random
   `rcon_password` on the first install (not in git), installs `tools/deploy/mesta.service` and the nginx site.
 - Manage it: `ssh root@meta3.duckdns.org systemctl --user -M srcds@ status mesta` (or `restart`, `stop`);
-  logs in `~srcds/mesta/logs/server.console.log` and `journalctl --user -M srcds@ -u mesta`.
+  logs in `~srcds/mesta/logs/server.console.log` and `journalctl _SYSTEMD_USER_UNIT=mesta.service` (as root).
 - Admin: copy `rcon_password` from `~srcds/mesta/game/cfg/server.cfg` into your client (`rcon_password ...`), then use `lua_run` / `rcon`.
 
 ## Ideas / roadmap (notes to continue later)
@@ -265,9 +272,10 @@ Far future:
   occlusion, reflections and reverb from the level geometry.
 - **Native Lua modules**: LÖVR already loads C modules placed next to the executable (`require 'foo'` finds `foo.dll`/`foo.so`),
   and its CMake takes plugins from `LOVR_PLUGINS`. Sockets don't need one any more (`require 'socket'`, pure FFI, see above).
-  - Async HTTP for GMod-style `HTTP{...}` and `http.Fetch(url, onSuccess, onFailure)` / `http.Post`: plain HTTP can be built on
-    the non-blocking `socket` module, polled every frame or tick; HTTPS needs TLS (luajitsocket's `ljtls.lua` is client only and
-    unfinished by its author's account) or [Lua-cURLv3](https://github.com/Lua-cURL/Lua-cURLv3) via the curl multi interface.
+  - Async HTTP for GMod-style `HTTP{...}` and `http.Fetch(url, onSuccess, onFailure)` / `http.Post`: LÖVR already builds its
+    [lovr-http](https://github.com/bjornbytes/lovr-http) plugin (libcurl, HTTPS included; `require 'http'`), but its requests block,
+    so run them on a `lovr.thread` and deliver results through a channel polled every frame or tick.
+    [Lua-cURLv3](https://github.com/Lua-cURL/Lua-cURLv3) with the curl multi interface is the alternative.
   - SQLite database access for the server and the client (lsqlite3 or LuaJIT FFI), e.g. for persistent player data and settings,
     with GMod's `sql.Query` API.
 - **`act` console command** like GMod's (`act dance`, `act wave`, ...): play a gesture animation on your playermodel, networked to
@@ -291,4 +299,5 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
   submitted by qubodup on [OpenGameArt](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone), CC0;
   originally Freesound pack [10338](https://freesound.org/people/Fantozzi/packs/10338/).
 - `game/lib/thirdparty/ljsocket/`: [luajitsocket](https://github.com/CapsAdmin/luajitsocket) by Elias Hogstvedt (CapsAdmin), MIT.
-- LÖVR is MIT licensed. The sky shaders and the other sounds are made in this repo (procedural).
+- LÖVR is MIT licensed; [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) lists every library a build ships and its license
+  (their license texts go into `licenses/` in the release packages). The sky shaders and the other sounds are made in this repo (procedural).

@@ -45,14 +45,32 @@ uid=$(id -u "$user")
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "/run/user/$uid/bus" ] && break; sleep 1; done
 as_user mkdir -p "$home/.config/systemd/user"
 as_user cp "$dir/tools/deploy/mesta.service" "$home/.config/systemd/user/mesta.service"
-chmod +x "$dir/tools/run_server.sh"
+as_user chmod +x "$dir/tools/run_server.sh"
 systemctl --user -M "$user@" daemon-reload
 systemctl --user -M "$user@" enable mesta.service
 systemctl --user -M "$user@" restart mesta.service
 
-# nginx downloads on TCP 27016
+# nginx downloads on TCP 27016. The config comes from this script, not from the checkout: the checkout belongs to
+# $user, and rcon (deliberately Lua RCE as $user) must not be able to put config into root-run nginx.
+# Keep it in sync with tools/deploy/nginx-mesta.conf (the readable copy).
 if command -v nginx >/dev/null; then
-  cp "$dir/tools/deploy/nginx-mesta.conf" /etc/nginx/sites-available/mesta
+  chmod o+x "$home" # nginx (www-data) has to pass through the home directory to reach game/addons
+  cat > /etc/nginx/sites-available/mesta <<NGINX
+# HTTP for the mesta server (written by install_server.sh): addon and asset files for sv_downloadurl only.
+server {
+    listen 27016;
+    listen [::]:27016;
+    server_name _;
+    root $dir/game;
+    autoindex off;
+    disable_symlinks on;
+    location = / { default_type text/plain; return 200 "mesta server downloads\n"; }
+    location /addons/ { try_files \$uri =404; }
+    location /assets/ { try_files \$uri =404; }
+    location ~ /\. { deny all; }
+    location / { return 404; }
+}
+NGINX
   ln -sf /etc/nginx/sites-available/mesta /etc/nginx/sites-enabled/mesta
   nginx -t && systemctl reload nginx
 fi

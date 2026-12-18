@@ -156,11 +156,19 @@ local function onConnect(peer)
     peer:disconnect_later(1)
     return
   end
+  -- one host can't take every slot: at most 4 connections per IP (ENet allows thousands)
+  local ip = tostring(peer):match('^(.*):%d+$') or tostring(peer)
+  local same = 0
+  for _, o in pairs(sv.players) do if o.ip == ip then same = same + 1 end end
+  if same >= 4 then
+    peer:disconnect_later(1)
+    return
+  end
   peer:timeout(32, 5000, 15000)
   local p = {
     id = id, peer = peer, name = 'player' .. id, model = 'cosmicperson', ready = false,
     cmds = {}, lastSeq = 0, weapon = 1, health = 100, nextFire = 0, simTime = 0,
-    voiceUntil = 0, kills = 0, deaths = 0, joinTime = sv.time,
+    voiceUntil = 0, kills = 0, deaths = 0, joinTime = sv.time, ip = ip, cmdBudget = 8,
   }
   sv.players[id] = p
   con.printf('client %d connecting from %s', id, tostring(peer))
@@ -371,16 +379,38 @@ local function runCmd(p, cmd, dt)
   p.attackHeld = attack
 end
 
+-- untrusted floats: NaN/inf would end up in the player's position and in everyone's snapshots
+local function finite(v, lo, hi, default)
+  if v ~= v or v == math.huge or v == -math.huge then return default end
+  if lo and v < lo then return lo end
+  if hi and v > hi then return hi end
+  return v
+end
+
+-- token bucket flood limit per player and kind: burst, then rate per second
+local function allow(p, kind, burst, rate)
+  p.limits = p.limits or {}
+  local b = p.limits[kind]
+  if not b then b = { tokens = burst, t = sv.time } p.limits[kind] = b end
+  b.tokens = math.min(burst, b.tokens + (sv.time - b.t) * rate)
+  b.t = sv.time
+  if b.tokens < 1 then return false end
+  b.tokens = b.tokens - 1
+  return true
+end
+
 local function onCmds(p, r)
   local n = r:u8()
   for _ = 1, n do
     local cmd = proto.readCmd(r)
-    if cmd.seq > p.lastSeq then
+    cmd.yaw = finite(cmd.yaw, nil, nil, 0) % (2 * math.pi)
+    cmd.pitch = finite(cmd.pitch, -1.57, 1.57, 0)
+    cmd.viewTick = finite(cmd.viewTick, 0, nil, 0)
+    if cmd.seq > p.lastSeq and #p.cmds < 64 then -- seq only grows, so the queue stays sorted
       p.cmds[#p.cmds + 1] = cmd
       p.lastSeq = cmd.seq
     end
   end
-  table.sort(p.cmds, function(a, b) return a.seq < b.seq end)
 end
 
 ---------------------------------------------------------------------------
@@ -393,6 +423,7 @@ handlers[proto.C_CMD] = onCmds
 handlers[proto.C_CHAT] = function(p, r)
   local text = r:str():gsub('[%c]', ''):sub(1, 200)
   if text == '' then return end
+  if not allow(p, 'chat', 5, 1) then msgPrint(p, 'You are sending messages too fast') return end
   local replaced = hook.Run('PlayerSay', p, text)
   if replaced == '' or replaced == false then return end
   if type(replaced) == 'string' then text = replaced end
@@ -403,6 +434,8 @@ end
 handlers[proto.C_VOICE] = function(p, r)
   local seq = r:u16()
   local payload = r:rest()
+  -- one 20 ms mu-law frame is 320 bytes; drop oversized or too frequent packets instead of relaying them to everyone
+  if #payload > 640 or not allow(p, 'voice', 25, 60) then return end
   p.voiceUntil = sv.time + 0.25
   local msg = W:reset():u8(proto.S_VOICE):u16(p.id):u16(seq):raw(payload):tostring()
   local range = voiceRange:num()
@@ -420,6 +453,7 @@ end
 
 handlers[proto.C_SETINFO] = function(p, r)
   local key, value = r:str(), r:str()
+  if not allow(p, 'setinfo', 5, 0.5) then return end
   if key == 'name' then
     local old = p.name
     p.name = sanitizeName(value)
@@ -444,12 +478,15 @@ end
 
 handlers[proto.C_RCON] = function(p, r)
   local pass, cmd = r:str(), r:str()
-  if rconPassword.value == '' or pass ~= rconPassword.value then
-    msgPrint(p, 'Bad rcon password')
-    con.printf('bad rcon from %s', p.name)
+  local ok, why = require('server.admin').checkPassword(p, pass) -- shared lockout with lua_run
+  if not ok then
+    msgPrint(p, 'rcon: ' .. why)
+    con.printf('refused rcon from %s: %s', p.name, why)
     return
   end
-  con.printf('rcon from %s: %s', p.name, cmd)
+  -- don't write passwords into logs/journald
+  local shown = cmd:find('rcon_password', 1, true) and '(command with rcon_password, not logged)' or cmd
+  con.printf('rcon from %s: %s', p.name, shown)
   rconCapture = {}
   con.exec(cmd, 'rcon')
   local out = table.concat(rconCapture, '\n')
@@ -488,6 +525,7 @@ local function onReceive(peer, data)
   sv.stats.inBytes = sv.stats.inBytes + #data
   local p = sv.players[peer:index()]
   if not p then return end
+  if #data > 65536 then return end -- nothing legitimate is this big (net messages cap at 64 KB)
   local r = proto.reader(data)
   local ok, err = pcall(function()
     local t = r:u8()
@@ -551,15 +589,27 @@ local function simulate(dt)
 
   for _, p in pairs(sv.players) do
     if p.ready then
-      -- run queued commands (bounded so a flood can't speedhack)
-      local budget = 8
-      while #p.cmds > 0 and budget > 0 do
-        local cmd = table.remove(p.cmds, 1)
+      -- run queued commands. Each runs a full tick, so each costs one unit of a budget that refills by one per tick:
+      -- on average one command per tick (no speedhack), with up to 8 at once to catch up after a lag spike
+      p.cmdBudget = math.min(8, p.cmdBudget + 1)
+      local n = 0
+      while n < #p.cmds and p.cmdBudget >= 1 do
+        n = n + 1
+        local cmd = p.cmds[n]
         runCmd(p, cmd, dt)
         p.lastProcessed = cmd.seq
-        budget = budget - 1
+        p.cmdBudget = p.cmdBudget - 1
+      end
+      if n > 0 then
+        local rest = {}
+        for i = n + 1, #p.cmds do rest[#rest + 1] = p.cmds[i] end
+        p.cmds = rest
       end
       if #p.cmds > 16 then p.cmds = {} end
+    elseif sv.time - p.joinTime > 15 then
+      -- connected but never finished the handshake: free the slot
+      p.joinTime = math.huge
+      p.peer:disconnect_later(0)
 
       if p.state.dead and p.respawnAt and forceRespawn:num() > 0 and sv.time >= p.respawnAt + forceRespawn:num() then
         p.respawnAt = nil

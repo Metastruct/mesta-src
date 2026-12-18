@@ -13,8 +13,25 @@ local admin = {}
 util.AddNetworkString('mesta_lua_run')
 util.AddNetworkString('mesta_lua_result')
 
+-- Brute force protection, shared by lua_run and rcon: 5 wrong passwords lock that IP out for a minute
+-- (kept across reconnects), and more than 20 wrong passwords a minute from anywhere lock everyone out.
 local MAX_FAILS, LOCKOUT = 5, 60
-local fails = {}   -- player -> { count, untilTime }
+local GLOBAL_FAILS = 20
+local fails = {}   -- ip -> { count, untilTime }
+local global = { count = 0, windowStart = 0, untilTime = 0 }
+
+local function ipOf(p)
+  local addr = p.peer and tostring(p.peer) or tostring(p)
+  return (addr:match('^(.*):%d+$')) or addr
+end
+
+-- constant time string compare
+local function same(a, b)
+  if #a ~= #b then return false end
+  local diff = 0
+  for i = 1, #a do diff = bit.bor(diff, bit.bxor(a:byte(i), b:byte(i))) end
+  return diff == 0
+end
 
 local function now() return lovr.timer.getTime() end
 
@@ -32,37 +49,42 @@ function admin.runLua(code, env)
     out[#out + 1] = table.concat(parts, '\t')
     oldPrint(...)
   end
-  local res = { xpcall(fn, function(e)
+  local function pack(...) return select('#', ...), { ... } end
+  local count, res = pack(xpcall(fn, function(e)
     -- traceback of the user's code only, not the net/server frames below it
     local tb = debug.traceback(tostring(e), 2)
     local cut = tb:find('\n[^\n]*in function .xpcall.')
     return cut and tb:sub(1, cut - 1) or tb
-  end) }
+  end))
   _G.print = oldPrint
-  local ok = table.remove(res, 1)
-  local n = 0
-  for k in pairs(res) do if type(k) == 'number' and k > n then n = k end end
   local results = {}
-  for i = 1, n do results[i] = res[i] end
-  results.n = nil
-  return ok, results, table.concat(out, '\n'), n
+  for i = 2, count do results[i - 1] = res[i] end -- keeps nil holes in place
+  return res[1], results, table.concat(out, '\n'), count - 1
 end
 
-local function checkPassword(p, pass)
-  local f = fails[p]
-  if f and f.untilTime and now() < f.untilTime then return false, 'locked out, try again later' end
+-- returns true, or false and the reason. Used by lua_run and rcon.
+function admin.checkPassword(p, pass)
+  local t = now()
+  local ip = ipOf(p)
+  local f = fails[ip]
+  if f and f.untilTime and t < f.untilTime then return false, 'locked out, try again later' end
+  if t < global.untilTime then return false, 'too many wrong passwords, try again later' end
   local expected = con.vars.rcon_password and con.vars.rcon_password.value or ''
-  if expected == '' then return false, 'lua_run is disabled (server rcon_password is empty)' end
-  if pass ~= expected then
+  if expected == '' then return false, 'disabled (the server has no rcon_password)' end
+  if not same(tostring(pass or ''), expected) then
     f = f or { count = 0 }
     f.count = f.count + 1
-    if f.count >= MAX_FAILS then f.untilTime, f.count = now() + LOCKOUT, 0 end
-    fails[p] = f
+    if f.count >= MAX_FAILS then f.untilTime, f.count = t + LOCKOUT, 0 end
+    fails[ip] = f
+    if t - global.windowStart > 60 then global.windowStart, global.count = t, 0 end
+    global.count = global.count + 1
+    if global.count > GLOBAL_FAILS then global.untilTime, global.count = t + LOCKOUT, 0 end
     return false, 'bad rcon_password'
   end
-  fails[p] = nil
+  fails[ip] = nil
   return true
 end
+local checkPassword = admin.checkPassword
 
 net.ReceiveSafe('mesta_lua_run', function(len, p)
   local requestId = net.ReadUInt(32)
@@ -94,6 +116,5 @@ end, true)
 -- server console: GMod's name for running Lua
 con.cmd('lua_run', function(args, rest) con.runLua(rest, con.luaenv) end, 'lua_run <code>: run Lua on the server')
 
-hook.Add('PlayerDisconnected', 'admin_lua_run', function(p) fails[p] = nil end)
 
 return admin

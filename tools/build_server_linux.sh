@@ -1,13 +1,19 @@
 #!/bin/sh
 # Build a headless LÖVR for the dedicated server (Linux). No window, graphics, audio or headset.
-# Needs: git, cmake, a C compiler (gcc/clang), make or ninja, and X11 headers even though no window opens
+# Needs: git, cmake, a C compiler (gcc/clang), make or ninja, libcurl headers (the lovr-http plugin), and X11 headers even though no window opens
 # (LÖVR's platform layer links them; GLFW is used because the native xcb backend doesn't compile on dev):
-#   apt install libx11-dev libx11-xcb-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
+#   apt install libcurl4-openssl-dev libx11-dev libx11-xcb-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
 #     libxcb1-dev libxcb-xkb-dev libxcb-xinput-dev libxkbcommon-dev libxkbcommon-x11-dev
 # usage: tools/build_server_linux.sh [jobs]
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 src="$root/engine/lovr"
+# undo our engine patches first, so a changed engine commit checks out cleanly (they are applied again below)
+if [ -d "$src/.git" ] || [ -f "$src/.git" ]; then
+  for patch in "$root"/engine/patches/*.patch; do
+    [ -f "$patch" ] && git -C "$src" apply -R --check "$patch" 2>/dev/null && git -C "$src" apply -R "$patch"
+  done
+fi
 git -C "$root" submodule update --init engine/lovr
 git -C "$src" submodule update --init --recursive
 # local fixes for the engine (engine/patches/*.patch), applied once

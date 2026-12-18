@@ -97,6 +97,19 @@ function log.enabled(channel, level)
   return false
 end
 
+-- a partial Msg() line is flushed before any other console line, and once per frame/tick
+do
+  local conPrint = con.print
+  con.print = function(...)
+    if #pending > 0 then flushLine() end
+    return conPrint(...)
+  end
+  if hook then
+    hook.Add('Think', 'log_flush', log.flush)
+    hook.Add('Tick', 'log_flush', log.flush)
+  end
+end
+
 -- named logger
 function log.new(channel)
   local l = { channel = channel }
@@ -115,6 +128,10 @@ end
 
 -- GMod globals
 Msg, MsgN, MsgC, ErrorNoHalt = log.Msg, log.MsgN, log.MsgC, log.ErrorNoHalt
-function Color(r, g, b, a) return { r = r, g = g, b = b, a = a or 255, r, g, b, a or 255 } end
+log.ColorMeta = { __tostring = function(c) return string.format('%d %d %d %d', c.r, c.g, c.b, c.a) end }
+function Color(r, g, b, a)
+  return setmetatable({ r = r, g = g, b = b, a = a or 255, r, g, b, a or 255 }, log.ColorMeta)
+end
+IsColor = function(v) return getmetatable(v) == log.ColorMeta end
 
 return log

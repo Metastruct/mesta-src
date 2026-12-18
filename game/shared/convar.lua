@@ -154,7 +154,8 @@ function con.exec(line, source)
   local trimmed = line:match('^%s*(.-)%s*$')
   if trimmed == '' then return end
   local head = trimmed:match('^(%S+)')
-  if head == 'lua' or head == '=' or trimmed:sub(1, 1) == '=' or head == 'lua_sv' or head == 'rcon' then
+  if head == 'lua' or head == '=' or trimmed:sub(1, 1) == '=' or head == 'lua_sv' or head == 'rcon'
+    or head == 'lua_run' or head == 'lua_run_cl' then
     return con.execOne(trimmed, source)
   end
   for _, stmt in ipairs(statements(line)) do

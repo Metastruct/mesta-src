@@ -1,0 +1,23 @@
+# Third-party software in mesta builds
+
+The license texts are in this folder (`licenses/` in the release zip / tarball). Game assets (models, sounds, textures,
+fonts in `game/assets`) are credited one by one in the `.json` file next to each asset.
+
+| Component | Used for | License |
+|---|---|---|
+| [LÖVR](https://github.com/bjornbytes/lovr) | engine (`lovr.exe` / `lovr`) | MIT |
+| [LuaJIT](https://luajit.org) | Lua runtime (`luajit.dll`) | MIT |
+| [Jolt Physics](https://github.com/jrouwe/JoltPhysics) and [joltc](https://github.com/amerkoleci/joltc) | physics (linked into lovr) | MIT |
+| [GLFW](https://www.glfw.org) | window and input (`glfw3.dll`) | zlib |
+| [msdfgen](https://github.com/Chlumsky/msdfgen) | font rendering (`msdfgen.dll`) | MIT |
+| [OpenXR SDK loader](https://github.com/KhronosGroup/OpenXR-SDK) | VR headsets (`openxr_loader.dll`) | Apache-2.0 |
+| [Steam Audio](https://github.com/ValveSoftware/steam-audio) | spatial audio (`phonon.dll`) | Apache-2.0 |
+| [glslang](https://github.com/KhronosGroup/glslang) | shader compiler (linked into lovr) | BSD-3-Clause and others (see glslang.txt) |
+| [jsmn](https://github.com/zserge/jsmn) | glTF/JSON parsing (linked into lovr) | MIT |
+| [lovr-http](https://github.com/bjornbytes/lovr-http) | HTTP(S) requests (`http.dll`; uses the system libcurl on Linux, WinINet on Windows) | MIT |
+| [lua-enet](https://github.com/leafo/lua-enet) and [ENet](http://enet.bespin.org) | networking (`enet.dll`) | MIT |
+| [luajitsocket](https://github.com/CapsAdmin/luajitsocket) | `require 'socket'` (`game/lib/thirdparty/ljsocket`) | MIT |
+| [Varela Round](https://fonts.google.com/specimen/Varela+Round) | LÖVR's default font (embedded) | SIL Open Font License 1.1 |
+| Microsoft Visual C++ runtime | `vcruntime140*.dll`, `msvcp140.dll` in the Windows zip | Microsoft Visual Studio redistributable files |
+
+lua-enet and ENet have no license file in the LÖVR tree. Both are MIT: lua-enet by Leaf Corcoran, ENet by Lee Salzman.
