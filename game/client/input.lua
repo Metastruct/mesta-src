@@ -19,10 +19,10 @@ input.defaults = {
   space = '+jump', lshift = '+speed', lctrl = '+duck', e = '+use', r = '+reload',
   mouse1 = '+attack', mouse2 = '+attack2',
   ['1'] = 'slot1', ['2'] = 'slot2', ['3'] = 'slot3', ['4'] = 'slot4', ['5'] = 'slot5', ['6'] = 'slot6',
-  mwheelup = 'invprev', mwheeldown = 'invnext', q = 'lastinv',
-  t = 'messagemode', y = 'messagemode', v = '+voicerecord', tab = '+showscores',
+  mwheelup = 'invprev', mwheeldown = 'invnext', q = '+menu',
+  t = 'messagemode', y = 'messagemode', x = '+voicerecord', tab = '+showscores', f = 'flashlight',
   f3 = 'toggle thirdperson', f6 = 'toggle net_graph 0 1 2 3', f12 = 'screenshot',
-  k = 'kill', n = 'noclip',
+  k = 'kill', v = 'noclip', z = 'undo',
 }
 
 function input.resetBinds()

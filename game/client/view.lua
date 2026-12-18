@@ -115,7 +115,7 @@ cl.events.shot = function(shooter, ox, oy, oz, tx, ty, tz, hit)
   local mine = shooter == cl.myId
   if mine and not thirdperson:bool() then ox, oy, oz = view.muzzlePosition() end
   view.addTracer(ox, oy, oz, tx, ty, tz, hit, mine)
-  if not mine then
+  if not mine and hit ~= 3 then -- hit 3: a tool beam (toolgun), no gunshot
     sounds.play('shot', ox, oy, oz, 0.8)
   end
   if hit == 2 and mine then sounds.play('hit') end

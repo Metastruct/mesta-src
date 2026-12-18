@@ -98,15 +98,24 @@ powershell -File tools\run_client.ps1 +name yourname
 |---|---|
 | WASD, Space, Shift | move, jump, run |
 | Mouse1 / Mouse2 | attack / secondary (camera: hold to zoom, wheel changes zoom) |
-| 1-6, wheel, Q | HL2 weapon selector, last weapon |
+| 1-6, wheel | HL2 weapon selector |
+| Q | hold: tool menu (Tool Gun); tap: last weapon |
+| Z | undo your last spawned prop |
+| F | flashlight |
 | R | reload |
 | E | pick up / drop a prop (Mouse1 throws it, Mouse2 drops it) |
 | T / Y | chat |
-| V | push to talk (`voice_openmic 1` for open mic) |
+| V | noclip (`sbox_noclip`) |
+| X | push to talk (`voice_openmic 1` for open mic) |
 | Tab | scoreboard |
 | F3 / F6 / F12 | third person / net_graph / screenshot |
-| K / N | kill / noclip (noclip needs `sv_cheats 1`) |
+| K | kill |
 | ` or F1 | console; Esc frees the mouse |
+
+Binds saved in an older `config.cfg` keep their old keys; `binds_default` resets them to these.
+
+Tool Gun (slot 1, hold Q to pick a tool): Remover (removes props; aimed at a player, kills them), Prop Spawner
+(pick the prop in the menu's settings column; Z undoes), Weld (click two props, or a prop and then the world; right click unwelds).
 
 Physics gun (slot 1): hold Mouse1 on a prop to grab it, let go to drop it. While holding: hold R and move the mouse to rotate it,
 the wheel pushes it away or pulls it closer, Mouse2 freezes it in place. R on a frozen prop unfreezes it.
@@ -177,13 +186,19 @@ GMod-style libraries:
 - `hook.Add(event, id, fn)`, `hook.Remove`, `hook.Run`. Events: `Initialize`, `Think`, `Tick`, `PreDrawOpaque`, `PostDrawOpaque`, `HUDPaint`,
   `OnPlayerChat`, `PlayerBindPress(bind, key)` and `InputMouseApply(dx, dy)` (return true to swallow, like GMod) (client);
   `PlayerInitialSpawn`, `PlayerSpawn`, `PlayerDeath`, `PlayerHurt(victim, attacker, amount, health)`, `PlayerSay`,
-  `PlayerDisconnected`, `PlayerPickup(p, prop, mode)`, `PlayerDrop(p, prop, thrown)`, `Tick` (server).
+  `PlayerDisconnected`, `PlayerPickup(p, prop, mode)`, `PlayerDrop(p, prop, thrown)`, `PlayerNoClip(p, desired)`,
+  `PlayerSwitchFlashlight(p, enabled)`, `CanTool(p, trace, mode)` (return false to refuse, like GMod), `Tick` (server).
+- Players are GMod-style objects on the server (`FindMetaTable('Player')`): `ply:Nick()`, `ply:UserID()`, `ply:IsBot()`,
+  `ply:Alive()`, `ply:Health()`, `ply:GetPos()`, `ply:Kill()`, `ply:ChatPrint(text)`, `ply:SetMoveType(MOVETYPE_NOCLIP)` /
+  `ply:GetMoveType()` (`MOVETYPE_WALK`, `MOVETYPE_NOCLIP`).
 - Usercmds carry `mousex`, `mousey` (raw mouse movement this tick) and `wheel` (wheel clicks) besides buttons and view angles,
   like GMod's `CUserCmd`. A weapon can run server logic per usercmd with `OnCmd(p, cmd, dt, pressedButtons, sv)`
   (`game/addons/physgun` uses it).
 - Server addons get the server as the `SV` global: `SV.players`, `SV.props`, `SV.world`, `SV.grab` (carrying props,
   `server/grab.lua`), `SV.damage`, `SV.spawnPlayer`, `SV.addBot`, `SV.removePlayer`, `SV.rcon`, `SV.send`, `SV.broadcast`,
-  `SV.msgPrint`, `SV.chatAll`, `SV.findPlayer`.
+  `SV.msgPrint`, `SV.chatAll`, `SV.findPlayer`, and for props `SV.spawnProp(kind, size, x, y, z, opts)`, `SV.removeProp(prop)`,
+  `SV.weld(a, b)` (b = nil welds to the world), `SV.unweld(prop)`, `SV.propById(id)`, `SV.trace(p, cmd, range)` (what the view ray hits).
+  `sbox_maxprops` (80) limits props.
 - `timer.Simple(delay, fn)`, `timer.Create(name, delay, reps, fn)`, `timer.Remove`, `timer.Adjust`, `timer.Pause`, and the rest of the GMod API.
 - `net` (`shared/net.lua`), modeled on GMod's and Metastruct's net extension: `util.AddNetworkString` (server),
   `net.Start(name[, unreliable])`, `net.Write*`/`net.Read*` (String, UInt, Int, Bool, Bit, Float, Double, Data, Vector, Angle,

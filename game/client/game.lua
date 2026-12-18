@@ -373,11 +373,13 @@ handlers[proto.S_SNAPSHOT] = function(r)
   end
 
   local nprops = r:u16()
+  local seenProps = {}
   for _ = 1, nprops do
     local id, pflags, size = r:u16(), r:u8(), r:u8() / 100
     local kind = bit.band(pflags, proto.PROP_BALL)
     local s = { tick = tick, x = r:f32(), y = r:f32(), z = r:f32() }
     s.qx, s.qy, s.qz, s.qw = r:fx16(32767), r:fx16(32767), r:fx16(32767), r:fx16(32767)
+    seenProps[id] = true
     local pr = cl.props[id]
     if not pr then
       pr = { id = id, kind = kind == 1 and 'ball' or 'crate', size = size, snaps = {} }
@@ -401,6 +403,14 @@ handlers[proto.S_SNAPSHOT] = function(r)
     -- prediction collides with the newest known prop positions
     if pr.collider then
       pr.collider:setPose(s.x, s.y, s.z, quaternion.pack(s.qx, s.qy, s.qz, s.qw))
+    end
+  end
+  -- props the server removed (snapshots always list every prop)
+  for id, pr in pairs(cl.props) do
+    if not seenProps[id] then
+      if pr.collider then pr.collider:destroy() end
+      cl.props[id] = nil
+      if cl.held and cl.held.id == id then cl.held = nil end
     end
   end
 end
@@ -579,7 +589,7 @@ con.cmd('say', function(args, rest)
   send(W:reset():u8(proto.C_CHAT):str(rest):tostring())
 end, 'Send a chat message')
 con.cmd('kill', function() setInfo('cmd', 'kill') end, 'Suicide')
-con.cmd('noclip', function() setInfo('cmd', 'noclip') end, 'Fly (needs sv_cheats 1)')
+con.cmd('noclip', function() setInfo('cmd', 'noclip') end, 'Toggle flying through walls (V; sbox_noclip)')
 con.cmd('rcon', function(args, rest)
   if cl.state ~= 'connected' then return con.print('not connected') end
   send(W:reset():u8(proto.C_RCON):str(rconPassword.value):str(rest):tostring())

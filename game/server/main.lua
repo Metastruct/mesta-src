@@ -30,6 +30,7 @@ local maxplayers = con.var({ name = 'sv_maxplayers', default = 32, help = 'Max p
 local snaprate = con.var({ name = 'sv_snapshotrate', default = 0, help = 'Snapshots per second (0 = every tick)' })
 local lagcomp = con.var({ name = 'sv_lagcompensation', default = 1, help = 'Rewind players for hitscan' })
 local maxunlag = con.var({ name = 'sv_maxunlag', default = 1, help = 'Max seconds of lag compensation' })
+local maxprops = con.var({ name = 'sbox_maxprops', default = 80, min = 0, max = 400, help = 'Max physics props on the server (level props included)' })
 local voiceRange = con.var({ name = 'sv_voice_range', default = 0, help = 'Voice range in meters (0 = everyone hears everyone)' })
 local rconPassword = con.var({ name = 'rcon_password', default = '', help = 'Password for rcon (empty = disabled)' })
 local respawnTime = con.var({ name = 'sv_respawn_time', default = 1, help = 'Seconds before you can respawn (press jump)' })
@@ -86,25 +87,82 @@ end)
 ---------------------------------------------------------------------------
 -- world / props
 ---------------------------------------------------------------------------
+-- prop ids are never reused (until they wrap at 65535), so clients never mistake a new prop for an old one
+local nextPropId = 0
+
+-- spawn a physics prop. kind 'crate' | 'ball', size in meters (0.1 - 2.5). Returns the prop or nil, error.
+-- opts: spawn (respawn point when it falls out of the world; without one it is removed), owner (player)
+function sv.spawnProp(kind, size, x, y, z, opts)
+  opts = opts or {}
+  if #sv.props >= maxprops:int() then return nil, 'prop limit reached (sbox_maxprops)' end
+  size = util.clamp(tonumber(size) or 0.8, 0.1, 2.5)
+  kind = kind == 'ball' and 'ball' or 'crate'
+  local c
+  if kind == 'ball' then
+    c = sv.world:newSphereCollider(x, y, z, size / 2)
+  else
+    c = sv.world:newBoxCollider(x, y, z, size, size, size)
+  end
+  c:setTag('prop')
+  c:setMass(20 * size ^ 3 + 2)
+  c:setFriction(0.8)
+  c:setRestitution(0.2)
+  c:setLinearDamping(0.05)
+  c:setAngularDamping(0.1)
+  repeat nextPropId = nextPropId % 65535 + 1 until not sv.propById(nextPropId)
+  local pr = { id = nextPropId, kind = kind, size = size, collider = c, spawn = opts.spawn, owner = opts.owner, welds = {} }
+  c:setUserData(pr)
+  sv.props[#sv.props + 1] = pr
+  return pr
+end
+
+function sv.propById(id)
+  for _, pr in ipairs(sv.props) do if pr.id == id then return pr end end
+end
+
+-- weld two props together, or a prop to the world (b = nil). Returns the joint.
+function sv.weld(a, b)
+  if a == b then return nil, 'same prop' end
+  local joint = lovr.physics.newWeldJoint(b and b.collider or nil, a.collider)
+  local w = { joint = joint, a = a, b = b }
+  a.welds[#a.welds + 1] = w
+  if b then b.welds[#b.welds + 1] = w end
+  return joint
+end
+
+-- remove every weld on a prop; returns how many
+function sv.unweld(pr)
+  local n = #pr.welds
+  for _, w in ipairs(pr.welds) do
+    if not w.joint:isDestroyed() then w.joint:destroy() end
+    local other = w.a == pr and w.b or w.a
+    if other then
+      for i = #other.welds, 1, -1 do if other.welds[i] == w then table.remove(other.welds, i) end end
+    end
+  end
+  pr.welds = {}
+  return n
+end
+
+function sv.removeProp(pr)
+  for i, o in ipairs(sv.props) do
+    if o == pr then
+      if pr.heldBy then grab.stop(pr.heldBy) end
+      sv.unweld(pr)
+      pr.collider:destroy()
+      table.remove(sv.props, i)
+      pr.removed = true
+      return true
+    end
+  end
+  return false
+end
+
 local function spawnProps()
   for _, p in pairs(sv.players) do grab.stop(p) end
-  for _, p in ipairs(sv.props) do p.collider:destroy() end
-  sv.props = {}
-  for i, s in ipairs(sv.level.propSpawns) do
-    local c
-    if s.kind == 'ball' then
-      c = sv.world:newSphereCollider(s.x, s.y + 1, s.z, s.size / 2)
-    else
-      c = sv.world:newBoxCollider(s.x, s.y + 1, s.z, s.size, s.size, s.size)
-    end
-    c:setTag('prop')
-    c:setMass(20 * s.size ^ 3 + 2)
-    c:setFriction(0.8)
-    c:setRestitution(0.2)
-    c:setLinearDamping(0.05)
-    c:setAngularDamping(0.1)
-    sv.props[i] = { id = i, kind = s.kind, size = s.size, collider = c, spawn = s }
-    c:setUserData(sv.props[i])
+  for i = #sv.props, 1, -1 do sv.removeProp(sv.props[i]) end
+  for _, s in ipairs(sv.level.propSpawns) do
+    sv.spawnProp(s.kind, s.size, s.x, s.y + 1, s.z, { spawn = s })
   end
 end
 
@@ -124,6 +182,29 @@ local function pickSpawn()
   end
   return best
 end
+
+-- GMod-style player methods (FindMetaTable('Player')): ply:Nick(), ply:SetMoveType(MOVETYPE_NOCLIP), ...
+local PLAYER = {}
+PLAYER.__index = PLAYER
+PLAYER.MetaName = 'Player'
+function PLAYER:Nick() return self.name end
+PLAYER.Name, PLAYER.GetName = PLAYER.Nick, PLAYER.Nick
+function PLAYER:UserID() return self.id end
+PLAYER.EntIndex = PLAYER.UserID
+function PLAYER:IsBot() return self.bot == true end
+function PLAYER:IsPlayer() return true end
+function PLAYER:IsValid() return sv.players[self.id] == self end
+function PLAYER:Alive() return self.state ~= nil and not self.state.dead end
+function PLAYER:Health() return self.health end
+function PLAYER:GetPos() local s = self.state if s then return s.x, s.y, s.z end end
+function PLAYER:GetMoveType() return self.state and self.state.noclip and MOVETYPE_NOCLIP or MOVETYPE_WALK end
+function PLAYER:SetMoveType(mt)
+  if self.state then self.state.noclip = mt == MOVETYPE_NOCLIP end
+end
+function PLAYER:ChatPrint(text) sv.msgPrint(self, text) end
+function PLAYER:Kill() sv.damage(self, self, 1000) end
+local metas = { Player = PLAYER }
+function FindMetaTable(name) return metas[name] end
 
 local function spawnPlayer(p)
   local s = pickSpawn()
@@ -176,6 +257,7 @@ local function onConnect(peer)
     cmds = {}, lastSeq = 0, weapon = 1, health = 100, nextFire = 0, simTime = 0,
     voiceUntil = 0, kills = 0, deaths = 0, joinTime = sv.time, ip = ip, cmdBudget = 8,
   }
+  setmetatable(p, PLAYER)
   sv.players[id] = p
   con.printf('client %d connecting from %s', id, tostring(peer))
 end
@@ -274,6 +356,7 @@ function sv.addBot(name, model)
     ready = false, cmds = {}, lastSeq = 0, weapon = 1, health = 100, nextFire = 0, simTime = 0,
     voiceUntil = 0, kills = 0, deaths = 0, joinTime = sv.time, ip = 'bot', cmdBudget = 8,
   }
+  setmetatable(p, PLAYER)
   sv.players[id] = p
   p.collider = sv.world:newCapsuleCollider(0, -100, 0, pm.RADIUS, pm.HEIGHT - 2 * pm.RADIUS)
   p.collider:setKinematic(true)
@@ -320,6 +403,37 @@ local function damage(victim, attacker, amount)
     con.printf('%s killed %s', attacker and attacker.name or 'world', victim.name)
     hook.Run('PlayerDeath', victim, attacker)
   end
+end
+
+-- what a player's view ray hits (for tools): world/props, and players rewound like hitscan.
+-- Returns { player =, collider =, prop =, x, y, z, nx, ny, nz, dist } or nil when nothing is in range.
+function sv.trace(p, cmd, range)
+  local s = p.state
+  local ox, oy, oz = s.x, s.y + pm.EYE, s.z
+  local dx, dy, dz = util.viewDir(cmd.yaw, cmd.pitch)
+  range = range or 200
+  local hit = { dist = range }
+  local c, _, hx, hy, hz, nx, ny, nz = sv.world:raycast(ox, oy, oz, ox + dx * range, oy + dy * range, oz + dz * range, 'world prop held')
+  if c then
+    hit.dist, hit.collider, hit.prop = math.sqrt((hx - ox) ^ 2 + (hy - oy) ^ 2 + (hz - oz) ^ 2), c, grab.propOf(c)
+    hit.nx, hit.ny, hit.nz = nx, ny, nz
+  end
+  local viewTick = sv.tick
+  if lagcomp:bool() and cmd.viewTick and cmd.viewTick > 0 then
+    viewTick = util.clamp(cmd.viewTick, sv.tick - maxunlag:num() * vars.tickrate:num(), sv.tick)
+  end
+  for _, o in pairs(sv.players) do
+    if o ~= p and o.ready and not o.state.dead then
+      local x, y, z, wasDead = positionAt(o, viewTick)
+      if not wasDead then
+        local t = util.rayCapsule(ox, oy, oz, dx, dy, dz, hit.dist, x, y + pm.RADIUS, y + pm.HEIGHT - pm.RADIUS, z, pm.RADIUS + 0.05)
+        if t and t < hit.dist then hit.dist, hit.player, hit.collider, hit.prop = t, o, nil, nil hit.nx, hit.ny, hit.nz = -dx, -dy, -dz end
+      end
+    end
+  end
+  if not hit.collider and not hit.player then return nil end
+  hit.x, hit.y, hit.z = ox + dx * hit.dist, oy + dy * hit.dist, oz + dz * hit.dist
+  return hit
 end
 
 local function fire(p, cmd, w)
@@ -545,11 +659,13 @@ handlers[proto.C_SETINFO] = function(p, r)
     -- client-issued server commands (kill, noclip)
     if value == 'kill' then damage(p, p, 1000)
     elseif value == 'noclip' then
-      if vars.cheats:bool() then
-        p.state.noclip = not p.state.noclip
-        msgPrint(p, 'noclip ' .. (p.state.noclip and 'ON' or 'OFF'))
-      else
-        msgPrint(p, 'noclip requires sv_cheats 1')
+      -- like GMod: sbox_noclip (or sv_cheats) allows it, then the PlayerNoClip hook may refuse
+      local desired = not p.state.noclip
+      if desired and p.state.dead then return end
+      if desired and not (vars.noclip:bool() or vars.cheats:bool()) then
+        msgPrint(p, 'noclip is disabled on this server (sbox_noclip 0)')
+      elseif hook.Run('PlayerNoClip', p, desired) ~= false then
+        p:SetMoveType(desired and MOVETYPE_NOCLIP or MOVETYPE_WALK)
       end
     end
     return
@@ -739,13 +855,19 @@ local function simulate(dt)
   end
   sv.world:update(dt)
 
-  for _, pr in ipairs(sv.props) do
+  for i = #sv.props, 1, -1 do
+    local pr = sv.props[i]
     local x, y, z = pr.collider:getPosition()
     if y < -60 then
-      if pr.heldBy then grab.stop(pr.heldBy) end
-      pr.collider:setPosition(pr.spawn.x, pr.spawn.y + 2, pr.spawn.z)
-      pr.collider:setLinearVelocity(0, 0, 0)
-      pr.collider:setAngularVelocity(0, 0, 0)
+      if not pr.spawn then
+        sv.removeProp(pr)
+      else
+        if pr.heldBy then grab.stop(pr.heldBy) end
+        sv.unweld(pr)
+        pr.collider:setPosition(pr.spawn.x, pr.spawn.y + 2, pr.spawn.z)
+        pr.collider:setLinearVelocity(0, 0, 0)
+        pr.collider:setAngularVelocity(0, 0, 0)
+      end
     end
   end
 
