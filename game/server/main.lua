@@ -9,6 +9,7 @@ local vars = require 'shared.vars'
 local weapons = require 'shared.weapons'
 local net = require 'shared.net'
 local util = require 'shared.util'
+local grab = require 'server.grab'
 
 local sv = {
   players = {},      -- by id
@@ -18,7 +19,9 @@ local sv = {
   startTime = 0,
   stats = { ticks = 0, tickrate = 0, frameMs = 0, frameMsMax = 0, inBytes = 0, outBytes = 0 },
 }
-SV = sv -- for the REPL
+SV = sv -- for the REPL and server addons (sv.grab, sv.trace, sv.damage, sv.addBot, ... below)
+grab.init(sv)
+sv.grab = grab
 
 local port = con.var({ name = 'sv_port', default = proto.DEFAULT_PORT, help = 'UDP port (set on the command line)' })
 local hostname = con.var({ name = 'hostname', default = 'mesta server', flags = { replicated = true }, help = 'Server name' })
@@ -83,6 +86,7 @@ end)
 -- world / props
 ---------------------------------------------------------------------------
 local function spawnProps()
+  for _, p in pairs(sv.players) do grab.stop(p) end
   for _, p in ipairs(sv.props) do p.collider:destroy() end
   sv.props = {}
   for i, s in ipairs(sv.level.propSpawns) do
@@ -99,6 +103,7 @@ local function spawnProps()
     c:setLinearDamping(0.05)
     c:setAngularDamping(0.1)
     sv.props[i] = { id = i, kind = s.kind, size = s.size, collider = c, spawn = s }
+    c:setUserData(sv.props[i])
   end
 end
 
@@ -179,6 +184,7 @@ local function onDisconnect(peer)
   local p = sv.players[id]
   if not p then return end
   sv.players[id] = nil
+  grab.stop(p)
   if p.collider then p.collider:destroy() end
   con.printf('%s (%d) left', p.name, id)
   hook.Run('PlayerDisconnected', p)
@@ -187,6 +193,7 @@ local function onDisconnect(peer)
     chatAll(0, p.name .. ' left the server')
   end
 end
+function sv.removePlayer(p) onDisconnect(p.peer) end
 
 local function sanitizeName(s)
   s = (s or ''):gsub('[%c]', ''):sub(1, 32)
@@ -240,6 +247,46 @@ local function onHello(p, r)
 end
 
 ---------------------------------------------------------------------------
+-- bots: real players without a client. Something else (the bots addon) feeds them usercmds by appending to
+-- p.cmds in the 'Tick' hook; they then go through the same movement, weapons and snapshots as everyone else.
+---------------------------------------------------------------------------
+local nextBotId = 200 -- above any ENet peer index
+function sv.addBot(name, model)
+  if not sv.world then return nil, 'the level is not loaded yet' end
+  local count = 0
+  for _ in pairs(sv.players) do count = count + 1 end
+  if count >= math.min(maxplayers:int(), 250) then return nil, 'server is full (sv_maxplayers)' end
+  local id = nextBotId
+  nextBotId = nextBotId + 1
+  local p
+  local peer = {
+    send = function() end,
+    round_trip_time = function() return 0 end,
+    timeout = function() end,
+    index = function() return id end,
+    disconnect_now = function() sv.removePlayer(p) end,
+  }
+  peer.disconnect_later = peer.disconnect_now
+  setmetatable(peer, { __tostring = function() return 'bot' end })
+  p = {
+    id = id, peer = peer, bot = true, name = sanitizeName(name or ('bot' .. (id - 199))), model = sanitizeModel(model),
+    ready = false, cmds = {}, lastSeq = 0, weapon = 1, health = 100, nextFire = 0, simTime = 0,
+    voiceUntil = 0, kills = 0, deaths = 0, joinTime = sv.time, ip = 'bot', cmdBudget = 8,
+  }
+  sv.players[id] = p
+  p.collider = sv.world:newCapsuleCollider(0, -100, 0, pm.RADIUS, pm.HEIGHT - 2 * pm.RADIUS)
+  p.collider:setKinematic(true)
+  p.collider:setTag('player')
+  spawnPlayer(p)
+  p.ready = true
+  broadcast(playerInfoMsg(p))
+  con.printf('%s (%d) joined (bot)', p.name, p.id)
+  hook.Run('PlayerInitialSpawn', p)
+  chatAll(0, p.name .. ' joined the server')
+  return p
+end
+
+---------------------------------------------------------------------------
 -- weapons / hitscan with lag compensation
 ---------------------------------------------------------------------------
 local function positionAt(p, tick)
@@ -261,6 +308,7 @@ end
 local function damage(victim, attacker, amount)
   if victim.state.dead then return end
   victim.health = math.max(0, victim.health - amount)
+  hook.Run('PlayerHurt', victim, attacker, amount, victim.health)
   broadcast(W:reset():u8(proto.S_EVENT):u8(proto.EV_DAMAGE):u16(victim.id):u16(attacker and attacker.id or 0):u8(amount):u8(victim.health):tostring())
   if victim.health <= 0 then
     victim.state.dead = true
@@ -285,7 +333,7 @@ local function fire(p, cmd, w)
   -- world + props
   local ex, ey, ez = ox + dx * range, oy + dy * range, oz + dz * range
   local hitDist, hitCollider, nx, ny, nz = range, nil, 0, 0, 0
-  local c, shape, hx, hy, hz, hnx, hny, hnz = sv.world:raycast(ox, oy, oz, ex, ey, ez, 'world prop')
+  local c, shape, hx, hy, hz, hnx, hny, hnz = sv.world:raycast(ox, oy, oz, ex, ey, ez, 'world prop held')
   if c then
     hitDist = math.sqrt((hx - ox) ^ 2 + (hy - oy) ^ 2 + (hz - oz) ^ 2)
     hitCollider, nx, ny, nz = c, hnx, hny, hnz
@@ -317,7 +365,7 @@ local function fire(p, cmd, w)
     damage(hitPlayer, p, math.floor(amount))
   elseif hitCollider then
     kind = 1
-    if hitCollider:getTag() == 'prop' then
+    if grab.propOf(hitCollider) then
       hitCollider:applyLinearImpulse(dx * 25, dy * 25, dz * 25, ox + dx * hitDist, oy + dy * hitDist, oz + dz * hitDist)
     end
   end
@@ -355,8 +403,40 @@ local function runCmd(p, cmd, dt)
     end
   end
 
+  -- carrying with hands (+use works with any weapon, like GMod): use or attack2 drops, attack throws
+  local pressed = bit.band(cmd.buttons, bit.bnot(p.lastButtons or 0))
+  p.lastButtons = cmd.buttons
+  local carrying = p.held and p.held.mode == 'hands'
+  if bit.band(cmd.buttons, proto.IN_ATTACK) == 0 then p.attackSuppress = nil end
+  if carrying then
+    if bit.band(pressed, proto.IN_ATTACK) ~= 0 then
+      p.attackSuppress = true -- this click throws; don't let it fire the weapon once the prop is gone
+      local c = p.held.prop.collider
+      local speed = util.clamp(300 / c:getMass(), 4, 16)
+      local dx, dy, dz = util.viewDir(p.yaw, p.pitch)
+      grab.stop(p, dx * speed + s.vx * 0.5, dy * speed + s.vy * 0.5, dz * speed + s.vz * 0.5)
+      c:setAngularVelocity((lovr.math.random() - .5) * 4, (lovr.math.random() - .5) * 4, (lovr.math.random() - .5) * 4)
+    elseif bit.band(pressed, proto.IN_USE + proto.IN_ATTACK2) ~= 0 then
+      grab.stop(p)
+    end
+    -- these presses were for the carried prop, not for the weapon (the physics gun would grab it right back)
+    pressed = bit.band(pressed, bit.bnot(proto.IN_ATTACK + proto.IN_ATTACK2 + proto.IN_USE))
+  elseif bit.band(pressed, proto.IN_USE) ~= 0 then
+    local pr, dist = grab.trace(p, grab.HANDS_RANGE)
+    if pr then
+      local ok, why = grab.start(p, pr, 'hands')
+      if not ok and why == 'too heavy' then msgPrint(p, 'That is too heavy to carry') end
+      if ok then pressed = bit.band(pressed, bit.bnot(proto.IN_USE)) end
+    end
+  end
+
   -- weapons
   w = weapons.byId[p.weapon]
+  -- addon weapons can run their own server logic (the physics gun): w.OnCmd(p, cmd, dt, pressed, sv)
+  if w and w.OnCmd then
+    local ok, err = pcall(w.OnCmd, p, cmd, dt, pressed, sv)
+    if not ok then ErrorNoHalt(err) end
+  end
   local ammo = w and p.ammo and p.ammo[w.id]
   if p.reloadWeapon and p.reloadWeapon ~= p.weapon then p.reloadUntil, p.reloadWeapon = nil, nil end
   if p.reloadUntil and p.simTime >= p.reloadUntil then
@@ -369,7 +449,7 @@ local function runCmd(p, cmd, dt)
   if ammo and wantReload and not p.reloadUntil and ammo.clip < w.clip and ammo.reserve > 0 then
     p.reloadUntil, p.reloadWeapon = p.simTime + w.reload, w.id
   end
-  local attack = bit.band(cmd.buttons, proto.IN_ATTACK) ~= 0
+  local attack = bit.band(cmd.buttons, proto.IN_ATTACK) ~= 0 and not carrying and not p.attackSuppress
   if w and w.damage and attack and p.simTime >= p.nextFire and (w.automatic or not p.attackHeld)
     and not p.reloadUntil and (not ammo or ammo.clip > 0) then
     p.nextFire = p.simTime + w.delay
@@ -484,14 +564,22 @@ handlers[proto.C_RCON] = function(p, r)
     con.printf('refused rcon from %s: %s', p.name, why)
     return
   end
+  local out = sv.rcon(cmd, p.name)
+  if out ~= '' then msgPrint(p, out) end
+end
+
+-- run a console command for rcon (game or web) and return what it printed
+function sv.rcon(cmd, who)
   -- don't write passwords into logs/journald
   local shown = cmd:find('rcon_password', 1, true) and '(command with rcon_password, not logged)' or cmd
-  con.printf('rcon from %s: %s', p.name, shown)
+  con.printf('rcon from %s: %s', who, shown)
+  local outer = rconCapture
   rconCapture = {}
-  con.exec(cmd, 'rcon')
+  local ok, err = pcall(con.exec, cmd, 'rcon')
+  if not ok then rconCapture[#rconCapture + 1] = tostring(err) end
   local out = table.concat(rconCapture, '\n')
-  rconCapture = nil
-  if out ~= '' then msgPrint(p, out) end
+  rconCapture = outer
+  return out
 end
 
 -- net library transport
@@ -551,6 +639,18 @@ local function writeSnapshot(w, p)
   w:u8(own):u8(p.health)
   local am = p.ammo and p.ammo[p.weapon]
   w:u8(am and am.clip or 255):u16(am and am.reserve or 0):u8(p.reloadUntil and 1 or 0)
+  -- what we carry, so the holder can draw it smoothly at their predicted view: id, distance, grab point,
+  -- rotation relative to view yaw, and how far the server's prop is from where it should be
+  local h = p.held
+  w:u16(h and h.prop.id or 0)
+  if h then
+    w:u8(h.mode == 'physgun' and 1 or 0)
+    local q = h.relQ
+    local ex, ey, ez = grab.error(p)
+    w:f32(h.dist):fx16(h.offset[1], 1000):fx16(h.offset[2], 1000):fx16(h.offset[3], 1000)
+    w:fx16(q.x, 32767):fx16(q.y, 32767):fx16(q.z, 32767):fx16(q.w, 32767)
+    w:fx16(ex, 1000):fx16(ey, 1000):fx16(ez, 1000)
+  end
   -- everyone (including self, for consistency)
   local count = 0
   for _, o in pairs(sv.players) do if o.ready then count = count + 1 end end
@@ -565,13 +665,15 @@ local function writeSnapshot(w, p)
       w:u8(flags):u8(o.weapon or 1):u8(o.health or 0)
       w:u16(o.kills):u16(o.deaths)
       w:u16(math.min(65535, math.floor((o.peer:round_trip_time() or 0))))
+      w:u16(o.held and o.held.prop.id or 0):u8(o.held and o.held.mode == 'physgun' and 1 or 0)
     end
   end
   w:u16(#sv.props)
   for _, pr in ipairs(sv.props) do
     local x, y, z, a, ax, ay, az = pr.collider:getPose()
     local q = quat(a, ax, ay, az)
-    w:u16(pr.id):u8(pr.kind == 'ball' and 1 or 0):u8(math.floor(pr.size * 100))
+    local flags = (pr.kind == 'ball' and proto.PROP_BALL or 0) + (pr.heldBy and proto.PROP_HELD or 0) + (pr.frozen and proto.PROP_FROZEN or 0)
+    w:u16(pr.id):u8(flags):u8(math.floor(pr.size * 100))
     w:f32(x):f32(y):f32(z)
     w:fx16(q.x, 32767):fx16(q.y, 32767):fx16(q.z, 32767):fx16(q.w, 32767)
   end
@@ -606,10 +708,6 @@ local function simulate(dt)
         p.cmds = rest
       end
       if #p.cmds > 16 then p.cmds = {} end
-    elseif sv.time - p.joinTime > 15 then
-      -- connected but never finished the handshake: free the slot
-      p.joinTime = math.huge
-      p.peer:disconnect_later(0)
 
       if p.state.dead and p.respawnAt and forceRespawn:num() > 0 and sv.time >= p.respawnAt + forceRespawn:num() then
         p.respawnAt = nil
@@ -625,14 +723,25 @@ local function simulate(dt)
           p.collider:moveKinematic(s.x, s.y + pm.HEIGHT / 2, s.z, math.pi / 2, 1, 0, 0, dt)
         end
       end
+    elseif sv.time - p.joinTime > 15 then
+      -- connected but never finished the handshake: free the slot
+      p.joinTime = math.huge
+      p.peer:disconnect_later(0)
     end
   end
 
+  for _, p in pairs(sv.players) do
+    if p.held then
+      local ok, err = pcall(grab.update, p, dt)
+      if not ok then ErrorNoHalt('grab: ' .. tostring(err)) pcall(grab.stop, p) p.held = nil end
+    end
+  end
   sv.world:update(dt)
 
   for _, pr in ipairs(sv.props) do
     local x, y, z = pr.collider:getPosition()
     if y < -60 then
+      if pr.heldBy then grab.stop(pr.heldBy) end
       pr.collider:setPosition(pr.spawn.x, pr.spawn.y + 2, pr.spawn.z)
       pr.collider:setLinearVelocity(0, 0, 0)
       pr.collider:setAngularVelocity(0, 0, 0)
@@ -655,7 +764,7 @@ local function simulate(dt)
   if sv.tick % every == 0 then
     local w = proto.writer(2048)
     for _, p in pairs(sv.players) do
-      if p.ready then send(p, writeSnapshot(w, p), proto.CH_STATE, 'unreliable') end
+      if p.ready and not p.bot then send(p, writeSnapshot(w, p), proto.CH_STATE, 'unreliable') end
     end
   end
 end
@@ -677,6 +786,10 @@ con.cmd('status', function()
 end, 'Show server status')
 
 con.cmd('say', function(args, rest) serverSay(rest) end, 'Chat as the server')
+
+-- for server addons
+sv.send, sv.broadcast, sv.msgPrint, sv.chatAll = send, broadcast, msgPrint, chatAll
+sv.damage, sv.spawnPlayer, sv.findPlayer, sv.positionAt = damage, spawnPlayer, findPlayer, positionAt
 
 con.cmd('kick', function(args)
   local p = findPlayer(args[1] or '')
@@ -740,6 +853,7 @@ function lovr.load(args)
   sv.host = host
   con.printf('mesta server "%s" on UDP %s, tickrate %d, map %s', hostname.value, addr, vars.tickrate:int(), sv.level.name)
   con.print('type "help" or "status"; "lua <code>" / "= expr" for a Lua REPL')
+  require('server.http').start(sv)
 
   local ok = pcall(function() lovr.thread.newThread(stdinThread):start() end)
   if not ok then con.print('(no stdin console)') end
@@ -783,6 +897,7 @@ function lovr.run()
       elseif event.type == 'receive' then onReceive(event.peer, event.data) end
       event = sv.host:service(0)
     end
+    require('server.http').poll()
 
     now = timer.getTime()
     if now >= nextTick then

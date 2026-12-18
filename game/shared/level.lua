@@ -84,12 +84,15 @@ function level.load(name)
   local def = assert(level.defs[name], 'unknown level ' .. tostring(name))
 
   local world = lovr.physics.newWorld({
-    tags = { 'world', 'prop', 'player', 'debris' },
+    tags = { 'world', 'prop', 'player', 'debris', 'held' },
     staticTags = { 'world' },
     maxColliders = 4096,
     allowSleep = true,
   })
   world:setGravity(0, -16, 0)
+  -- a carried prop passes through player capsules (no fighting the holder, no shoving people with it);
+  -- movement casts use pm.FILTER ('world prop'), so nobody can stand on one either
+  world:disableCollisionBetween('player', 'held')
 
   local data = lovr.data.newModelData(def.model)
   local verts, indices = collisionMesh(data, def)

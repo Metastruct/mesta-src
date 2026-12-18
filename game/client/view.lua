@@ -90,6 +90,20 @@ function view.addTracer(ox, oy, oz, tx, ty, tz, hit, mine)
   end
 end
 
+-- where the prop we carry should be drawn: the server's hold point for our predicted view (so it doesn't
+-- trail behind when turning), plus the server's smoothed error (so it still shows stuck behind a wall)
+function view.heldPose(dt)
+  local h = cl.held
+  if not h or not h.dist then return nil end
+  local k = 1 - math.exp(-(dt or 0.016) * 12)
+  h.ex, h.ey, h.ez = h.ex + (h.tex - h.ex) * k, h.ey + (h.tey - h.ey) * k, h.ez + (h.tez - h.ez) * k
+  local x, y, z = view.eye()
+  local dx, dy, dz = util.viewDir(input.yaw, input.pitch)
+  local r = quat(input.yaw, 0, 1, 0) * h.relQ
+  local o = r * vec3(h.ox, h.oy, h.oz)
+  return x + dx * h.dist - o.x + h.ex, y + dy * h.dist - o.y + h.ey, z + dz * h.dist - o.z + h.ez, r
+end
+
 function view.muzzlePosition()
   local x, y, z, q = view.camera()
   local f = { util.viewDir(input.yaw, input.pitch) }
@@ -114,11 +128,14 @@ end
 -- local fire prediction (effects only; damage is server authoritative)
 local lastAttack = false
 local nextFire = 0
+local suppress = false -- this click throws a carried prop (same rule as the server)
 cl.events.cmd = function(cmd)
   local w = weapons.byId[cl.weapon]
   local attack = bit.band(cmd.buttons, 1) ~= 0
   local now = lovr.timer.getTime()
-  if w and w.damage and attack and not lastAttack and now >= nextFire and not cl.dead and not cl.reloading and (cl.clip or 1) > 0 then
+  if not attack then suppress = false end
+  if attack and not lastAttack and cl.held and cl.held.mode == 'hands' then suppress = true end
+  if w and w.damage and attack and not lastAttack and not suppress and now >= nextFire and not cl.dead and not cl.reloading and (cl.clip or 1) > 0 then
     nextFire = now + w.delay
     view.recoil = 1
     view.punch = view.punch + 0.025
@@ -250,13 +267,16 @@ function view.draw(pass, dt)
 
   -- props
   for _, pr in pairs(cl.props) do
-    local x, y, z, pq = cl.propPose(pr)
+    local x, y, z, pq
+    if cl.held and cl.held.id == pr.id and not cl.dead then x, y, z, pq = view.heldPose(dt) end
+    if not x then x, y, z, pq = cl.propPose(pr) end
+    pr.rx, pr.ry, pr.rz, pr.rq = x, y, z, pq -- drawn pose, for addons (physics gun beam)
     if x then
       if pr.kind == 'ball' then
         pass:setColor(0.85, 0.25, 0.2)
         pass:sphere(x, y, z, pr.size / 2, pq)
       else
-        pass:setColor(1, 1, 1)
+        if pr.frozen then pass:setColor(0.7, 0.85, 1.2) else pass:setColor(1, 1, 1) end
         pass:setMaterial(view.crateTexture)
         pass:box(x, y, z, pr.size, pr.size, pr.size, pq)
         pass:setMaterial()

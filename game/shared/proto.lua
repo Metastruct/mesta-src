@@ -3,7 +3,7 @@ local buf = require 'lib.buf'
 
 local proto = {}
 
-proto.VERSION = 5
+proto.VERSION = 6
 proto.DEFAULT_PORT = 27016
 
 -- enet channels
@@ -55,8 +55,14 @@ proto.PF_DEAD = 2
 proto.PF_TALKING = 4
 proto.PF_DUCKED = 8
 
+-- prop flags in snapshots
+proto.PROP_BALL = 1
+proto.PROP_HELD = 2     -- carried (hands or physics gun): movement ignores it
+proto.PROP_FROZEN = 4   -- frozen in place by the physics gun
+
 -- usercmd: what the client wants to do on one tick
---   seq, buttons, yaw, pitch, forward(-1..1), side(-1..1), weapon, viewTick (for lag compensation)
+--   seq, buttons, yaw, pitch, forward(-1..1), side(-1..1), weapon, viewTick (for lag compensation),
+--   mousex, mousey (raw mouse movement this tick, like GMod's CUserCmd:GetMouseX), wheel (mouse wheel clicks)
 function proto.writeCmd(w, c)
   w:u32(c.seq)
   w:u16(c.buttons)
@@ -66,6 +72,9 @@ function proto.writeCmd(w, c)
   w:i8(math.floor(c.side * 127 + .5))
   w:u8(c.weapon)
   w:f32(c.viewTick or 0)
+  w:i16(math.max(-32768, math.min(32767, math.floor(c.mousex or 0))))
+  w:i16(math.max(-32768, math.min(32767, math.floor(c.mousey or 0))))
+  w:i8(math.max(-127, math.min(127, c.wheel or 0)))
 end
 
 function proto.readCmd(r)
@@ -78,6 +87,7 @@ function proto.readCmd(r)
   c.side = r:i8() / 127
   c.weapon = r:u8()
   c.viewTick = r:f32()
+  c.mousex, c.mousey, c.wheel = r:i16(), r:i16(), r:i8()
   return c
 end
 

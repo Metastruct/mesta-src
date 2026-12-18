@@ -193,7 +193,9 @@ end
 
 function tcp:bind(host, port)
   if host == '*' then host = '0.0.0.0' end
-  self.sock:set_option('reuseaddr', true)
+  -- POSIX: rebind right after a restart (TIME_WAIT). Not on Windows, where SO_REUSEADDR lets another process
+  -- bind the same port and steal connections.
+  if not WIN then self.sock:set_option('reuseaddr', true) end
   local ok, err = self.sock:bind(host, port)
   if not ok then return nil, err end
   return 1

@@ -146,6 +146,7 @@ end
 function lovr.wheelmoved(dx, dy)
   if console.open then console.wheelmoved(dx, dy) return end
   if uiOpen() then return end
+  if input.captured then input.wheel = input.wheel + dy end -- fractional on touchpads; takeMouse keeps the rest
   local w = weapons.byId[cl.weapon]
   if w and w.name == 'camera' and input.down('+attack2') then
     view.cameraTargetZoom = math.max(0.1, math.min(1, (view.cameraTargetZoom or 1) * (dy > 0 and 0.85 or 1.18)))

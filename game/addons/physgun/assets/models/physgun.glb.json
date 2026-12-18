@@ -1,0 +1,12 @@
+{
+  "title": "Ray Gun",
+  "author": "Quaternius",
+  "author_url": "https://poly.pizza/u/Quaternius",
+  "pack": "Scifi Gun Pack",
+  "source_url": "https://poly.pizza/m/DIcib0mihf",
+  "download_url": "https://static.poly.pizza/bbff65c0-4ae8-41d5-8666-f88500a82c13.glb",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "modifications": "None (renamed to physgun.glb). Used as the physics gun model; tinted and scaled at draw time.",
+  "found_by": "local qwen4 model via opencode, checked by hand"
+}

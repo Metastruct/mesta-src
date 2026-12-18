@@ -216,6 +216,22 @@ function hud.draw(pass, w, h, dt)
       end
     end
 
+    -- carrying hint: a prop in +use reach (same range as server/grab.lua)
+    if cl.world and cl.pred and not cl.dead then
+      local hint
+      if cl.held and cl.held.mode == 'hands' then
+        hint = 'LMB throw    E drop'
+      else
+        local x, y, z = cl.localPosition()
+        y = y + 1.62
+        local dx, dy, dz = util.viewDir(input.yaw, input.pitch)
+        local c = cl.world:raycast(x, y, z, x + dx * 2.2, y + dy * 2.2, z + dz * 2.2, 'world prop')
+        local pr = c and c:getTag() == 'prop' and c:getUserData()
+        if pr and not pr.frozen then hint = 'E pick up' end
+      end
+      if hint then ui.text(pass, hint, w / 2, h / 2 + 24, 15, 1, 1, 1, 0.75, 'center') end
+    end
+
     -- health + weapon
     ui.rect(pass, 30, h - 80, 170, 52, 0, 0, 0, 0.4)
     ui.text(pass, 'HEALTH', 42, h - 70, 14, 1, 0.8, 0.3, 0.9)

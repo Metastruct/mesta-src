@@ -37,6 +37,8 @@ function input.down(action) return input.actions[action] == true end
 function input.press(key)
   local cmd = input.binds[key]
   if not cmd then return false end
+  -- GMod-style: an addon can swallow a bind (the physics gun uses the wheel while holding something)
+  if hook.Run('PlayerBindPress', cmd, key) == true then return true end
   if cmd:sub(1, 1) == '+' then
     input.actions[cmd] = true
     local c = con.cmds[cmd]
@@ -70,8 +72,21 @@ function input.capture(state)
   if not state then input.releaseAll() end
 end
 
+-- raw mouse movement and wheel clicks since the last usercmd (sent as cmd.mousex / mousey / wheel)
+input.mouseX, input.mouseY, input.wheel = 0, 0, 0
+-- whole counts go into the cmd; the fractions stay for the next one (no drift toward one direction)
+local function whole(v) return v >= 0 and math.floor(v) or math.ceil(v) end
+function input.takeMouse()
+  local x, y, w = whole(input.mouseX), whole(input.mouseY), whole(input.wheel)
+  input.mouseX, input.mouseY, input.wheel = input.mouseX - x, input.mouseY - y, input.wheel - w
+  return x, y, w
+end
+
 function input.mousemoved(dx, dy)
   if not input.captured then return end
+  input.mouseX, input.mouseY = input.mouseX + dx, input.mouseY + dy
+  -- GMod-style: return true to keep the view still (physics gun rotation)
+  if hook.Run('InputMouseApply', dx, dy) == true then return end
   local deg = math.pi / 180
   input.yaw = input.yaw - dx * sensitivity:num() * m_yaw:num() * deg * input.zoom
   input.pitch = input.pitch - dy * sensitivity:num() * m_pitch:num() * deg * input.zoom

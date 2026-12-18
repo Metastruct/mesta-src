@@ -38,6 +38,8 @@ CFG
   chmod 600 "$cfg"
   echo "created $cfg (rcon_password is in there)"
 fi
+# the status page is proxied by nginx (below): believe its X-Real-IP for the web console's per-IP lockout
+grep -q '^sv_http_trustproxy' "$cfg" || echo 'sv_http_trustproxy 1' | as_user tee -a "$cfg" >/dev/null
 
 # systemd user service, running without a login session
 loginctl enable-linger "$user"
@@ -56,7 +58,7 @@ systemctl --user -M "$user@" restart mesta.service
 if command -v nginx >/dev/null; then
   chmod o+x "$home" # nginx (www-data) has to pass through the home directory to reach game/addons
   cat > /etc/nginx/sites-available/mesta <<NGINX
-# HTTP for the mesta server (written by install_server.sh): addon and asset files for sv_downloadurl only.
+# HTTP for the mesta server (written by install_server.sh): addon/asset files, everything else to the game server.
 server {
     listen 27016;
     listen [::]:27016;
@@ -64,11 +66,17 @@ server {
     root $dir/game;
     autoindex off;
     disable_symlinks on;
-    location = / { default_type text/plain; return 200 "mesta server downloads\n"; }
     location /addons/ { try_files \$uri =404; }
     location /assets/ { try_files \$uri =404; }
     location ~ /\. { deny all; }
-    location / { return 404; }
+    location / {
+        # status page, JSON API and web console: served by the game server itself (server/http.lua)
+        proxy_pass http://127.0.0.1:27018;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header Host \$http_host;
+        proxy_read_timeout 15s;
+        client_max_body_size 32k;
+    }
 }
 NGINX
   ln -sf /etc/nginx/sites-available/mesta /etc/nginx/sites-enabled/mesta

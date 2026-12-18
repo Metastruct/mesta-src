@@ -331,6 +331,21 @@ handlers[proto.S_SNAPSHOT] = function(r)
   cl.health = r:u8()
   cl.clip, cl.reserve, cl.reloading = r:u8(), r:u16(), r:u8() == 1
   if cl.clip == 255 then cl.clip = nil end
+  local heldId = r:u16()
+  if heldId ~= 0 then
+    local h = cl.held
+    if not h or h.id ~= heldId then
+      h = { id = heldId, ex = 0, ey = 0, ez = 0 }
+      cl.held = h
+    end
+    h.mode = r:u8() == 1 and 'physgun' or 'hands'
+    h.dist = r:f32()
+    h.ox, h.oy, h.oz = r:fx16(1000), r:fx16(1000), r:fx16(1000)
+    h.relQ = quaternion.pack(r:fx16(32767), r:fx16(32767), r:fx16(32767), r:fx16(32767))
+    h.tex, h.tey, h.tez = r:fx16(1000), r:fx16(1000), r:fx16(1000) -- smoothed toward in view.lua
+  else
+    cl.held = nil
+  end
   cl.dead = own.dead
   cl.lastAck = ack
   reconcile(own, ack)
@@ -345,18 +360,22 @@ handlers[proto.S_SNAPSHOT] = function(r)
     s.yaw, s.pitch = r:angle(), r:fx16(10000)
     s.flags, s.weapon, s.health = r:u8(), r:u8(), r:u8()
     local kills, deaths, ping = r:u16(), r:u16(), r:u16()
+    s.held, s.heldMode = r:u16(), r:u8()
     local p = getPlayer(id)
     p.kills, p.deaths, p.ping, p.health = kills, deaths, ping, s.health
     p.dead = bit.band(s.flags, proto.PF_DEAD) ~= 0
     p.talking = bit.band(s.flags, proto.PF_TALKING) ~= 0
     p.weapon = s.weapon
+    p.heldProp = s.held ~= 0 and s.held or nil
+    p.heldMode = s.heldMode == 1 and 'physgun' or 'hands'
     pushSnap(p.snaps, s)
     seen[id] = true
   end
 
   local nprops = r:u16()
   for _ = 1, nprops do
-    local id, kind, size = r:u16(), r:u8(), r:u8() / 100
+    local id, pflags, size = r:u16(), r:u8(), r:u8() / 100
+    local kind = bit.band(pflags, proto.PROP_BALL)
     local s = { tick = tick, x = r:f32(), y = r:f32(), z = r:f32() }
     s.qx, s.qy, s.qz, s.qw = r:fx16(32767), r:fx16(32767), r:fx16(32767), r:fx16(32767)
     local pr = cl.props[id]
@@ -367,8 +386,16 @@ handlers[proto.S_SNAPSHOT] = function(r)
         else pr.collider = cl.world:newBoxCollider(s.x, s.y, s.z, size, size, size) end
         pr.collider:setKinematic(true)
         pr.collider:setTag('prop')
+        pr.collider:setUserData(pr)
       end
       cl.props[id] = pr
+    end
+    pr.held = bit.band(pflags, proto.PROP_HELD) ~= 0
+    pr.frozen = bit.band(pflags, proto.PROP_FROZEN) ~= 0
+    -- same tag as on the server, so prediction ignores carried props the same way
+    if pr.collider then
+      local tag = pr.held and 'held' or 'prop'
+      if pr.collider:getTag() ~= tag then pr.collider:setTag(tag) end
     end
     pushSnap(pr.snaps, s, 32)
     -- prediction collides with the newest known prop positions
@@ -452,9 +479,11 @@ local function makeCmd()
     if input.down('+attack2') then buttons = bit.bor(buttons, proto.IN_ATTACK2) end
   end
   cl.cmdSeq = cl.cmdSeq + 1
+  local mx, my, wheel = input.takeMouse()
   return {
     seq = cl.cmdSeq, buttons = buttons, yaw = input.yaw, pitch = input.pitch,
     forward = fwd, side = side, weapon = cl.weapon, viewTick = cl.renderTick,
+    mousex = mx, mousey = my, wheel = wheel,
   }
 end
 

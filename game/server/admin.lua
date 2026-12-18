@@ -18,7 +18,13 @@ util.AddNetworkString('mesta_lua_result')
 local MAX_FAILS, LOCKOUT = 5, 60
 local GLOBAL_FAILS = 20
 local fails = {}   -- ip -> { count, untilTime }
-local global = { count = 0, windowStart = 0, untilTime = 0 }
+-- the global limit is per source, so anonymous web traffic can't lock admins out of in-game rcon / lua_run
+local globals = {}
+local function globalFor(source)
+  local g = globals[source or 'game']
+  if not g then g = { count = 0, windowStart = 0, untilTime = 0 } globals[source or 'game'] = g end
+  return g
+end
 
 local function ipOf(p)
   local addr = p.peer and tostring(p.peer) or tostring(p)
@@ -63,9 +69,11 @@ function admin.runLua(code, env)
 end
 
 -- returns true, or false and the reason. Used by lua_run and rcon.
-function admin.checkPassword(p, pass)
+-- p is a player, or an IP address string (web console, source 'web')
+function admin.checkPassword(p, pass, source)
   local t = now()
-  local ip = ipOf(p)
+  local ip = type(p) == 'string' and p or ipOf(p)
+  local global = globalFor(source)
   local f = fails[ip]
   if f and f.untilTime and t < f.untilTime then return false, 'locked out, try again later' end
   if t < global.untilTime then return false, 'too many wrong passwords, try again later' end

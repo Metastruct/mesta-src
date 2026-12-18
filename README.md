@@ -16,7 +16,8 @@
 > that holds nothing else of value, because anyone with the `rcon_password` can run any code as that user.
 
 A multiplayer 3D chat sandbox built on the latest [LÖVR](https://github.com/bjornbytes/lovr) (dev branch).
-You walk around, jump, voice chat, text chat, take photos and shoot each other with a pistol.
+You walk around, jump, voice chat, text chat (with speech bubbles over heads), take photos, pick up and throw props, move them
+with a physics gun and shoot each other (or server-side bots) with a pistol.
 It uses a Source-engine-style netcode: a fixed tick, client prediction, interpolation and lag compensation.
 
 This is a ground-up rewrite, on branch `next` of [mesta-src](https://github.com/Metastruct/mesta-src).
@@ -50,7 +51,7 @@ The builds are unsigned, so Windows may warn before running them. The nightly re
 | `engine/patches/` | Small fixes applied to LÖVR at build time (CI and the Linux server build). |
 | `.github/workflows/` | CI: builds, tests and the nightly downloads. |
 | `game/shared/` | Code that runs on both sides: protocol, player movement, level loading, convars, weapons registry. |
-| `game/server/` | Dedicated server: authoritative simulation, snapshots, lag compensation, voice relay, REPL. |
+| `game/server/` | Dedicated server: authoritative simulation, snapshots, lag compensation, voice relay, prop carrying (`grab.lua`), REPL, status page and web console (`http.lua`, `web/`). |
 | `game/client/` | Client: networking and prediction, rendering, avatars, HUD, console, input/binds, voice. |
 | `game/addons/` | GMod-style addons (see below). The pistol and the weapon switcher live here. |
 | `game/assets/`, `game/shaders/` | Models, avatar, sounds (each with credits metadata), sky and lighting shaders. |
@@ -99,13 +100,16 @@ powershell -File tools\run_client.ps1 +name yourname
 | Mouse1 / Mouse2 | attack / secondary (camera: hold to zoom, wheel changes zoom) |
 | 1-6, wheel, Q | HL2 weapon selector, last weapon |
 | R | reload |
-| E | use |
+| E | pick up / drop a prop (Mouse1 throws it, Mouse2 drops it) |
 | T / Y | chat |
 | V | push to talk (`voice_openmic 1` for open mic) |
 | Tab | scoreboard |
 | F3 / F6 / F12 | third person / net_graph / screenshot |
 | K / N | kill / noclip (noclip needs `sv_cheats 1`) |
 | ` or F1 | console; Esc frees the mouse |
+
+Physics gun (slot 1): hold Mouse1 on a prop to grab it, let go to drop it. While holding: hold R and move the mouse to rotate it,
+the wheel pushes it away or pulls it closer, Mouse2 freezes it in place. R on a frozen prop unfreezes it.
 
 Binds and archived convars are saved to `config.cfg` in the LÖVR save directory (`bind`, `unbind`, `bindlist`, `binds_default`, `host_writeconfig`).
 
@@ -171,7 +175,15 @@ Weapon ids follow load order, so the server and its clients must have the same a
 GMod-style libraries:
 
 - `hook.Add(event, id, fn)`, `hook.Remove`, `hook.Run`. Events: `Initialize`, `Think`, `Tick`, `PreDrawOpaque`, `PostDrawOpaque`, `HUDPaint`,
-  `OnPlayerChat` (client); `PlayerInitialSpawn`, `PlayerSpawn`, `PlayerDeath`, `PlayerSay`, `PlayerDisconnected`, `Tick` (server).
+  `OnPlayerChat`, `PlayerBindPress(bind, key)` and `InputMouseApply(dx, dy)` (return true to swallow, like GMod) (client);
+  `PlayerInitialSpawn`, `PlayerSpawn`, `PlayerDeath`, `PlayerHurt(victim, attacker, amount, health)`, `PlayerSay`,
+  `PlayerDisconnected`, `PlayerPickup(p, prop, mode)`, `PlayerDrop(p, prop, thrown)`, `Tick` (server).
+- Usercmds carry `mousex`, `mousey` (raw mouse movement this tick) and `wheel` (wheel clicks) besides buttons and view angles,
+  like GMod's `CUserCmd`. A weapon can run server logic per usercmd with `OnCmd(p, cmd, dt, pressedButtons, sv)`
+  (`game/addons/physgun` uses it).
+- Server addons get the server as the `SV` global: `SV.players`, `SV.props`, `SV.world`, `SV.grab` (carrying props,
+  `server/grab.lua`), `SV.damage`, `SV.spawnPlayer`, `SV.addBot`, `SV.removePlayer`, `SV.rcon`, `SV.send`, `SV.broadcast`,
+  `SV.msgPrint`, `SV.chatAll`, `SV.findPlayer`.
 - `timer.Simple(delay, fn)`, `timer.Create(name, delay, reps, fn)`, `timer.Remove`, `timer.Adjust`, `timer.Pause`, and the rest of the GMod API.
 - `net` (`shared/net.lua`), modeled on GMod's and Metastruct's net extension: `util.AddNetworkString` (server),
   `net.Start(name[, unreliable])`, `net.Write*`/`net.Read*` (String, UInt, Int, Bool, Bit, Float, Double, Data, Vector, Angle,
@@ -195,13 +207,23 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
 - `powershell -File tools\test_mp.ps1 -Seconds 10 -Bots 2 -BotMode 2 -ViewerArgs "+thirdperson 1 +net_graph 2"`:
   starts a server, bots (`cl_bot 1` wanders, `cl_bot 2` aims and shoots) and a viewer, then saves a screenshot of the viewer.
   Test clients run with `--noconfig`, so they don't read or change your `config.cfg`.
+- Server-side bots (`game/addons/bots`): `bot_add [count] [name]`, `bot_kick [name|all]` (on the server console or via `rcon`).
+  They wander around; shoot one and it turns, walks toward you and shoots back with the pistol until you die, leave,
+  get more than `bot_range` meters away or stay out of sight. Tuning: `bot_accuracy`, `bot_reaction`, `bot_turnspeed`.
+  Unlike `cl_bot` test clients they need no client process.
+- `sv_grab_debug 1` prints why carried props get dropped.
 - `tools/fix_glb.py in.glb out.glb`: adds smooth normals and RGBA vertex colors to glTF files that lack them.
 
 ## Deployment (public test server)
 
 The public test server runs on `meta3.duckdns.org` (Debian), as the `srcds` user's systemd user service, with linger enabled:
 
-- Game: UDP 27016. HTTP downloads (`addons/` and `assets/` only, for the future `sv_downloadurl`): nginx on TCP 27016.
+- Game: UDP 27016. nginx on TCP 27016 serves `addons/` and `assets/` from disk (for the future `sv_downloadurl`) and proxies
+  everything else to the game server's own HTTP server on 127.0.0.1:27018 (`server/http.lua`): a status page for browsers
+  (players, map, uptime, tick rate), `GET /api/status` (JSON) and a web console that runs console commands with the
+  `rcon_password` (`POST /api/rcon`, same per-IP lockout as in game). Open http://meta3.duckdns.org:27016/.
+  The page is plain HTTP, so the password crosses the network unencrypted; it says so on the page.
+  Locally the page is at http://127.0.0.1:27018/ (`sv_http_ip`, `sv_http_port`, 0 turns it off).
 - Install or update from the dev machine (Windows OpenSSH; the Git Bash ssh doesn't use the Windows ssh-agent).
   The installer expects a branch called `main`; in a clone of the public repo (branch `next`) run `git branch -f main next` first.
   Root runs the installer from its own temporary clone, never from the srcds-owned checkout.
@@ -229,9 +251,9 @@ Priority: keep multiplayer solid first.
   bound to 127.0.0.1 only and protected by a token file. It speaks MCP over streamable
   HTTP with tools `run_command` (console output), `lua_run` (JSON result, same code path as `server/admin.lua`), `status` and `get_log`.
   The same listener could serve `sv_downloadurl` files in development.
-- **Chat in the world** (try out the `net` API with it): port Metastruct's `srvaddons/Chat/lua/autorun/rtchat.lua` and
-  `client/coh.lua`. Show what people are typing as they type, above their heads in the world, so VR players don't need a HUD,
-  and keep the sent text there for a while after Enter. The chatbox could use Dear ImGui or a custom UI.
+- **Chat in the world** (try out the `net` API with it): sent messages already show as speech bubbles over heads
+  (`game/addons/chat_bubbles`, `cl_chatbubbles`, `cl_chatbubble_time`). Next: port Metastruct's `srvaddons/Chat/lua/autorun/rtchat.lua`
+  and `client/coh.lua` to show what people are typing as they type, so VR players don't need a HUD. The chatbox could use Dear ImGui or a custom UI.
 - **Q menu** (press Q once, GMod spawn menu style): a basic UI with name, playermodel, sky and settings. Dear ImGui via
   [cimgui](https://github.com/cimgui/cimgui) + LuaJIT FFI, drawn into a LÖVR pass (needs a renderer backend for LÖVR), or a custom UI.
   Q is currently the "last weapon" key; quick tap vs. hold can decide.
@@ -248,7 +270,9 @@ Priority: keep multiplayer solid first.
 - **Logging**: `lib/log.lua` exists. Next: log rotation, per-channel files, and sending server log lines to admins.
 - **Source references**: `x:\do\GMod\kisakstrike\repo` has Source engine code to borrow from (movement, prediction,
   lag compensation, physics pickup) and may help make sense of GTerm.
-- **Physics pickup with the hands weapon**: predicted pick up and throw of physics objects with mouse click or use (E), like GMod.
+- **Physics pickup**: E (any weapon) and the physics gun work and are server authoritative; the holder draws the carried prop at
+  their predicted view. Not predicted yet: the pickup itself (it appears after one round trip) and throws. Props are the only
+  physics objects; an entity system would let players carry more (and the physics gun grab players, like GMod).
 - **Addon downloads**: the server lets clients download addon files via `sv_downloadurl`.
   Data goes over HTTP. A separate HTTP server (nginx/openresty) is fine, and it can proxy to an upstream process.
   Weapon/entity ids should then be sent by the server instead of relying on load order.
@@ -298,6 +322,8 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
 - `assets/sounds/footsteps/`: "Fantozzi's Footsteps (Grass/Sand & Stone)" by [Fantozzi](https://freesound.org/people/Fantozzi/),
   submitted by qubodup on [OpenGameArt](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone), CC0;
   originally Freesound pack [10338](https://freesound.org/people/Fantozzi/packs/10338/).
+- `game/addons/physgun/assets/models/physgun.glb`: "Ray Gun" by [Quaternius](https://poly.pizza/u/Quaternius) (Scifi Gun Pack),
+  via [Poly Pizza](https://poly.pizza/m/DIcib0mihf), CC0. Found by a local qwen4 model through opencode, checked by hand.
 - `game/lib/thirdparty/ljsocket/`: [luajitsocket](https://github.com/CapsAdmin/luajitsocket) by Elias Hogstvedt (CapsAdmin), MIT.
 - LÖVR is MIT licensed; [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) lists every library a build ships and its license
   (their license texts go into `licenses/` in the release packages). The sky shaders and the other sounds are made in this repo (procedural).
