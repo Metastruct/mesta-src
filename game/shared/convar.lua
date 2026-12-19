@@ -160,7 +160,7 @@ function con.exec(line, source)
   if trimmed == '' then return end
   local head = trimmed:match('^(%S+)')
   if head == 'lua' or head == '=' or trimmed:sub(1, 1) == '=' or head == 'lua_sv' or head == 'rcon'
-    or head == 'lua_run' or head == 'lua_run_cl' then
+    or head == 'lua_run' or head == 'lua_run_cl' or head == 'l' then
     return con.execOne(trimmed, source)
   end
   for _, stmt in ipairs(statements(line)) do
@@ -208,35 +208,79 @@ function con.complete(prefix)
 end
 
 -- Lua REPL environment: globals plus helpers
-local function pretty(v, depth)
-  depth = depth or 0
-  if type(v) == 'string' then return string.format('%q', v) end
-  if type(v) ~= 'table' or depth > 1 then return tostring(v) end
-  local parts, n = {}, 0
-  for k, val in pairs(v) do
-    n = n + 1
-    if n > 24 then parts[#parts + 1] = '...' break end
-    parts[#parts + 1] = tostring(k) .. ' = ' .. pretty(val, depth + 1)
+-- Readable text for a value: strings quoted, players as Player <id> "name", tables on several indented lines
+-- (arrays in order, then the other keys sorted) unless they fit on one short line. 3 levels deep, 50 entries each.
+local function isIdent(k) return type(k) == 'string' and k:match('^[%a_][%w_]*$') ~= nil end
+
+local function pretty(v, indent, depth, seen)
+  indent, depth, seen = indent or '', depth or 0, seen or {}
+  local t = type(v)
+  if t == 'string' then return string.format('%q', v) end
+  if t ~= 'table' then return tostring(v) end
+  local pl = rawget(_G, 'player')
+  if pl and pl.IsPlayer and pl.IsPlayer(v) then return string.format('Player %d %q', v.id, v.name or '?') end
+  local mt = getmetatable(v)
+  if mt and mt.__tostring then return tostring(v) end
+  if seen[v] then return '<cycle>' end
+  if next(v) == nil then return '{}' end
+  if depth >= 3 then return tostring(v) end
+  seen[v] = true
+  local keys, n = {}, #v
+  for i = 1, n do keys[#keys + 1] = i end
+  local other = {}
+  for k in pairs(v) do
+    if not (type(k) == 'number' and k >= 1 and k <= n and k % 1 == 0) then other[#other + 1] = k end
   end
-  return '{ ' .. table.concat(parts, ', ') .. ' }'
+  table.sort(other, function(a, b)
+    if type(a) ~= type(b) then return type(a) < type(b) end
+    if type(a) == 'number' or type(a) == 'string' then return a < b end
+    return tostring(a) < tostring(b)
+  end)
+  for _, k in ipairs(other) do keys[#keys + 1] = k end
+  local inner = indent .. '  '
+  local parts, simple = {}, true
+  for i, k in ipairs(keys) do
+    if i > 50 then parts[#parts + 1] = '... (' .. (#keys - 50) .. ' more)' break end
+    local val = v[k]
+    if type(val) == 'table' and next(val) ~= nil and not (pl and pl.IsPlayer and pl.IsPlayer(val)) then simple = false end
+    local text = pretty(val, inner, depth + 1, seen)
+    if type(k) == 'number' and k >= 1 and k <= n then parts[#parts + 1] = text
+    elseif isIdent(k) then parts[#parts + 1] = k .. ' = ' .. text
+    else parts[#parts + 1] = '[' .. (type(k) == 'string' and string.format('%q', k) or tostring(k)) .. '] = ' .. text end
+  end
+  seen[v] = nil
+  local one = '{ ' .. table.concat(parts, ', ') .. ' }'
+  if simple and #one <= 80 then return one end
+  return '{\n' .. inner .. table.concat(parts, ',\n' .. inner) .. '\n' .. indent .. '}'
 end
 con.pretty = pretty
 
-function con.runLua(code, env)
-  local fn, err = loadstring('return ' .. code, '=console')
-  if not fn then fn, err = loadstring(code, '=console') end
-  if not fn then con.print(err) return end
+-- Run Lua like the console does: "return <code>" first, so "l 3+3" prints 6; if that doesn't compile, the code as
+-- it is. Returns ok and the text to show (the results, each pretty printed, or the error).
+function con.evalLua(code, env, name)
+  local fn, err = loadstring('return ' .. code, '=' .. (name or 'console'))
+  if not fn then fn, err = loadstring(code, '=' .. (name or 'console')) end
+  if not fn then return false, err end
   if env then setfenv(fn, env) end
-  local res = { pcall(fn) }
-  if not res[1] then con.print('Error: ' .. tostring(res[2])) return end
-  if #res > 1 then
-    local t = {}
-    for i = 2, #res do t[#t + 1] = pretty(res[i]) end
-    con.print(table.concat(t, '\t'))
+  local res = { n = 0 }
+  local function pack(...) res.n = select('#', ...) for i = 1, res.n do res[i] = (select(i, ...)) end end
+  pack(pcall(fn))
+  if not res[1] then return false, 'Error: ' .. tostring(res[2]) end
+  local t = {}
+  for i = 2, res.n do t[#t + 1] = pretty(res[i]) end
+  return true, table.concat(t, '\n')
+end
+
+function con.runLua(code, env)
+  local _, text = con.evalLua(code, env)
+  if text ~= '' then
+    for line in (text .. '\n'):gmatch('(.-)\n') do con.print(line) end
   end
 end
 
 con.cmd('lua', function(args, rest) con.runLua(rest, con.luaenv) end, 'Run Lua code (also "= expr")')
+con.cmd('l', function(args, rest) con.runLua(rest, con.luaenv) end,
+  'l <code>: run Lua here and pretty print the result ("l 3+3", "l player.GetAll()")')
 
 con.cmd('help', function(args)
   if args[1] then

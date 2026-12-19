@@ -71,6 +71,11 @@ local function chatAll(fromId, text)
   broadcast(W:reset():u8(proto.S_CHAT):u16(fromId):str(text):tostring())
 end
 
+-- a server chat line for one player
+function sv.chatTo(p, text)
+  send(p, W:reset():u8(proto.S_CHAT):u16(0):str(text):tostring())
+end
+
 local function serverSay(text)
   con.print('[say] ' .. text)
   chatAll(0, text)
@@ -274,7 +279,7 @@ function PLAYER:GetMoveType() return self.state and self.state.noclip and MOVETY
 function PLAYER:SetMoveType(mt)
   if self.state then self.state.noclip = mt == MOVETYPE_NOCLIP end
 end
-function PLAYER:ChatPrint(text) sv.msgPrint(self, text) end
+function PLAYER:ChatPrint(text) sv.chatTo(self, text) end -- in their chat, as a server line
 function PLAYER:Kill() sv.damage(self, self, 1000) end
 local metas = { Player = PLAYER }
 function FindMetaTable(name) return metas[name] end
@@ -300,13 +305,38 @@ local function playerInfoMsg(p)
   return W:reset():u8(proto.S_PLAYERINFO):u16(p.id):str(p.name):str(p.model):tostring()
 end
 
+-- a player by id, else by name: exact, then case-insensitive, then the start of a name, then anywhere in it
 local function findPlayer(q)
+  q = tostring(q or ''):match('^%s*(.-)%s*$')
+  if q == '' then return nil end
   local n = tonumber(q)
   if n and sv.players[n] then return sv.players[n] end
-  for _, p in pairs(sv.players) do
-    if p.name:lower():find(q:lower(), 1, true) then return p end
+  local l = q:lower()
+  local tests = {
+    function(p) return p.name == q end,
+    function(p) return p.name:lower() == l end,
+    function(p) return p.name:lower():sub(1, #l) == l end,
+    function(p) return p.name:lower():find(l, 1, true) ~= nil end,
+  }
+  for _, test in ipairs(tests) do
+    for _, p in pairs(sv.players) do
+      if test(p) then return p end
+    end
   end
 end
+
+-- GMod-style player library (also on the client, over the players it knows)
+player = {}
+function player.GetAll()
+  local t = {}
+  for _, p in pairs(sv.players) do t[#t + 1] = p end
+  table.sort(t, function(a, b) return a.id < b.id end)
+  return t
+end
+function player.GetByID(id) return sv.players[id] end
+function player.GetCount() return #player.GetAll() end
+function player.Find(q) return findPlayer(q) end
+function player.IsPlayer(v) return type(v) == 'table' and getmetatable(v) == PLAYER end
 
 local function onConnect(peer)
   local id = peer:index()

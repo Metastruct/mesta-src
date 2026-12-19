@@ -12,6 +12,7 @@ local admin = {}
 
 util.AddNetworkString('mesta_lua_run')
 util.AddNetworkString('mesta_lua_result')
+util.AddNetworkString('mesta_lua_run_l') -- the same, but the reply is pretty printed text (chat !l)
 
 -- Brute force protection, shared by lua_run and rcon: 5 wrong passwords lock that IP out for a minute
 -- (kept across reconnects), and more than 20 wrong passwords a minute from anywhere lock everyone out.
@@ -94,7 +95,7 @@ function admin.checkPassword(p, pass, source)
 end
 local checkPassword = admin.checkPassword
 
-net.ReceiveSafe('mesta_lua_run', function(len, p)
+local function onLuaRun(p, prettyReply)
   local requestId = net.ReadUInt(32)
   local pass = net.ReadString()
   local code = net.ReadString()
@@ -108,10 +109,18 @@ net.ReceiveSafe('mesta_lua_run', function(len, p)
     local env = setmetatable({ me = p, net = net, con = con }, { __index = con.luaenv or _G })
     ok, results, output, n = admin.runLua(code, env)
   end
-  local arr = {}
-  for i = 1, n or #results do arr[i] = json.safe(results[i]) end
-  local encoded = json.encode(arr)
-  if #encoded > 60000 then encoded = json.encode({ '<result too large: ' .. #encoded .. ' bytes>' }) end
+  local encoded
+  if prettyReply then
+    local t = {}
+    for i = 1, n or #results do t[i] = ok and con.pretty(results[i]) or tostring(results[i]) end
+    encoded = table.concat(t, '\n')
+    if #encoded > 60000 then encoded = encoded:sub(1, 60000) .. '\n<result truncated>' end
+  else
+    local arr = {}
+    for i = 1, n or #results do arr[i] = json.safe(results[i]) end
+    encoded = json.encode(arr)
+    if #encoded > 60000 then encoded = json.encode({ '<result too large: ' .. #encoded .. ' bytes>' }) end
+  end
   if #output > 4000 then output = output:sub(1, 4000) .. '\n<output truncated>' end
   net.Start('mesta_lua_result')
   net.WriteUInt(requestId, 32)
@@ -119,7 +128,10 @@ net.ReceiveSafe('mesta_lua_run', function(len, p)
   net.WriteString(encoded)
   net.WriteString(output)
   net.Send(p)
-end, true)
+end
+
+net.ReceiveSafe('mesta_lua_run', function(len, p) onLuaRun(p, false) end, true)
+net.ReceiveSafe('mesta_lua_run_l', function(len, p) onLuaRun(p, true) end, true)
 
 -- server console: GMod's name for running Lua
 con.cmd('lua_run', function(args, rest) con.runLua(rest, con.luaenv) end, 'lua_run <code>: run Lua on the server')

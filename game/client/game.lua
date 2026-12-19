@@ -619,10 +619,37 @@ end
 con.cmd('connect', function(args) cl.connect(args[1]) end, 'connect <host[:port]>')
 con.cmd('disconnect', function() cl.disconnect('user') end, 'Leave the server')
 con.cmd('retry', function() if cl.address then cl.connect(cl.address) end end, 'Reconnect to the last server')
--- send a chat message (may contain line breaks: the chat box sends Shift+Enter lines)
+-- GMod-style player library over the players this client knows (the server has its own)
+player = {}
+function player.GetAll()
+  local t = {}
+  for _, p in pairs(cl.players) do t[#t + 1] = p end
+  table.sort(t, function(a, b) return a.id < b.id end)
+  return t
+end
+function player.GetByID(id) return cl.players[id] end
+function player.GetCount() return #player.GetAll() end
+function player.IsPlayer(v) return type(v) == 'table' and type(v.id) == 'number' and cl.players[v.id] == v end
+function player.Find(q)
+  q = tostring(q or ''):lower()
+  local n = tonumber(q)
+  if n and cl.players[n] then return cl.players[n] end
+  for _, p in ipairs(player.GetAll()) do if (p.name or ''):lower():find(q, 1, true) then return p end end
+end
+function LocalPlayer() return cl.players[cl.myId] end
+
+-- a chat line only this client sees (name shown like a player's)
+function cl.chatLocal(name, text)
+  table.insert(cl.chat, { time = lovr.timer.getTime(), name = name, text = text, server = true })
+  if #cl.chat > 50 then table.remove(cl.chat, 1) end
+end
+
+-- send a chat message (may contain line breaks: the chat box sends Shift+Enter lines).
+-- Hook ChatSend(text): return true to not send it.
 function cl.say(text)
   if text == '' then return end
   if cl.state ~= 'connected' then return con.print('not connected') end
+  if hook.Run('ChatSend', text) == true then return end
   send(W:reset():u8(proto.C_CHAT):str(text):tostring())
 end
 con.cmd('say', function(args, rest) cl.say(con.unquote(rest)) end, 'Send a chat message')

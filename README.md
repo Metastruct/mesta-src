@@ -149,6 +149,14 @@ Remote Lua, like GMod:
   It works only when the server's `rcon_password` is set and yours matches. 5 wrong passwords lock that IP out for a minute
   (also across reconnects), and more than 20 wrong passwords a minute from anyone lock out everyone; `rcon` shares the limit.
   In the code, `me` is your player. On the server console `lua_run` runs locally.
+- `l <code>` runs Lua where you type it and pretty prints what it returns: it tries `return <code>` first, so `l 3+3`
+  prints 6 and `l player.GetAll()` prints `{ Player 1 "tester", Player 2 "bob" }`; tables print on indented lines.
+  `lua` and `lua_run_cl` print the same way. `player.GetAll()`, `player.GetByID(id)`, `player.Find(name)` and
+  `player.IsPlayer(v)` work on both sides (the client's over the players it knows); `LocalPlayer()` on the client.
+- In chat (prefix `!`, `/` or `.`; others still see the message): `!l <code>` runs Lua on the server like `lua_run` (needs
+  `rcon_password`) and `!lm <code>` runs it on yourself. The result shows in your chat (8 lines; all of it in the console).
+- Admin chat commands are in the aowl addon (`game/addons/aowl`; for now anyone can use them): `!goto <name>` teleports
+  you behind that player, `!bring <name>` brings them to where you aim.
 
 Sockets: `require 'socket'` is a LuaSocket-compatible subset (`socket.tcp`, `socket.udp`, `socket.bind`, `socket.connect`,
 `socket.select`, `socket.gettime`, `socket.sleep`, `socket.dns.toip`; `receive('*l' | '*a' | n)`, `settimeout`) on top of
