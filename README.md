@@ -2,7 +2,7 @@
 
 [![Build](https://github.com/Metastruct/mesta-src/actions/workflows/build.yml/badge.svg?branch=next)](https://github.com/Metastruct/mesta-src/actions/workflows/build.yml)
 
-![mesta: players at night around a lamp post in the dunes](docs/screenshot.jpg)
+![mesta: an eggboy and a cosmic avatar by a bonfire at night in the dunes, under a "mesta" text sign](docs/screenshot.jpg)
 
 > [!WARNING]
 > **mesta runs code from the network, on purpose.** It is meant for maximally creative coding, beyond a sandbox:
