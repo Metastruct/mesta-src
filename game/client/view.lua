@@ -12,6 +12,7 @@ local cl = require 'client.game'
 local sounds = require 'client.sounds'
 local voice = require 'client.voice'
 local footsteps = require 'client.footsteps'
+local shadows = require 'client.shadows'
 
 local view = { models = {}, bob = 0, recoil = 0, punch = 0, flash = 0 }
 
@@ -354,6 +355,31 @@ local function setLighting(pass, skyName)
   pass:send('skyAmbient', { L.skyAmb[1], L.skyAmb[2], L.skyAmb[3], 1 })
   pass:send('groundAmbient', { L.groundAmb[1], L.groundAmb[2], L.groundAmb[3], 1 })
   pass:send('fogColor', { L.fog[1], L.fog[2], L.fog[3], L.fog[4] * r_fog:num() })
+  shadows.send(pass)
+end
+
+-- what casts sun/moon shadows (client/shadows.lua): the level, trees, static models, lamp posts, props and
+-- the players drawn this frame, at the poses view.draw just drew them with
+local function drawCasters(pass)
+  pass:setColor(1, 1, 1)
+  if view.levelModel then pass:draw(view.levelModel, view.levelTransform) end
+  if cl.level and view.treeModel then
+    for _, t in ipairs(cl.level.trees) do pass:draw(view.treeModel, t[1], t[2], t[3], t[5], t[4], 0, 1, 0) end
+  end
+  for _, m in ipairs(view.staticModels or {}) do pass:draw(m.model, m.transform) end
+  for _, l in ipairs(cl.level and cl.level.lights or {}) do
+    if l.lamp then pass:cylinder(l.x, (l.ground + l.y) / 2, l.z, 0.06, l.y - l.ground, math.pi / 2, 1, 0, 0) end
+  end
+  for _, pr in pairs(cl.props) do
+    if pr.rx then
+      if pr.model then view.drawPropModel(pass, pr.model, mat4(pr.rx, pr.ry, pr.rz, pr.rq))
+      elseif pr.kind == 'ball' then pass:sphere(pr.rx, pr.ry, pr.rz, pr.size / 2, pr.rq)
+      else pass:box(pr.rx, pr.ry, pr.rz, pr.size, pr.size, pr.size, pr.rq) end
+    end
+  end
+  for _, p in pairs(cl.players) do
+    if p.shadowDrawn and p.avatar then pass:draw(p.avatar.model, p.shadowM) end
+  end
 end
 
 local function drawHeldWeapon(pass, weaponId, m)
@@ -427,6 +453,7 @@ function view.draw(pass, dt)
 
   sky.draw(pass, skyName)
 
+  shadows.update(cx, cy, cz, input.yaw, sky.lighting(skyName).sun)
   gatherLights()
   pass:setShader(view.lit)
   setLighting(pass, skyName)
@@ -501,6 +528,7 @@ function view.draw(pass, dt)
     end
     if x then
       p.rx, p.ry, p.rz = x, y, z
+      p.shadowDrawn = false
       local visible = not isMe or thirdperson:bool() or cl.dead
       if not p.avatar then p.avatar = avatar.new(p.model) end
       local speed, onground = 0, true
@@ -530,9 +558,16 @@ function view.draw(pass, dt)
         if dead then
           -- lying down
           base = mat4(x, y + 0.15, z):rotate(yaw, 0, 1, 0):rotate(-math.pi / 2, 1, 0, 0):translate(0, -0.9, 0)
-          pass:draw(p.avatar.model, mat4(base):rotate(p.avatar.e.forward == 1 and math.pi or 0, 0, 1, 0):scale(p.avatar.e.scale))
+          local m = mat4(base):rotate(p.avatar.e.forward == 1 and math.pi or 0, 0, 1, 0):scale(p.avatar.e.scale)
+          pass:draw(p.avatar.model, m)
+          p.shadowM = p.shadowM or mat4()
+          p.shadowM:set(m)
+          p.shadowDrawn = true
         else
           base = avatar.draw(pass, p.avatar, x, y, z, yaw)
+          p.shadowM = p.shadowM or mat4()
+          p.shadowM:set(base)
+          p.shadowDrawn = true
           local hand = avatar.handPose(p.avatar, base)
           if hand and wdef and wdef.name ~= 'hands' then
             -- undo the model scale for the held item, aim along view
@@ -552,6 +587,7 @@ function view.draw(pass, dt)
     end
   end
 
+  shadows.render(drawCasters)
   drawDecals(pass, dt)
   hook.Run('PostDrawOpaque', pass)
   -- effects

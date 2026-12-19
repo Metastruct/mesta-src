@@ -182,7 +182,7 @@ Selected convars:
   a word, `-snapshot` hides them.
 - Server: `sv_tickrate`, `sv_snapshotrate`, `sv_lagcompensation`, `sv_maxunlag`, `sv_maxplayers`, `sv_voice_range`, `sv_respawn_time`, `sv_forcerespawn_time`, `hostname`
 - Sound: `cl_footsteps`, `cl_footsteps_volume`, `volume` (master), `volume_ambience` (background sound: crickets at night, birds by day, 0.1; `game/addons/park_ambience`)
-- View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`, `r_decals` (bullet holes, 128)
+- View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `r_shadows`, `r_shadowmapsize`, `r_shadowdist`, `r_shadow_near`, `r_shadow_bias`, `r_shadow_debug` (tints the cascades), `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`, `r_decals` (bullet holes, 128)
 - Voice: `voice_enable`, `voice_scale`, `voice_loopback`, `voice_threshold`, `voice_spatial`, `voice_openmic`, `voice_devices`
 - Sky: `sky <name>`, `sky_list`, `sky_reload` (`shaders/sky/*.glsl` hot reloads)
 - Player: `name`, `cl_playermodel`, `models`, `model <name>`
@@ -335,13 +335,15 @@ Priority: keep multiplayer solid first.
 - **Lighting and shaders**: the lit shader is a placeholder (sun, hemisphere ambient, fog, 8 point lights). Goals: proper PBR,
   e.g. port [filamented](https://github.com/vrclearn/filamented) (Filament's PBR for VRChat/Unity) to LÖVR GLSL, or integrate
   [Filament](https://github.com/google/filament) itself (a big C++ dependency; porting the shading model is likelier).
-  Shadows for the sun and point lights, tonemapping, and baked lighting (lightmaps baked in Blender, a second UV set in the glTF).
+  Point light shadows, tonemapping, and baked lighting (lightmaps baked in Blender, a second UV set in the glTF).
   The map is night by default with one lamp post (`lights` in the level definition).
-- **Better shaders: shadows**: sun shadows (shadow maps, probably cascaded) and maybe point light shadows. They must
-  work in VR: two eyes per frame (LÖVR's multiview), so the shadow maps are rendered once per frame and shared by both
-  eyes, within the VR frame budget. Needs research into how to do this in LÖVR (depth-only passes into a shadow texture,
-  sampling it in `shaders/lit.glsl`). Reference for cascaded shadow maps: [RealCSM](https://github.com/Xenthio/RealCSM/)
-  (CSM for Garry's Mod). Standalone Quest may need shadows off or very cheap because of CPU/GPU load; a later problem.
+- **Shadows** (experimental, `client/shadows.lua`): sun/moon cascaded shadow maps. Two cascades (sharp near one of
+  `r_shadow_near` m, far one up to `r_shadowdist` m) rendered in one multiview pass into a 2-layer depth array, each a fixed size
+  snapped to whole texels so they don't shimmer; the lit shader picks a cascade, blends at the seam, filters with a 3x3 tent of
+  hardware depth compares and fades out with distance (after CS:GO's CSM in kisak-strike and [RealCSM](https://github.com/Xenthio/RealCSM/)).
+  Level, trees, static models, props and other players cast. Next: your own shadow in first person (the own body isn't animated
+  then), point light shadows (the lamp post, bonfire), checking it in VR (the shadow map is shared by both eyes already), and
+  standalone Quest, which may need `r_shadows 0` or a small `r_shadowmapsize` because of CPU/GPU load.
 - **Indoor building** in the map to try lights in (point lights, light falloff, baked vs dynamic).
 - **Map editor**: levels are glTF now. Options: Blender as the editor (`.blend` → glTF export, custom properties for spawns,
   lights and entities, read from node `extras`); or Source-style brush editing with [J.A.C.K.](https://jack.hlfx.ru/) or
