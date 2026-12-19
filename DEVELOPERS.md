@@ -1,0 +1,295 @@
+# mesta: developer notes
+
+For players: [README.md](README.md) (download, controls, console). This file covers building, the code, addons,
+testing and the public test server.
+
+## Layout (monorepo)
+
+| Path | What |
+|---|---|
+| `engine/lovr` | LÖVR, vendored as a git submodule (pinned to the upstream `dev` commit the game is tested with). |
+| `game/` | The LÖVR project: `main.lua` / `conf.lua` dispatch to the server, client or tests. |
+| `game/lib/` | Realm-agnostic libraries: `buf` (FFI byte buffers), `hook`, `timer` (GMod-style), `addons` (loader), `json`, `credits`, `log`, `socket`. |
+| `engine/patches/` | Small fixes applied to LÖVR at build time (CI and the Linux server build). |
+| `.github/workflows/` | CI: builds, tests and the nightly downloads. |
+| `game/shared/` | Code that runs on both sides: protocol, player movement, level loading, convars, weapons registry. |
+| `game/server/` | Dedicated server: authoritative simulation, snapshots, lag compensation, voice relay, prop carrying (`grab.lua`), REPL, status page and web console (`http.lua`, `web/`). |
+| `game/client/` | Client: networking and prediction, rendering, avatars, HUD, console, input/binds, voice. |
+| `game/addons/` | GMod-style addons (see below). The pistol, the crowbar and the weapon switcher live here. |
+| `game/assets/`, `game/shaders/` | Models, avatar, sounds (each with credits metadata), sky and lighting shaders. |
+| `tools/` | Build, run and test scripts, and a glTF fixer. |
+| `logs/` | `console.log` files from every run (git-ignored). |
+
+## Building
+
+Windows (Visual Studio 2022, CMake):
+
+```powershell
+git submodule update --init engine/lovr
+powershell -File tools\build_lovr.ps1
+```
+
+This builds `engine\lovr\build-win\Release\lovr.exe`. The run scripts fall back to `X:\do\GMod\lovr\build-win\Release\lovr.exe`,
+or use the `LOVR` environment variable when it is set.
+
+Linux headless server (no window, graphics, audio or headset; runs the public test server):
+
+```sh
+tools/build_server_linux.sh
+tools/run_server.sh +hostname "mesta" +sv_port 27016
+```
+
+## Running
+
+```powershell
+powershell -File tools\run_server.ps1
+powershell -File tools\run_client.ps1 +name yourname
+```
+
+- The server listens on UDP **27016** (`sv_port`). It runs `cfg/server.cfg` if it exists. `+convar value` on the command line sets convars.
+- The client connects to `cl_defaultserver` on start when `cl_autoconnect 1`. The shipped default is the public test server
+  `meta3.duckdns.org:27016`, set in `game/cfg/client_defaults.cfg`. Your own `config.cfg` and `+cl_defaultserver localhost`
+  on the command line override it. Use `connect host[:port]`, `disconnect` and `retry` in the console.
+- Your name: `name yourname` in the console (sent to the server and saved in `config.cfg`), or `+name yourname`.
+- The server reads commands from stdin: `status`, `say`, `kick`, `slay`, `resetprops`, `quit`, `lua <code>`, `= <expr>`, and any convar.
+- Logs: `logs/server.console.log`, `logs/client[.name].console.log`, with Source-style timestamps.
+
+## Scripting
+
+Sockets: `require 'socket'` is a LuaSocket-compatible subset (`socket.tcp`, `socket.udp`, `socket.bind`, `socket.connect`,
+`socket.select`, `socket.gettime`, `socket.sleep`, `socket.dns.toip`; `receive('*l' | '*a' | n)`, `settimeout`) on top of
+[luajitsocket](https://github.com/CapsAdmin/luajitsocket), which is pure LuaJIT FFI, so nothing native is built. IPv4 only, and no
+`socket.http`. Use `settimeout(0)` and poll from a `Think`/`Tick` hook so the game never blocks.
+
+Logging (`lib/log.lua`): `Msg`, `MsgN`, `MsgC(Color(255, 0, 0), 'red', ...)` and `ErrorNoHalt` globals, colored in the console,
+plain text in the log file. Named loggers: `local log = require('lib.log').new('mything')`, then `log.debug/info/warn/error(fmt, ...)`.
+Filter them with `log_level debug|info|warn|error`, `log_channels name1,name2` and `developer 1`.
+
+## Netcode overview
+
+- The server ticks at a fixed `sv_tickrate` (66). Clients send usercmds every tick, with the last 3 repeated in each packet to cover packet loss.
+- Clients predict their own movement with the shared `shared/pmove.lua` (Quake/Source air acceleration, step-slide).
+  They reconcile against the acknowledged server state and smooth out prediction errors over `cl_smoothtime`.
+- Other players are interpolated `cl_interp` behind the newest snapshot, like Source.
+- Hitscan shots are lag compensated: the server rewinds player capsules to the shooter's view tick.
+- Voice: 16 kHz mono, 20 ms frames, mu-law, relayed over an unreliable channel and played back spatially.
+
+## Addons
+
+Addons are loaded like in Garry's Mod:
+
+```
+game/addons/<addon>/lua/autorun/*.lua          shared
+game/addons/<addon>/lua/autorun/shared/*.lua   shared
+game/addons/<addon>/lua/autorun/server/*.lua   server only
+game/addons/<addon>/lua/autorun/client/*.lua   client only
+```
+
+They run in the global environment with `SERVER` / `CLIENT`, `hook`, `timer`, `con` and `weapons` as globals.
+Other modules can be loaded with `require 'client.hud'` and similar. Example weapon: `game/addons/base_weapons/lua/autorun/shared/weapon_pistol.lua`.
+Weapon ids follow load order, so the server and its clients must have the same addons. Downloading them is not done yet (see roadmap).
+
+GMod-style libraries:
+
+- `hook.Add(event, id, fn)`, `hook.Remove`, `hook.Run`. Events: `Initialize`, `Think`, `Tick`, `PreDrawOpaque`, `PostDrawOpaque`, `HUDPaint`,
+  `OnPlayerChat`, `PlayerBindPress(bind, key)` and `InputMouseApply(dx, dy)` (return true to swallow, like GMod),
+  `HUDShouldDraw(name)` (return false to hide `CHudCrosshair`, `CHudHealth`, `CHudAmmo`, `CHudUseHint`, `CHudChat`,
+  `CHudDeathNotice`, `CHudVoiceStatus`, `CHudScoreboard`, `CHudWeaponSelection`, `NetGraph`, `CHudGMod` = HUDPaint; the camera
+  hides all but chat, scoreboard and weapon selection) (client);
+  `PlayerInitialSpawn`, `PlayerSpawn`, `PlayerDeath`, `PlayerHurt(victim, attacker, amount, health)`, `PlayerSay`,
+  `PlayerDisconnected`, `PlayerPickup(p, prop, mode)`, `PlayerDrop(p, prop, thrown)`, `PlayerNoClip(p, desired)`,
+  `PlayerSwitchFlashlight(p, enabled)`, `CanTool(p, trace, mode)` (return false to refuse, like GMod), `Tick`,
+  `PropSpawned(prop, entry, p)`, `PropRemoved(prop)`, `PropsSpawned()` (the map's props were (re)spawned) (server);
+  `DrawProp(pass, prop, x, y, z, q)` draws props whose `customDraw` is set, `DrawShadowCasters(pass)` (client).
+  `view.drawWorld(pass, clip, mirrored)` (`client/view.lua`) draws the world again into another pass (the mirror).
+- Players are GMod-style objects on the server (`FindMetaTable('Player')`): `ply:Nick()`, `ply:UserID()`, `ply:IsBot()`,
+  `ply:Alive()`, `ply:Health()`, `ply:GetPos()`, `ply:Kill()`, `ply:ChatPrint(text)`, `ply:SetMoveType(MOVETYPE_NOCLIP)` /
+  `ply:GetMoveType()` (`MOVETYPE_WALK`, `MOVETYPE_NOCLIP`).
+- Usercmds carry `mousex`, `mousey` (raw mouse movement this tick) and `wheel` (wheel clicks) besides buttons and view angles,
+  like GMod's `CUserCmd`. A weapon can run server logic per usercmd with `OnCmd(p, cmd, dt, pressedButtons, sv)`
+  (`game/addons/physgun` uses it).
+- Server addons get the server as the `SV` global: `SV.players`, `SV.props`, `SV.world`, `SV.grab` (carrying props,
+  `server/grab.lua`), `SV.damage`, `SV.spawnPlayer`, `SV.addBot`, `SV.removePlayer`, `SV.rcon`, `SV.send`, `SV.broadcast`,
+  `SV.msgPrint`, `SV.chatAll`, `SV.findPlayer`, and for props `SV.spawnProp(kind, size, x, y, z, opts)`, `SV.removeProp(prop)`,
+  `SV.weld(a, b)` (b = nil welds to the world), `SV.unweld(prop)`, `SV.nocollide(a, b)`, `SV.clearNocollide(prop)`,
+  `SV.propById(id)`, `SV.trace(p, cmd, range)` (what the view ray hits). `SV.setGhost(prop)` makes a prop touch nothing and float (text
+  screens, the mirror; tools still aim at it). Model props: `SV.spawnProp('model', nil, x, y, z,
+  { model = props.model(path, size, com) })` with `props = require 'shared.props'`.
+  `SV.propCount(p)`. Each player can spawn `sbox_maxprops` (30) props; `sv_maxprops_total` (250) caps the whole server.
+  A player's props are removed when they leave.
+- `timer.Simple(delay, fn)`, `timer.Create(name, delay, reps, fn)`, `timer.Remove`, `timer.Adjust`, `timer.Pause`, and the rest of the GMod API.
+- `net` (`shared/net.lua`), modeled on GMod's and Metastruct's net extension: `util.AddNetworkString` (server),
+  `net.Start(name[, unreliable])`, `net.Write*`/`net.Read*` (String, UInt, Int, Bool, Bit, Float, Double, Data, Vector, Angle,
+  Color, Player, Entity, Type, Table), `net.Send(ply|list)`, `net.Broadcast`, `net.SendOmit`, `net.SendToServer`,
+  `net.Receive(name, fn(len, ply))`, `net.ReceiveSafe(name, fn, keepOnError)` (receiver is dropped when it errors or leaves data unread),
+  `net.BytesLeft`, `net.BytesWritten`. Hooks: `netincoming` (return false to drop), and `net.Start` / `net.Send` / `net.Broadcast` /
+  `net.SendOmit` / `net.SendToServer` when `net.need_hooks = true`. Unlike GMod, values are byte aligned and a message can be up to 64 KB.
+  The server sends the name table to clients when they join and whenever a name is added. Add names at load time: a name
+  added later is announced reliably, so an unreliable message sent right after it can arrive first and be dropped.
+  `net.WriteTable(t, true)` / `net.ReadTable(true)` send only the array part, like GMod's `sequential` flag.
+- `SkyLighting(L, skyName)` client hook: change this frame's lighting (`L.sun`, `L.sunColor`, `L.skyAmb`, `L.groundAmb`,
+  `L.fog`; a copy of the sky's preset). `DrawShadowCasters(pass)` client hook: draw your own geometry into the shadow map.
+  `cl.useBlockers[name] = true` (client): your addon takes the E key this frame (a panel under the crosshair).
+- `SetupLights` client hook: add point lights for the frame (`lights[#lights + 1] = { x, y, z, color = {r, g, b}, intensity, range }`, 8 max).
+- `PropSpawned(prop, spawnlistEntry, ply)` server hook: a map prop or a tool gun prop was spawned. Maps list fixed props in
+  their level definition (`startProps = { { name = 'Radio', x, z, yaw } }`, by spawn-list name) and static models
+  (`models = { { model, x, z, yaw, height, sink } }`, exact mesh collision, standing on the lowest ground under the
+  footprint and `sink` m (0.3) deeper; the radio tower on dunes).
+- `PlayerUse(ply, prop)` server hook: E on a prop; return true when your addon handled it (then it isn't picked up).
+  `UseHint(prop)` client hook: return the crosshair hint for it instead of "E pick up" (the bonfire's "E light").
+- FastDL (`game/client/fastdl.lua`): `fastdl.get(path, size, callback)` downloads a game file the client needs only
+  sometimes into its save folder (`download/<path>`) in a background thread, and reuses it after that. Sources in order:
+  the replicated `sv_downloadurl` (space separated base URLs; default GitHub's raw files of branch `next` of this repo,
+  `https://raw.githubusercontent.com/Metastruct/mesta-src/next/game/`; the http plugin refuses jsDelivr's `repo@branch` URLs), then the server machine's nginx (TCP 27016) and its own
+  web port (27018, `server/http.lua` serves `/addons/` and `/assets/` like nginx does). The radio's songs come this way.
+- UI in the world: [chui](https://github.com/jmiskovic/chui) is vendored as `require 'lib.thirdparty.chui.chui'` (panels with
+  buttons, toggles, sliders, labels). The crosshair is its pointer; set `chui.pointerDown` to choose the press key (the radio
+  uses E). Give it its own font (`chui.setFont(lovr.graphics.newFont(32))`): the HUD changes the default font's pixel density.
+
+Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show up in `models`. Set face blend shapes with
+`require('client.avatar').faces.<model> = { blink = 'Blink', mouth = 'JawDrop' }` (common VRChat/VRM names are found automatically).
+`game/addons/toastacuga` is an example: the model itself isn't in the repo; its README says where to get it and how to build it.
+
+## Testing
+
+- `lovr game --test all`: headless tests (byte buffers, JSON, asset credits, level loading and collision, movement, net library,
+  TCP/UDP sockets over loopback). CI runs them on Windows (the Linux CI jobs are switched off to save CI minutes).
+- `powershell -File tools\test_mp.ps1 -Seconds 10 -Bots 2 -BotMode 2 -ViewerArgs "+thirdperson 1 +net_graph 2"`:
+  starts a server, bots (`cl_bot 1` wanders, `cl_bot 2` aims and shoots) and a viewer, then saves a screenshot of the viewer.
+  Test clients run with `--noconfig`, so they don't read or change your `config.cfg`.
+- Server-side bots (`game/addons/bots`): `bot_add [count] [name]`, `bot_kick [name|all]` (on the server console or via `rcon`).
+  They wander around; shoot one and it turns, walks toward you and shoots back with the pistol until you die, leave,
+  get more than `bot_range` meters away or stay out of sight. Tuning: `bot_accuracy`, `bot_reaction`, `bot_turnspeed`.
+  Unlike `cl_bot` test clients they need no client process.
+- `sv_grab_debug 1` prints why carried props get dropped.
+- `tools/fix_glb.py in.glb out.glb`: adds smooth normals and RGBA vertex colors to glTF files that lack them.
+- **MCP bridge** (`game/addons/mcp_bridge` + `tools/mcp/mesta_mcp.py`): lets AI coding agents look inside running
+  clients and servers on your own machine. Tools: `list_games`, `run_lua` (returned values as JSON plus printed text),
+  `run_command` (console output), `screenshot` (client, returns the image) and `read_log`. `.mcp.json` registers it for
+  Claude Code in this repo; elsewhere: `claude mcp add mesta -- python -I X:/path/to/mesta-next/tools/mcp/mesta_mcp.py`.
+  Each game listens on 127.0.0.1 (from TCP 27040) with a random token that only your user account can read;
+  `+debugport 0` turns it off, and deleting the addon folder removes it.
+
+## Deployment (public test server)
+
+The public test server runs on `meta3.duckdns.org` (Debian), as the `srcds` user's systemd user service, with linger enabled:
+
+- Game: UDP 27016. nginx on TCP 27016 serves `addons/` and `assets/` from disk (for the future `sv_downloadurl`) and proxies
+  everything else to the game server's own HTTP server on 127.0.0.1:27018 (`server/http.lua`): a status page for browsers
+  (players, map, uptime, tick rate), `GET /api/status` (JSON) and a web console that runs console commands with the
+  `rcon_password` (`POST /api/rcon`, same per-IP lockout as in game). Open http://meta3.duckdns.org:27016/.
+  The page is plain HTTP, so the password crosses the network unencrypted; it says so on the page.
+  Locally the page is at http://127.0.0.1:27018/ (`sv_http_ip`, `sv_http_port`, 0 turns it off).
+- Install or update from the dev machine (Windows OpenSSH; the Git Bash ssh doesn't use the Windows ssh-agent).
+  The installer expects a branch called `main`; in a clone of the public repo (branch `next`) run `git branch -f main next` first.
+  Root runs the installer from its own temporary clone, never from the srcds-owned checkout.
+
+  ```powershell
+  git bundle create $env:TEMP\mesta.bundle HEAD main
+  scp $env:TEMP\mesta.bundle root@meta3.duckdns.org:/tmp/mesta.bundle
+  ssh root@meta3.duckdns.org "git clone -q -b main /tmp/mesta.bundle /tmp/mesta-inst; sh /tmp/mesta-inst/tools/deploy/install_server.sh /tmp/mesta.bundle srcds; rm -rf /tmp/mesta-inst"
+  ```
+
+  `tools/deploy/install_server.sh` updates `~srcds/mesta`, builds headless LÖVR when the engine commit changed
+  (`tools/build_server_linux.sh`, which applies `engine/patches/*.patch`), writes `game/cfg/server.cfg` with a random
+  `rcon_password` on the first install (not in git), installs `tools/deploy/mesta.service` and the nginx site.
+- Manage it: `ssh root@meta3.duckdns.org systemctl --user -M srcds@ status mesta` (or `restart`, `stop`);
+  logs in `~srcds/mesta/logs/server.console.log` and `journalctl _SYSTEMD_USER_UNIT=mesta.service` (as root).
+- Admin: copy `rcon_password` from `~srcds/mesta/game/cfg/server.cfg` into your client (`rcon_password ...`), then use `lua_run` / `rcon`.
+
+## Ideas / roadmap (notes to continue later)
+
+Priority: keep multiplayer solid first.
+
+- **Console outside the game**: a separate console window, so the in-game console isn't the only way in.
+  The console could be its own app, like [GTerm](https://github.com/Earu/GTerm) (an external console for Garry's Mod).
+  The MCP bridge (see Testing) already gives local tools Lua and console access to running games.
+  The same listener could serve `sv_downloadurl` files in development.
+- **Chat in the world** (try out the `net` API with it): messages show as speech bubbles over heads, live
+  while the player types them, rtchat-style (`game/addons/chat_bubbles`, `cl_chatbubbles`, `cl_chatbubble_time`,
+  `cl_chatbubble_live 0` to only show that you are typing). A sent bubble stays where it was said, facing the way its speaker faced (name tags still face the camera). Next: a chat box that works
+  in VR (typing without a HUD), using Dear ImGui or a custom UI.
+- **Q menu** (press Q once, GMod spawn menu style): a basic UI with name, playermodel, sky and settings. Dear ImGui via
+  [cimgui](https://github.com/cimgui/cimgui) + LuaJIT FFI, drawn into a LÖVR pass (needs a renderer backend for LÖVR), or a custom UI.
+  Holding Q opens the tool menu for now.
+- **Lighting and shaders**: the lit shader is a placeholder (sun, hemisphere ambient, fog, 8 point lights). Goals: proper PBR,
+  e.g. port [filamented](https://github.com/vrclearn/filamented) (Filament's PBR for VRChat/Unity) to LÖVR GLSL, or integrate
+  [Filament](https://github.com/google/filament) itself (a big C++ dependency; porting the shading model is likelier).
+  Point light shadows, tonemapping, and baked lighting (lightmaps baked in Blender, a second UV set in the glTF).
+  The map is night by default with one lamp post (`lights` in the level definition).
+- **Shadows** (experimental, `client/shadows.lua`): sun/moon cascaded shadow maps. Two cascades (sharp near one of
+  `r_shadow_near` m, far one up to `r_shadowdist` m) rendered in one multiview pass into a 2-layer depth array, each a fixed size
+  snapped to whole texels so they don't shimmer; the lit shader picks a cascade, blends at the seam, filters with a 3x3 tent of
+  hardware depth compares and fades out with distance (after CS:GO's CSM in kisak-strike and [RealCSM](https://github.com/Xenthio/RealCSM/)).
+  Level, trees, static models, props and players cast; in first person your own body still casts (`r_shadow_self`).
+  Next: point light shadows (the lamp post, bonfire), checking it in VR (the shadow map is shared by both eyes already), and
+  standalone Quest, which may need `r_shadows 0` or a small `r_shadowmapsize` because of CPU/GPU load.
+- **Indoor building** in the map to try lights in (point lights, light falloff, baked vs dynamic).
+- **Map editor**: levels are glTF now. Options: Blender as the editor (`.blend` → glTF export, custom properties for spawns,
+  lights and entities, read from node `extras`); or Source-style brush editing with [J.A.C.K.](https://jack.hlfx.ru/) or
+  [Sledge](https://github.com/LogicAndTrick/sledge), exporting `.vmf`/`.map` and converting brushes to meshes and colliders here.
+  Blender probably comes first since the pipeline already uses it.
+- **Logging**: `lib/log.lua` exists. Next: log rotation, per-channel files, and sending server log lines to admins.
+- **Source references**: `x:\do\GMod\kisakstrike\repo` has Source engine code to borrow from (movement, prediction,
+  lag compensation, physics pickup) and may help make sense of GTerm.
+- **Physics pickup**: E (any weapon) and the physics gun work and are server authoritative; the holder draws the carried prop at
+  their predicted view. Not predicted yet: the pickup itself (it appears after one round trip) and throws. Props are the only
+  physics objects; an entity system would let players carry more (and the physics gun grab players, like GMod).
+  A carried prop keeps its rotation relative to the view (yaw and pitch); holding R turns it with the mouse while the view stays still.
+- **Addon downloads**: the server lets clients download addon files via `sv_downloadurl`.
+  Data goes over HTTP. A separate HTTP server (nginx/openresty) is fine, and it can proxy to an upstream process.
+  Weapon/entity ids should then be sent by the server instead of relying on load order.
+- **Convars closer to GMod's [CreateConVar](https://wiki.facepunch.com/gmod/Global.CreateConVar)**: FCVAR_CHEAT / NOTIFY / USERINFO flags and a `CreateConVar` alias.
+- **LuaJIT FFI for native bindings** (Opus, CEF, etc.) instead of the Lua C API, which is slower.
+- **Voice**: Opus via FFI instead of mu-law. WebRTC transport later (ENet for now).
+- **Media player using CEF** (far future).
+- **Web radio streams** for the radio addon, e.g. `http://ice1.somafm.com/deepspaceone-128-aac` (AAC),
+  `http://88.208.218.19:9106/stream` (MP3, Shoutcast) and `http://stream.rekt.network/chillsynth.ogg` (Ogg Vorbis).
+  Endless streams don't fit lovr-http (it returns whole responses), so this needs a streaming reader: a thread with
+  LuaSocket that reads the HTTP/ICY stream, decodes it and pushes PCM into a stream Sound (`lovr.data.newSound(..., 'stream')`
+  and `Sound:append`), which a spatial Source plays like the radio's songs now. Decoders: Ogg via stb_vorbis's push API,
+  MP3 via minimp3/dr_mp3, AAC needs FDK-AAC or FFmpeg (libavcodec) through LuaJIT FFI. FFmpeg would cover all three.
+  Alternative: libmpv (what [godot_mpv](https://github.com/VersaYT/godot_mpv) wraps), which also plays h264 video and URLs
+  through yt-dlp. LÖVR renders with Vulkan, so video would use mpv's software render API into a buffer uploaded to a
+  texture each frame. mpv plays audio to the system itself, so in-world (spatial) sound would need panning and volume
+  set per frame, or getting PCM out of it. Building and shipping libmpv on Windows and Linux is the hard part.
+  Streams are synced by URL only (everyone tunes in live), so no shared playback position is needed.
+- **Dedicated server on `meta3.duckdns.org`** (see Deployment).
+- Playermodels: a proper humanoid retarget/animation set (only a procedural walk now). Toastacuga has face flexes (blink, jaw,
+  visemes, expressions) that could drive lip sync from voice visemes and expressions from chat emotes.
+- **Playermodel selector**: pick your model from a list with previews (a spinning model in a panel) instead of
+  `model <name>` in the console, saved in `cl_playermodel`. Could be part of the Q menu.
+- **Photo sharing**: the camera saves photos locally now. Upload them so others can see them: the game server hands the
+  client a short-lived JWT (signed with a secret it shares with nginx), the client POSTs the photo to an nginx upload
+  location that checks the token (njs, or `auth_request` to the game server's HTTP port), files are deleted after 3 hours,
+  and the link is posted to chat and copied to the clipboard (`lovr.system.setClipboardText`).
+  Upload checks on the server side (OpenResty / nginx Lua, or a small handler behind nginx): the body must look like a JPEG
+  (starts with the `FF D8 FF` signature, ideally ends with `FF D9`), at most 5-10 MB (`client_max_body_size`), and at
+  most 50 images stored at once (the oldest is deleted when a new one arrives, besides the 3 hour expiry).
+- **Photo viewer prop**: pasting a JPEG URL in chat (or `!photo <url>`) spawns a floating picture showing it. No gravity,
+  but air friction (linear and angular damping), so a tossed or pushed photo slows down and stops in the air. Clients
+  download the image (lovr-http, like FastDL), decode it into a texture and draw it on a thin frame sized to the image's
+  aspect ratio. Limit the size and number of images a client loads, and only fetch from allowed hosts (the photo upload
+  server at first). URL whitelisting reference: [gurl](https://github.com/Metastruct/gurl/).
+- Port 27017 for a second server.
+- More footstep surfaces (only sand and stone now; the level picks one with `surface`, physics props sound like stone).
+  Per-material surfaces from the level model would be better.
+
+Far future:
+
+- **Entity system modeled on Source / Garry's Mod**: networked entities with ids, `ENT:Initialize`, `Think`, `Use`, `Draw`/render,
+  `OnRemove`, networked vars (`SetNW*` / `NetworkVar`), `ents.Create`, `Entity(id)`, scripted entities in addons
+  (`lua/entities/<class>/`). Props and players would become entities.
+- Switch to [Steam Audio](https://github.com/ValveSoftware/steam-audio) directly (LÖVR uses it only for spatialization now):
+  occlusion, reflections and reverb from the level geometry.
+- **Native Lua modules**: LÖVR already loads C modules placed next to the executable (`require 'foo'` finds `foo.dll`/`foo.so`),
+  and its CMake takes plugins from `LOVR_PLUGINS`. Sockets don't need one any more (`require 'socket'`, pure FFI, see above).
+  - Async HTTP for GMod-style `HTTP{...}` and `http.Fetch(url, onSuccess, onFailure)` / `http.Post`: LÖVR already builds its
+    [lovr-http](https://github.com/bjornbytes/lovr-http) plugin (libcurl, HTTPS included; `require 'http'`), but its requests block,
+    so run them on a `lovr.thread` and deliver results through a channel polled every frame or tick.
+    [Lua-cURLv3](https://github.com/Lua-cURL/Lua-cURLv3) with the curl multi interface is the alternative.
+  - SQLite database access for the server and the client (lsqlite3 or LuaJIT FFI), e.g. for persistent player data and settings,
+    with GMod's `sql.Query` API.
+- **`act` console command** like GMod's (`act dance`, `act wave`, ...): play a gesture animation on your playermodel, networked to
+  everyone. Needs humanoid animation clips retargeted to the avatars, for example from
+  [3dvalley](https://3dvalley.com/3d-animations) (check each clip's license and credit it next to the file).

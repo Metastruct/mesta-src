@@ -1,5 +1,6 @@
-# Builds mesta (LÖVR + game) for Windows and Linux, runs the headless tests, and publishes
-# ready-to-run downloads as the rolling "nightly" prerelease on pushes to the main branches.
+# Builds mesta (LÖVR + game) for Windows, runs the headless tests, and publishes the ready-to-run download as the
+# rolling "nightly" prerelease on pushes to the main branches. The Linux jobs (server + tests, client) are switched
+# off to save CI minutes: delete their `if: false` lines (and add them back to the nightly's `needs`) to turn them on.
 name: Build
 
 on:
@@ -18,6 +19,7 @@ permissions:
 jobs:
   server:
     name: Linux server + tests
+    if: false # off: saves CI minutes (see the top of this file)
     runs-on: ubuntu-22.04
     steps:
       - name: Install packages
@@ -80,6 +82,7 @@ jobs:
 
   linux:
     name: Linux client
+    if: false # off: saves CI minutes (see the top of this file)
     runs-on: ubuntu-22.04
     steps:
       - name: Install packages
@@ -116,7 +119,7 @@ jobs:
 
   nightly:
     name: Publish nightly
-    needs: [server, windows, linux]
+    needs: [windows]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/next' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: ubuntu-latest
     permissions:
@@ -140,7 +143,7 @@ jobs:
           > downloaded from servers). Treat it as remote code execution with arbitrary network access: run it inside a
           > virtual machine, or at least under a separate Windows user account that cannot read your main account's files.
 
-          Windows: unzip mesta-windows.zip and run mesta.bat. Linux: extract mesta-linux-x86_64.tar.gz and run ./mesta.sh.
+          Windows: unzip mesta-windows.zip and run mesta.bat. Linux: build from source, see the README.
           It joins the public test server meta3.duckdns.org:27016. Set your name in the console (backtick or F1): name yourname
           EOF
           gh release create nightly dist/* --prerelease --target "$GITHUB_SHA" --title "mesta nightly (${GITHUB_SHA::7})" --notes-file notes.md
