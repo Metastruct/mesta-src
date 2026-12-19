@@ -34,6 +34,7 @@ local BONES = {
 local FINGER_NAMES = { thumb = { 'Thumb', 'Thumb' }, index = { 'Index', 'Index' }, middle = { 'Middle', 'Middle' },
   ring = { 'Ring', 'Ring' }, little = { 'Pinky', 'Little' } }
 local UNITY_JOINTS = { 'Proximal', 'Intermediate', 'Distal' }
+local FINGER_INDEX = { thumb = 1, index = 2, middle = 3, ring = 4, little = 5 } -- in the pose (proto.FINGERS)
 local function fingerCandidates(side, finger, j)
   local long = side == 'L' and 'Left' or 'Right'
   local mix, vrm = FINGER_NAMES[finger][1], FINGER_NAMES[finger][2]
@@ -177,7 +178,9 @@ local function load(name)
         local axis = dir:cross(vec3(0, -1, 0))
         if axis:length() > 1e-4 then
           axis = axis:normalize()
-          table.insert(e.fingers[side:lower()], { finger = finger, joints = joints, axis = { axis.x, axis.y, axis.z } })
+          local fg = { finger = finger, joints = joints, axis = { axis.x, axis.y, axis.z } }
+          table.insert(e.fingers[side:lower()], fg)
+          e.fingers[side:lower()][finger] = fg
         end
       end
     end
@@ -457,11 +460,14 @@ function avatar.poseVR(inst, base, pose, x, y, z, yaw)
       reach(model, a, fa, hand, target, vec3(s[6] * 0.4, -1, -f * 0.5))
       local rest = e.handRest[s[1]]
       if rest then setRootQ(model, hand, turnQ:conjugate() * gq * rest:conjugate() * e.rest[s[5]].wq) end
-      -- fingers: the trigger curls the index finger, the grip the other three, the thumb follows either
-      local trigger, grip = pose[s[1] == 'l' and 22 or 24] or 0, pose[s[1] == 'l' and 23 or 25] or 0
+      -- fingers: each one's curl (vr.fingerCurls); a hand without a ring finger (the Toastacuga's) curls its little
+      -- finger by both
+      local c = s[1] == 'l' and 21 or 26
       local handDelta = rootQ(model, hand) * e.rest[s[5]].wq:conjugate()
-      for _, fg in ipairs(e.fingers[s[1]]) do
-        local amount = fg.finger == 'index' and trigger or (fg.finger == 'thumb' and math.max(trigger, grip) * 0.5 or grip)
+      local fingers = e.fingers[s[1]]
+      for _, fg in ipairs(fingers) do
+        local amount = pose[c + FINGER_INDEX[fg.finger]] or 0
+        if fg.finger == 'little' and not fingers.ring then amount = (amount + (pose[c + 4] or 0)) * 0.5 end
         local angle = 0.15 + amount * 1.25 -- a relaxed hand is a little curled
         local ax = handDelta * vec3(fg.axis[1], fg.axis[2], fg.axis[3])
         local q = quat(angle, ax.x, ax.y, ax.z)

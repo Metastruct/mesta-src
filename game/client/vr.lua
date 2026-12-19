@@ -109,6 +109,40 @@ function vr.worldPose(device)
   return px, py, pz, qx, qy, qz, qw
 end
 
+-- how far each finger of a hand is curled (0..1, proto.FINGERS order) into p[base + 1 .. base + 5]. With a hand
+-- skeleton (OpenXR hand tracking: Valve Index controllers, or tracked hands) it's measured from the finger joints:
+-- the bends between a finger's bones, matched to the avatar's per-joint curl (avatar.poseVR: 0.15 + curl * 1.25
+-- radians at each joint). Otherwise the trigger curls the index finger and the grip the other three.
+-- OpenXR joints: 3..6 the thumb (metacarpal .. tip), then 5 per finger from 7 (index) to 22 (little).
+local FINGER_FIRST = { 3, 7, 12, 17, 22 }
+local skeletonBuf = {}
+local function bend(sk, a, b, c)
+  local ax, ay, az = sk[b][1] - sk[a][1], sk[b][2] - sk[a][2], sk[b][3] - sk[a][3]
+  local bx, by, bz = sk[c][1] - sk[b][1], sk[c][2] - sk[b][2], sk[c][3] - sk[b][3]
+  local la, lb = math.sqrt(ax * ax + ay * ay + az * az), math.sqrt(bx * bx + by * by + bz * bz)
+  if la < 1e-6 or lb < 1e-6 then return 0 end
+  return math.acos(math.max(-1, math.min(1, (ax * bx + ay * by + az * bz) / (la * lb))))
+end
+function vr.fingerCurls(dev, p, base)
+  local h = lovr.headset
+  local sk = h.getSkeleton and h.getSkeleton(dev, skeletonBuf)
+  if sk and #sk >= 26 then
+    for f = 1, 5 do
+      local j = FINGER_FIRST[f]
+      local joints = f == 1 and 4 or 5 -- the thumb has no intermediate bone
+      local total = 0
+      for k = j, j + joints - 3 do total = total + bend(sk, k, k + 1, k + 2) end
+      local perJoint = total / (joints - 2)
+      p[base + f] = math.max(0, math.min(1, (perJoint - 0.15) / 1.25))
+    end
+    return true
+  end
+  local trigger, grip = h.getAxis(dev, 'trigger') or 0, h.getAxis(dev, 'grip') or 0
+  p[base + 1], p[base + 2] = math.max(trigger, grip) * 0.5, trigger
+  p[base + 3], p[base + 4], p[base + 5] = grip, grip, grip
+  return false
+end
+
 -- the head and both hands for the avatar (proto.writePose): positions relative to the feet at fx, fy, fz.
 -- An untracked hand hangs at the side.
 local poseBuf = {}
@@ -126,9 +160,8 @@ function vr.bodyPose(fx, fy, fz)
     p[b + 1], p[b + 2], p[b + 3] = x - fx, y - fy, z - fz
     p[b + 4], p[b + 5], p[b + 6], p[b + 7] = qx, qy, qz, qw
   end
-  local h = lovr.headset
-  p[22], p[23] = h.getAxis('hand/left', 'trigger') or 0, h.getAxis('hand/left', 'grip') or 0
-  p[24], p[25] = h.getAxis('hand/right', 'trigger') or 0, h.getAxis('hand/right', 'grip') or 0
+  vr.fingerCurls('hand/left', p, 21)
+  vr.fingerCurls('hand/right', p, 26)
   return p
 end
 

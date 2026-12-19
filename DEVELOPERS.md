@@ -285,16 +285,17 @@ Priority: keep multiplayer solid first.
   position). Aim: cmd yaw/pitch are the right hand's direction and `aimx/y/z` its offset from the eye
   (`pm.aimOrigin`: shots, traces, pickup, tool beams); `view.camera()` returns the hand in VR, so addons' aim rays
   follow it, and chui panels take `chui.aimRay` (the laser). Body: each usercmd carries the head and both grip poses
-  and how far each trigger and grip is pulled (`cmd.pose`, `proto.writePose`, 46 bytes, protocol 10); snapshots relay
+  and how far each finger is curled (`cmd.pose`, `proto.writePose`, 52 bytes, protocol 11); snapshots relay
   them (`PF_VR`), and `avatar.poseVR` turns the
   body toward the head, sets the head bone, bends the arms to the hands (two-bone IK, elbows down and back) and lowers
-  the hips when the headset is below the model's head, and curls the fingers (trigger: index, grip: the others; the
-  curl axis is across each finger in the rest pose). `avatar.fitHeight` scales the model to the player's height (the
+  the hips when the headset is below the model's head, and curls the fingers (`vr.fingerCurls`: measured from the
+  OpenXR hand skeleton, which SteamVR gives for Index controllers, else trigger: index, grip: the others; the curl
+  axis is across each finger in the rest pose; a hand without a ring finger curls its little finger by both). `avatar.fitHeight` scales the model to the player's height (the
   highest the headset has been, sinking 2 mm/s). Your own first-person body is a second copy of the model with
   its head scaled away (one model draws one pose per frame); the full one casts the shadow and shows in mirrors.
   Pinned world panels (`follow`) carry the wrist chat; the keyboard panel types into `hud.chatText` (and sets
   `hud.vrTyping`, so live chat bubbles show it). Still missing:
-  - full-body tracking, finger tracking (Index knuckles' per-finger curl), eye height when seated;
+  - full-body tracking, finger spread and twist (only curl is sent), eye height when seated;
   - UI in the world: the main menu (`client/menus.lua`), the tool menu and the scoreboard are world panels
     (`client/worldui.lua`: a 2D `ui` drawing rendered into a texture, placed in front of you, pointed at with the
     mouse/crosshair or the VR laser, `ui.mouse()` gives the pointer). Still flat: HUD, console,
