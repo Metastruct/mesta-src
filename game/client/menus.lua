@@ -1,6 +1,6 @@
 -- In-world menus (client/worldui.lua panels): the main menu and the scoreboard.
 --   gamemenu (C on the desktop, Y or the menu button on the left VR controller): weapons, the tool menu, players,
---   the avatar picker (every model in assets/avatars and addons' assets/avatars; sets cl_playermodel).
+--   the avatar picker (every model in assets/avatars and addons' assets/avatars; sets cl_playermodel), acts (act <name>).
 --   +showscores (hold Tab): the scoreboard.
 --   VR: the chat on the back of the left wrist (cl_vr_wristchat, a button in the main menu), and a keyboard panel to
 --   type chat with the laser (main menu: Type chat). It types into hud.chatText like the desktop chat box, so the
@@ -11,6 +11,7 @@ local vr = require 'client.vr'
 local worldui = require 'client.worldui'
 local weapons = require 'shared.weapons'
 local avatar = require 'client.avatar'
+local anims = require 'client.anims'
 local hud = require 'client.hud'
 
 local menus = {}
@@ -104,6 +105,10 @@ local function drawMain(pass, w, h)
   button(pass, list, 340, y + 86, 290, 70, 'Avatar', false, function()
     worldui.close(menus.main)
     worldui.open(menus.avatars, menus.main)
+  end)
+  button(pass, list, 340, y + 172, 290, 70, 'Acts', false, function()
+    worldui.close(menus.main)
+    worldui.open(menus.acts, menus.main)
   end)
   if vr.enabled then
     button(pass, list, 30, y + 86, 290, 70, 'Chat on wrist', wristChat:bool(), function()
@@ -212,6 +217,34 @@ end
 menus.avatars = worldui.new('avatars', { w = 940, h = 560, cursor = true, draw = drawAvatars,
   click = function(mx, my) clickList(avatarButtons, mx, my) end,
   onClose = function() avatarNames = nil end }) -- listed again next time (addons may have added models)
+
+-- acts (addons/acts: act dance, ...)
+---------------------------------------------------------------------------
+local actButtons = {}
+local function drawActs(pass, w, h)
+  local list = {}
+  ui.rect(pass, 0, 0, w, h, 0.04, 0.04, 0.06, 0.88)
+  ui.text(pass, 'Acts', 30, 22, 40, 1, 0.8, 0.3, 1)
+  ui.text(pass, 'everyone sees it; moving stops it', w - 30, 34, 20, 0.6, 0.6, 0.6, 1, 'right')
+  local bw, bh = 205, 58
+  for i, n in ipairs(anims.list()) do
+    local col, row = (i - 1) % 4, math.floor((i - 1) / 4)
+    local by = 92 + row * (bh + 12)
+    if by + bh > h - 90 then break end
+    button(pass, list, 30 + col * (bw + 15), by, bw, bh, prettyName(n), false, function()
+      con.exec('act ' .. n)
+      worldui.closeAll()
+    end)
+  end
+  button(pass, list, 30, h - 80, 250, 60, 'Back', false, function()
+    worldui.close(menus.acts)
+    worldui.open(menus.main, menus.acts)
+  end)
+  button(pass, list, w - 280, h - 80, 250, 60, 'Close', false, function() worldui.closeAll() end)
+  actButtons = list
+end
+menus.acts = worldui.new('acts', { w = 940, h = 560, cursor = true, draw = drawActs,
+  click = function(mx, my) clickList(actButtons, mx, my) end })
 
 -- the main menu toggles; when another menu it opened is showing, the button closes that instead
 con.cmd('gamemenu', function()

@@ -724,6 +724,8 @@ function view.draw(pass, dt)
       local shadowOnly = not visible and isMe and (shadowSelf:bool() or view.wantSelf) and p.avatar ~= nil
       if (visible or shadowOnly) and p.avatar then
         local ducked = (isMe and cl.pred and cl.pred.ducked) or (not isMe and p.ducked)
+        -- acts (addons/acts) show while standing still
+        p.avatar.act = (p.act and not p.act.done and not dead and speed < 0.5) and p.act or nil
         avatar.animate(p.avatar, dt, speed, onground, pitch, wdef and wdef.holdtype, ducked, pose ~= nil and not dead)
         local talk = isMe and (voice.transmitting and voice.level or 0) or voice.speakerLevel(id)
         avatar.face(p.avatar, dt, talk, dead)

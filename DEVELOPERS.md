@@ -257,7 +257,8 @@ Priority: keep multiplayer solid first.
   set per frame, or getting PCM out of it. Building and shipping libmpv on Windows and Linux is the hard part.
   Streams are synced by URL only (everyone tunes in live), so no shared playback position is needed.
 - **Dedicated server on `meta3.duckdns.org`** (see Deployment).
-- Playermodels: a proper humanoid retarget/animation set (only a procedural walk now). Toastacuga has face flexes (blink, jaw,
+- Playermodels: walking is still procedural; `client/anims.lua` already retargets the Quaternius clips (`act <name>`,
+  addons/acts) onto any rig, so its walk/jog/idle clips could replace it. Toastacuga has face flexes (blink, jaw,
   visemes, expressions) that could drive lip sync from voice visemes and expressions from chat emotes.
 - **Playermodel selector**: pick your model from a list with previews (a spinning model in a panel) instead of
   `model <name>` in the console, saved in `cl_playermodel`. Could be part of the Q menu.

@@ -1,0 +1,12 @@
+{
+  "title": "Universal Animation Library (Standard)",
+  "author": "Quaternius",
+  "author_url": "https://quaternius.com/",
+  "source_url": "https://opengameart.org/content/universal-animation-library",
+  "original_url": "https://quaternius.com/packs/universalanimationlibrary.html",
+  "download_url": "https://opengameart.org/sites/default/files/universal_animation_librarystandard.zip",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "derived_from": "Animation Library[Standard]/Godot/AnimationLibrary_Godot_Standard.glb",
+  "modifications": "Only the deform skeleton and 16 clips (Dance_Loop, Idle_Loop, Walk_Loop, Jog_Fwd_Loop, Sitting_Idle_Loop, Idle_Talking_Loop, Fixing_Kneeling, Crouch_Idle_Loop, Punch_Jab, Punch_Cross, Spell_Simple_Shoot, PickUp_Table, Push_Loop, Driving_Loop, Death01, Interact); mannequin mesh removed, '_Rig' dropped from the clip names, re-exported with Blender 4.2"
+}

@@ -231,6 +231,9 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
   (listed on [opensourceavatars.com](https://www.opensourceavatars.com/)).
 - `assets/avatars/eggboy.vrm`: EggBOY from 100Avatars Round 2 by Polygonal Mind, CC0
   ([opensourceavatars.com](https://www.opensourceavatars.com/en/gallery?avatar=eggboy)).
+- `assets/animations/ual_clips.glb`: 16 clips (dance, sit, punch, ...: the `act` emotes) from the "[Universal Animation Library](https://opengameart.org/content/universal-animation-library)"
+  (Standard) by [Quaternius](https://quaternius.com/packs/universalanimationlibrary.html), CC0; only the skeleton and those clips, retargeted
+  onto any avatar at runtime (`client/anims.lua`).
 - `assets/sounds/footsteps/`: "Fantozzi's Footsteps (Grass/Sand & Stone)" by [Fantozzi](https://freesound.org/people/Fantozzi/),
   submitted by qubodup on [OpenGameArt](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone), CC0;
   originally Freesound pack [10338](https://freesound.org/people/Fantozzi/packs/10338/).

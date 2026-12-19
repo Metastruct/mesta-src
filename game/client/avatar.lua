@@ -4,6 +4,7 @@
 -- VR players (avatar.poseVR): the head bone turns with the headset, the arms reach the controllers (two-bone IK),
 -- the hips go down when the headset is lower than the model's head, and the body turns toward where the head looks.
 local avatar = {}
+local anims = require 'client.anims'
 
 avatar.cache = {}       -- name -> { data, template, rig, height, forwardSign }
 avatar.default = 'cosmicperson'
@@ -358,6 +359,13 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr)
   inst.air = inst.air + ((onground and 0 or 1) - inst.air) * math.min(dt * 8, 1)
   local duckTarget = vr and (inst.vrDuck or 0) or (ducked and 1 or 0)
   inst.duck = (inst.duck or 0) + (duckTarget - (inst.duck or 0)) * math.min(dt * 12, 1)
+
+  -- an act (act dance, ...: client/anims.lua), until it ends; inst.act = { name, t0 } is set by the acts addon
+  if inst.act and not vr then
+    if anims.apply(inst, inst.act.name, lovr.timer.getTime() - inst.act.t0) then return end
+    inst.act.done = true
+    model:resetNodeTransforms()
+  end
 
   if e.anims.walk and speed > 0.2 then
     model:animate(e.anims.walk, inst.phase * 0.5)
