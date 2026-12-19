@@ -388,7 +388,7 @@ Priority: keep multiplayer solid first.
   but air friction (linear and angular damping), so a tossed or pushed photo slows down and stops in the air. Clients
   download the image (lovr-http, like FastDL), decode it into a texture and draw it on a thin frame sized to the image's
   aspect ratio. Limit the size and number of images a client loads, and only fetch from allowed hosts (the photo upload
-  server at first).
+  server at first). URL whitelisting reference: [gurl](https://github.com/Metastruct/gurl/).
 - Port 27017 for a second server.
 - More footstep surfaces (only sand and stone now; the level picks one with `surface`, physics props sound like stone).
   Per-material surfaces from the level model would be better.
