@@ -380,7 +380,15 @@ Priority: keep multiplayer solid first.
 - **Photo sharing**: the camera saves photos locally now. Upload them so others can see them: the game server hands the
   client a short-lived JWT (signed with a secret it shares with nginx), the client POSTs the photo to an nginx upload
   location that checks the token (njs, or `auth_request` to the game server's HTTP port), files are deleted after 3 hours,
-  and the link is posted to chat (and could show in the world, e.g. as a picture frame).
+  and the link is posted to chat and copied to the clipboard (`lovr.system.setClipboardText`).
+  Upload checks on the server side (OpenResty / nginx Lua, or a small handler behind nginx): the body must look like a JPEG
+  (starts with the `FF D8 FF` signature, ideally ends with `FF D9`), at most 5-10 MB (`client_max_body_size`), and at
+  most 50 images stored at once (the oldest is deleted when a new one arrives, besides the 3 hour expiry).
+- **Photo viewer prop**: pasting a JPEG URL in chat (or `!photo <url>`) spawns a floating picture showing it. No gravity,
+  but air friction (linear and angular damping), so a tossed or pushed photo slows down and stops in the air. Clients
+  download the image (lovr-http, like FastDL), decode it into a texture and draw it on a thin frame sized to the image's
+  aspect ratio. Limit the size and number of images a client loads, and only fetch from allowed hosts (the photo upload
+  server at first).
 - Port 27017 for a second server.
 - More footstep surfaces (only sand and stone now; the level picks one with `surface`, physics props sound like stone).
   Per-material surfaces from the level model would be better.
