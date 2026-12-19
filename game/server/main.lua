@@ -205,6 +205,21 @@ function sv.clearNocollide(pr)
   return n
 end
 
+-- physics collision sounds (placeholder): Jolt reports a contact only when at least one body is
+-- dynamic, and the clients' worlds are kinematic mirrors of the server's props, so the server listens
+-- for hard hits here and tells everyone. Net 'impact': f32 x, y, z + u8 sound index + u8 volume.
+-- Sound files: game/assets/sounds/impacts/ (Kenney, CC0; the client picks the index the server sends).
+net.AddNetworkString('impact')
+local IMPACT_COUNT = 4
+local lastHit = {} -- collider id (its prop table, or tag) -> time of its last sound
+local windowT, windowN = 0, 0
+local MAX_HITS_PER_WINDOW = 6 -- global cap per 0.1 s: a pile of props settling must not machine-gun
+local function colliderId(c)
+  local ud = c:getUserData()
+  return type(ud) == 'table' and ud or (c:getTag() or '?')
+end
+hook.Add('PropRemoved', 'impacts', function(pr) lastHit[pr] = nil end)
+
 -- contacts between two props marked with sv.nocollide are ignored
 local function setupWorld(world)
   world:setCallbacks({
@@ -212,6 +227,29 @@ local function setupWorld(world)
       local pa, pb = a:getUserData(), b:getUserData()
       if type(pa) == 'table' and type(pb) == 'table' and pa.nocollide and pa.nocollide[pb] then return false end
       return true
+    end,
+    enter = function(a, b)
+      -- impact strength = the faster body's speed (kinematic ones report 0; props are the dynamic ones)
+      local va = { a:getLinearVelocity() }
+      local vb = { b:getLinearVelocity() }
+      local speed = math.max(math.sqrt(va[1] * va[1] + va[2] * va[2] + va[3] * va[3]),
+        math.sqrt(vb[1] * vb[1] + vb[2] * vb[2] + vb[3] * vb[3]))
+      if speed < 2 then return end
+      local now = lovr.timer.getTime()
+      local ia, ib = colliderId(a), colliderId(b)
+      if (lastHit[ia] and now - lastHit[ia] < 0.15) or (lastHit[ib] and now - lastHit[ib] < 0.15) then return end
+      if now - windowT > 0.1 then windowT, windowN = now, 0 end
+      if windowN >= MAX_HITS_PER_WINDOW then return end
+      lastHit[ia], lastHit[ib], windowN = now, now, windowN + 1
+      local ax, ay, az = a:getPosition()
+      local bx, by, bz = b:getPosition()
+      net.Start('impact', true)
+      net.WriteFloat((ax + bx) / 2)
+      net.WriteFloat((ay + by) / 2 + 0.1)
+      net.WriteFloat((az + bz) / 2)
+      net.WriteUInt(lovr.math.random(IMPACT_COUNT) - 1, 8)
+      net.WriteUInt(math.min(255, math.floor(60 + speed * 18)), 8)
+      net.Broadcast()
     end,
   })
 end

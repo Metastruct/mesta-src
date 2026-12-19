@@ -1,0 +1,8 @@
+{
+  "title": "Two Pistols (pistol, plain variant)",
+  "author": "mrpoly",
+  "source_url": "https://opengameart.org/content/two-pistols",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "notes": "The source .blend (Blender 2.49, no usable textures: its image links are dead) was opened with Blender 4.2, each object's transform baked into its mesh, normals made consistent and exported to .glb (Y-up). The plain and silencer variants are two objects of the same file; the game picks one at draw time. See pistol_silenced.glb.json for the other half."
+}

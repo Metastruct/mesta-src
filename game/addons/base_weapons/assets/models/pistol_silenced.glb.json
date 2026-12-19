@@ -1,0 +1,8 @@
+{
+  "title": "Two Pistols (pistol with silencer variant)",
+  "author": "mrpoly",
+  "source_url": "https://opengameart.org/content/two-pistols",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "notes": "Same source .blend and conversion as pistol.glb.json: the file's second object ('With Silencer'), exported on its own so the game can swap it in while the silencer is attached. The source .blend (Blender 2.49, no usable textures) was opened with Blender 4.2, the object's transform baked into its mesh, normals made consistent, exported to .glb (Y-up)."
+}

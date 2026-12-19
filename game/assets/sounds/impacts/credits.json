@@ -1,0 +1,14 @@
+{
+  "title": "Impact Sounds (Kenney game assets: impactWood, impactMetal, impactGeneric)",
+  "author": "Kenney Vleugels (Kenney.nl)",
+  "source_url": "https://kenney.nl/assets/impact-sounds",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "files": [
+    "impactWood_light_000.ogg",
+    "impactWood_medium_001.ogg",
+    "impactMetal_light_002.ogg",
+    "impactGeneric_light_003.ogg"
+  ],
+  "notes": "Placeholders for physics prop collision sounds until proper ones are found: one light wood, one medium wood, one light metal and one light generic impact from Kenney's impact-sounds pack, played at the contact point when Jolt reports a hard enough hit."
+}

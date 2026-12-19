@@ -12,7 +12,11 @@
 --   clip, ammo, reload                        magazine size, starting reserve, reload seconds
 --   reloadsound, reloadsounddelay             sound file played on reload (everyone hears it), seconds after the start
 --   impactsounds                              list of sound files, one played at random where a shot lands
---   Draw(pass, m)                             client: draw the item at matrix m (world and view model)
+--   silencer, silencedshootsound,              has a toggleable silencer (+attack2 toggles it, see
+--   silencedshootdelay                          addons/base_weapons/lua/autorun/shared/pistol_silencer.lua):
+--                                               suppressed shot file + seconds it is delayed after the trigger pull
+--   OnCmd(p, cmd, dt, pressed, sv)             server: the weapon's own usercmd logic (pressed = button edges)
+--   Draw(pass, m, pid)                        client: draw the item at matrix m (pid = holder's player id)
 --   ViewOffset(m, bobx, boby, recoil, view)   client: place the view model relative to the eye
 --   muzzle = { x, y, z }                      client: muzzle flash position in item space
 -- Ids are assigned in registration order. Server and client load the same addons in the same

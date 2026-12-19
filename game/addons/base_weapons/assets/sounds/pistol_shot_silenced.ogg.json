@@ -1,0 +1,10 @@
+{
+  "title": "Silenced 9mm pistol shot",
+  "author": "michorvath (source), derived with ffmpeg",
+  "source_url": "https://opengameart.org/content/9mm-pistol-shot",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "original_url": "https://freesound.org/s/427592/",
+  "modifications": "Derived from pistol_shot.ogg ('9mm pistol shot' by michorvath, Freesound #427592, CC0): pitch lowered ~3 semitones (asetrate 0.82), low-passed at 1.1 kHz and turned down to 0.55 so the suppressed shot reads as a muffled thump instead of a crack.",
+  "notes": "Placeholder for a proper suppressor sample: played instead of pistol_shot.ogg while the silencer is attached, a few tens of milliseconds after the trigger pull."
+}

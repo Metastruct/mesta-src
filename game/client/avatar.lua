@@ -367,17 +367,29 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr)
     model:resetNodeTransforms()
   end
 
+  local f = e.forward
+  local X = function(a) return quat(a * f, 1, 0, 0) end
+  -- flinch: every shot kicks the gun arm up and curls the spine (view.lua sets inst.flinch on the
+  -- shooter's avatar when a shot event arrives; the envelope decays over a quarter second)
+  local flinch = 0
+  if inst.flinch and inst.flinch > 0 then
+    local age = lovr.timer.getTime() - inst.flinch
+    if age >= 0 and age < 0.25 then flinch = 1 - age / 0.25; flinch = flinch * flinch end
+  end
+
   if e.anims.walk and speed > 0.2 then
     model:animate(e.anims.walk, inst.phase * 0.5)
+    if flinch > 0 then
+      rotateBone(inst, 'rArm', X(0.6 * flinch))
+      rotateBone(inst, 'spine', X(-0.2 * flinch))
+    end
     return
   elseif e.anims.idle then
     model:animate(e.anims.idle, lovr.timer.getTime())
   end
 
-  local f = e.forward
   local s = math.sin(inst.phase * 2)
   local b = inst.blend
-  local X = function(a) return quat(a * f, 1, 0, 0) end
   local side = e.leftArmSide or 1
 
   -- legs (positive X rotation with forward sign swings the foot forward)
@@ -405,9 +417,9 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr)
   local lq = quat(-down * side, 0, 0, 1)
   local rq = quat(down * side, 0, 0, 1)
   if holdtype == 'pistol' or holdtype == 'camera' then
-    -- right arm forward, aiming with the view pitch
+    -- right arm forward, aiming with the view pitch; a shot kicks it up (flinch)
     local aim = (pitch or 0)
-    rotateBone(inst, 'rArm', quat(-math.pi / 2 * f + aim * f, 1, 0, 0) * quat(0.25 * side * f, 0, 1, 0) * rq)
+    rotateBone(inst, 'rArm', X(-math.pi / 2 + aim + 0.6 * flinch) * quat(0.25 * side * f, 0, 1, 0) * rq)
     if holdtype == 'camera' then
       rotateBone(inst, 'lArm', quat(-math.pi / 2 * f + aim * f, 1, 0, 0) * quat(-0.35 * side * f, 0, 1, 0) * lq)
       rotateBone(inst, 'lForeArm', quat(0.6 * side, 0, 1, 0))
@@ -417,16 +429,16 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr)
     end
   else
     rotateBone(inst, 'lArm', X(armSwing) * lq)
-    rotateBone(inst, 'rArm', X(-armSwing) * rq)
+    rotateBone(inst, 'rArm', X(-armSwing + 0.6 * flinch) * rq)
     rotateBone(inst, 'lForeArm', X(-0.25 - 0.2 * b))
     rotateBone(inst, 'rForeArm', X(-0.25 - 0.2 * b))
   end
 
-  -- look up/down with spine + head, slight bob
+  -- look up/down with spine + head, slight bob; a shot curls the spine back (flinch)
   local look = (pitch or 0)
   rotateBone(inst, 'chest', X(-look * 0.3))
   rotateBone(inst, 'head', X(-look * 0.5))
-  rotateBone(inst, 'spine', X(0.06 * b + 0.35 * d))
+  rotateBone(inst, 'spine', X(0.06 * b + 0.35 * d - 0.2 * flinch))
 
   if e.rig.hips then
     local x, y, z = model:getNodePosition(e.rig.hips)

@@ -246,9 +246,27 @@ function view.shotPitch(w)
   return r[1] + lovr.math.random() * (r[2] - r[1])
 end
 
+-- a shot's gunshot: a silenced shooter (silencer.states) plays the weapon's suppressed variant instead,
+-- silencedshootdelay seconds after the trigger pull (x, y, z nil = in the listener's head)
+local function playShotSound(w, silenced, x, y, z, volume)
+  local snd, delay = w and w.shootsound, 0
+  if silenced and w and w.silencedshootsound then
+    snd, delay = w.silencedshootsound, w.silencedshootdelay or 0
+  end
+  if not snd then return sounds.play('shot', x, y, z, volume) end
+  local pitch = view.shotPitch(w)
+  if delay > 0 then
+    timer.Simple(delay, function() sounds.playFile(snd, x, y, z, volume, pitch) end)
+  else
+    sounds.playFile(snd, x, y, z, volume, pitch)
+  end
+end
+
 cl.events.shot = function(shooter, ox, oy, oz, tx, ty, tz, hit)
   local mine = shooter == cl.myId
   local p = cl.players[shooter]
+  -- the shooter's avatar flinches with every shot (procedural kick, client/avatar.lua)
+  if p and p.avatar then p.avatar.flinch = lovr.timer.getTime() end
   local w = weapons.byId[mine and cl.weapon or (p and p.weapon) or 0]
   local melee = w and w.melee and hit ~= 3
   if mine and not thirdperson:bool() then ox, oy, oz = view.muzzlePosition() end
@@ -261,7 +279,7 @@ cl.events.shot = function(shooter, ox, oy, oz, tx, ty, tz, hit)
   -- someone else's melee swing (yours is played when you swing)
   if not mine and melee and w.swingsound then sounds.playFile(w.swingsound, ox, oy, oz, 0.7, view.shotPitch(w)) end
   if not mine and hit ~= 3 and not melee then -- no gunshot for tool beams
-    if w and w.shootsound then sounds.playFile(w.shootsound, ox, oy, oz, 0.8, view.shotPitch(w)) else sounds.play('shot', ox, oy, oz, 0.8) end
+    playShotSound(w, silencer and silencer.states[shooter], ox, oy, oz, 0.8)
   end
   if hit == 2 and mine then sounds.play('hit') end
   -- the shooter's weapon may have impact sounds, played where the shot lands
@@ -274,6 +292,23 @@ end
 -- a chime where someone joined, another where someone left (OwlStorm / Ashe Kirk, CC0)
 cl.events.playerJoined = function(id, x, y, z) sounds.playFile('assets/sounds/ui/ui_001.ogg', x, y + 1, z, 0.8) end
 cl.events.playerLeft = function(id, x, y, z) sounds.playFile('assets/sounds/ui/ui_002.ogg', x, y + 1, z, 0.8) end
+
+-- physics collision sounds: Jolt only reports a contact when at least one body is dynamic, and the
+-- client's world is kinematic mirrors of the server's props, so the server listens for hard hits and
+-- broadcasts them ('impact': f32 x, y, z + u8 sound index + u8 volume 0..255). Placeholders until
+-- proper impact sounds are found (game/assets/sounds/impacts/credits.json).
+local IMPACT_SOUNDS = {
+  'assets/sounds/impacts/impactWood_light_000.ogg',
+  'assets/sounds/impacts/impactWood_medium_001.ogg',
+  'assets/sounds/impacts/impactMetal_light_002.ogg',
+  'assets/sounds/impacts/impactGeneric_light_003.ogg',
+}
+net.Receive('impact', function()
+  local x, y, z = net.ReadFloat(), net.ReadFloat(), net.ReadFloat()
+  local idx, vol = net.ReadUInt(8), net.ReadUInt(8)
+  local path = IMPACT_SOUNDS[idx + 1]
+  if path then sounds.playFile(path, x, y, z, vol / 255) end
+end)
 
 -- the own reload starts locally on the key press (sound and lowering the gun) so it doesn't wait a round
 -- trip; view.reloadStart/reloadLen drive the viewmodel animation
@@ -314,6 +349,9 @@ end
 
 cl.events.damage = function(victim, attacker, amount, health)
   if victim == cl.myId then view.flash = 1 sounds.play('hurt') end
+  -- the one hit jerks too (same envelope as the shooter's kick, client/avatar.lua)
+  local p = cl.players[victim]
+  if p and p.avatar then p.avatar.flinch = lovr.timer.getTime() end
 end
 
 -- local fire prediction (effects only; damage is server authoritative)
@@ -348,7 +386,7 @@ cl.events.cmd = function(cmd)
     if w.melee and w.swingsound then sounds.playFile(w.swingsound, nil, nil, nil, 0.7, view.shotPitch(w)) end
     if not w.melee then
       view.punch = view.punch + 0.025
-      if w.shootsound then sounds.playFile(w.shootsound, nil, nil, nil, 0.8, view.shotPitch(w)) else sounds.play('shot') end
+      playShotSound(w, silencer and silencer.states[cl.myId], nil, nil, nil, 0.8)
     end
   end
   if w and w.name == 'camera' and attack and not lastAttack then view.takePhoto = true end
@@ -494,10 +532,10 @@ function view.drawWorld(pass, clip, mirrored)
   hook.Run('DrawReflectedEffects', pass, clip)
 end
 
-local function drawHeldWeapon(pass, weaponId, m)
+local function drawHeldWeapon(pass, weaponId, m, pid)
   local w = weapons.byId[weaponId]
   if not w then return end
-  if w.Draw then w.Draw(pass, m) end
+  if w.Draw then w.Draw(pass, m, pid) end
 end
 
 -- VR: both hands (small spheres), the gun in the right one and a laser where it points
@@ -515,7 +553,7 @@ local function drawVRHands(pass)
   local w = weapons.byId[cl.weapon]
   if not cl.dead and w and w.name ~= 'hands' and not w.noviewmodel then
     pass:setColor(1, 1, 1)
-    drawHeldWeapon(pass, cl.weapon, mat4(right):translate(0, 0.02, 0.05))
+    drawHeldWeapon(pass, cl.weapon, mat4(right):translate(0, 0.02, 0.05), cl.myId)
   end
   if cl.dead then return end
   -- laser: to whatever it hits (or 6 m)
@@ -559,7 +597,7 @@ local function drawViewmodelFor(pass, cx, cy, cz, q, dt)
   else m:translate(0.16 + bx, -0.15 + by, -0.3) end
   -- ordinary depth testing: the gun may poke into walls, and its own parts hide each other properly
   pass:setDepthTest('gequal')
-  drawHeldWeapon(pass, cl.weapon, m)
+  drawHeldWeapon(pass, cl.weapon, m, cl.myId)
   -- muzzle flash
   if w.muzzle and view.recoil > 0.7 then
     pass:setShader()
@@ -785,12 +823,12 @@ function view.draw(pass, dt)
             local q = quat.pack(pose[18], pose[19], pose[20], pose[21])
             local a, ax, ay, az = q:toangleaxis()
             drawHeldWeapon(pass, wdef.id, mat4(x + pose[15], y + pose[16], z + pose[17]):rotate(a, ax, ay, az)
-              :translate(0, 0.02, 0.05))
+              :translate(0, 0.02, 0.05), id)
           elseif hand and wdef and wdef.name ~= 'hands' then
             -- undo the model scale for the held item, aim along view
             local hx, hy, hz = hand:getPosition()
             local hm = mat4(hx, hy, hz):rotate(yaw, 0, 1, 0):rotate(pitch, 1, 0, 0):translate(0, 0.02, 0.05)
-            drawHeldWeapon(pass, wdef.id, hm)
+            drawHeldWeapon(pass, wdef.id, hm, id)
           end
         end
       elseif visible then

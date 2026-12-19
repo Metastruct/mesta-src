@@ -297,6 +297,51 @@ function tests.socket()
   print('socket ok')
 end
 
+-- physics contact callbacks: what does Jolt report for the collider mixes the game uses?
+-- (client worlds are kinematic props over a static mesh; server worlds add dynamic props and player capsules)
+function tests.physics()
+  local world = lovr.physics.newWorld({ tags = { 'world', 'prop', 'player' }, staticTags = { 'world' }, maxColliders = 64, allowSleep = true })
+  world:setGravity(0, -16, 0)
+  local counts = { enter = 0, exit = 0, contact = 0, sleep = 0 }
+  local enterPairs = {}
+  world:setCallbacks({
+    enter = function(a, b) counts.enter = counts.enter + 1; local k = a:getTag() .. '/' .. b:getTag(); enterPairs[k] = (enterPairs[k] or 0) + 1 end,
+    exit = function(a, b) counts.exit = counts.exit + 1 end,
+    contact = function() counts.contact = counts.contact + 1 end,
+    sleep = function(c) counts.sleep = counts.sleep + 1 end,
+  })
+  local floor = world:newMeshCollider({ -10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10 }, { 1, 2, 3, 1, 3, 4 })
+  floor:setTag('world')
+  -- a kinematic box lowered onto the floor, pose by pose (how client prop colliders move)
+  local kin = world:newBoxCollider(0, 5, 0, 0.5, 0.5, 0.5)
+  kin:setKinematic(true)
+  kin:setTag('prop')
+  local dyn = world:newBoxCollider(3, 5, 0, 0.5, 0.5, 0.5)
+  dyn:setTag('prop')
+  local kin2 = world:newBoxCollider(-3, 5, 0, 0.5, 0.5, 0.5)
+  kin2:setKinematic(true)
+  kin2:setTag('prop')
+  for i = 1, 120 do
+    local y = math.max(0.5, 5 - i * 0.05)
+    kin:setPose(0, y, 0, quat())
+    kin2:setPose(-3, y, 0, quat())
+    world:update(1 / 60)
+  end
+  -- now push kin2 into kin (kinematic against kinematic)
+  for i = 1, 60 do
+    kin2:setPose(-3 + i * 0.05, 0.5, 0, quat())
+    world:update(1 / 60)
+  end
+  for i = 1, 60 do world:update(1 / 60) end
+  print(string.format('physics contacts: enter=%d exit=%d contact=%d sleep=%d', counts.enter, counts.exit, counts.contact, counts.sleep))
+  local names = {}
+  for k, v in pairs(enterPairs) do names[#names + 1] = k .. '=' .. v end
+  table.sort(names)
+  print('  enter pairs: ' .. table.concat(names, ', '))
+  assert(counts.enter > 0, 'no enter events: Jolt does not report contacts for these collider mixes')
+  print('physics ok')
+end
+
 return function(which)
   local ok, err = xpcall(function()
     if which == 'all' then
@@ -305,6 +350,7 @@ return function(which)
       tests.assets()
       tests.level()
       tests.move()
+      tests.physics()
       tests.net()
       tests.socket()
     else
