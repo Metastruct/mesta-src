@@ -10,10 +10,11 @@ local volumeVar = con.var({ name = 'volume_ambience', default = 0.1, min = 0, ma
   flags = { archive = true }, help = 'Background (map ambience) volume, 0 = off' })
 
 local DIR = 'addons/park_ambience/assets/sounds/'
--- sky name -> looping sound and its loudness (the crickets recording is ~6 dB quieter)
+-- sky name -> looping sound and its loudness; the two recordings differ in integrated loudness
+-- (ebur128: birds -21.1, crickets -37.2 LUFS), the gains below balance them
 local SOUNDS = {
   night = { path = DIR .. 'night_crickets_loop.ogg', gain = 1.8 },
-  default = { path = DIR .. 'park_birds_loop.ogg', gain = 1 },
+  default = { path = DIR .. 'park_birds_loop.ogg', gain = 0.28 },
 }
 -- maps without ambience (none yet): MUTED[mapname] = true
 local MUTED = {}

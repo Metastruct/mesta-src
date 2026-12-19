@@ -1,4 +1,4 @@
-{
+﻿{
   "title": "Park ambiences (park_ambience_birds.wav)",
   "author": "Thimras",
   "author_url": "https://opengameart.org/users/thimras",
@@ -6,5 +6,5 @@
   "license": "CC0-1.0",
   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
   "description": "Field recording near a copse of trees in a public park in Adelaide, South Australia, birds chattering before the rain.",
-  "modifications": "60 s taken from 1:30 of park_ambience_birds.wav, the following 4 s crossfaded (equal power) into the start so it loops seamlessly, normalized to -1 dBFS peak, encoded as OGG Vorbis q4."
+  "modifications": "60 s taken from 1:30 of park_ambience_birds.wav, the following 4 s crossfaded (equal power) into the start so it loops seamlessly, normalized to -1 dBFS peak, encoded as OGG Vorbis q4. 2026-12-19: the first 3 s (a loud entry) were cut and the last 4 s re-crossfaded (equal power) into the new start; the loop is 57 s. Integrated loudness -18.4 LUFS; a 2.5 kHz lowpass was applied to reduce the birds and keep the background hum (-21.1 LUFS); day/night balance is done with the gains in the addon (birds 0.28, crickets 1.8)."
 }
