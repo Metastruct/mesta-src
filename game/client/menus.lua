@@ -1,5 +1,6 @@
 -- In-world menus (client/worldui.lua panels): the main menu and the scoreboard.
---   gamemenu (C on the desktop, Y or the menu button on the left VR controller): weapons, the tool menu, players.
+--   gamemenu (C on the desktop, Y or the menu button on the left VR controller): weapons, the tool menu, players,
+--   the avatar picker (every model in assets/avatars and addons' assets/avatars; sets cl_playermodel).
 --   +showscores (hold Tab): the scoreboard.
 --   VR: the chat on the back of the left wrist (cl_vr_wristchat, a button in the main menu).
 local ui = require 'client.ui'
@@ -7,6 +8,7 @@ local cl = require 'client.game'
 local vr = require 'client.vr'
 local worldui = require 'client.worldui'
 local weapons = require 'shared.weapons'
+local avatar = require 'client.avatar'
 
 local menus = {}
 
@@ -96,6 +98,10 @@ local function drawMain(pass, w, h)
     end
   end)
   button(pass, list, 650, y, 250, 70, 'Close', false, function() worldui.closeAll() end)
+  button(pass, list, 340, y + 86, 290, 70, 'Avatar', false, function()
+    worldui.close(menus.main)
+    worldui.open(menus.avatars, menus.main)
+  end)
   if vr.enabled then
     button(pass, list, 30, y + 86, 290, 70, 'Chat on wrist', wristChat:bool(), function()
       wristChat:set(wristChat:bool() and '0' or '1')
@@ -105,6 +111,38 @@ local function drawMain(pass, w, h)
 end
 menus.main = worldui.new('main', { w = 940, h = 560, cursor = true, draw = drawMain,
   click = function(mx, my) clickList(mainButtons, mx, my) end })
+
+---------------------------------------------------------------------------
+-- avatar picker
+---------------------------------------------------------------------------
+local avatarButtons, avatarNames = {}, nil
+local function prettyName(n) return (n:gsub('[_%-]', ' '):gsub('^%l', string.upper)) end
+local function drawAvatars(pass, w, h)
+  local list = {}
+  avatarNames = avatarNames or avatar.list()
+  local current = con.get('cl_playermodel') and con.get('cl_playermodel'):get()
+  ui.rect(pass, 0, 0, w, h, 0.04, 0.04, 0.06, 0.88)
+  ui.text(pass, 'Avatar', 30, 22, 40, 1, 0.8, 0.3, 1)
+  ui.text(pass, 'models in assets/avatars and addons', w - 30, 34, 20, 0.6, 0.6, 0.6, 1, 'right')
+  local bw, bh = 280, 58
+  for i, n in ipairs(avatarNames) do
+    local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
+    local by = 92 + row * (bh + 12)
+    if by + bh > h - 90 then break end
+    button(pass, list, 30 + col * (bw + 15), by, bw, bh, prettyName(n), n == current, function()
+      con.exec('cl_playermodel ' .. n)
+    end)
+  end
+  button(pass, list, 30, h - 80, 250, 60, 'Back', false, function()
+    worldui.close(menus.avatars)
+    worldui.open(menus.main, menus.avatars)
+  end)
+  button(pass, list, w - 280, h - 80, 250, 60, 'Close', false, function() worldui.closeAll() end)
+  avatarButtons = list
+end
+menus.avatars = worldui.new('avatars', { w = 940, h = 560, cursor = true, draw = drawAvatars,
+  click = function(mx, my) clickList(avatarButtons, mx, my) end,
+  onClose = function() avatarNames = nil end }) -- listed again next time (addons may have added models)
 
 -- the main menu toggles; when another menu it opened is showing, the button closes that instead
 con.cmd('gamemenu', function()

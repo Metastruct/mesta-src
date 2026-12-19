@@ -67,7 +67,7 @@ build/bin/lovr game
 | Mouse1 / Mouse2 | attack / secondary (camera: photo / hold to zoom, wheel changes zoom; the HUD and viewmodel hide while it's out) |
 | 1-6, wheel | HL2 weapon selector (1: crowbar, physics gun; 2: hands, pistol; 6: camera, tool gun) |
 | Q | hold: tool menu (pick a tool and a prop for the Tool Gun) |
-| C | main menu: pick a weapon, open the tool menu or the player list (C or Esc closes) |
+| C | main menu: pick a weapon or your avatar, open the tool menu or the player list (C or Esc closes) |
 | Z | undo your last spawned prop |
 | F | flashlight |
 | R | reload |
@@ -225,6 +225,8 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
   `dunes_path_fixed.glb` is the same model with generated smooth normals and RGBA vertex colors (`tools/fix_glb.py`).
 - `assets/avatars/cosmicperson.vrm`: CosmicPerson from 100Avatars Round 2 by Polygonal Mind, CC0
   (listed on [opensourceavatars.com](https://www.opensourceavatars.com/)).
+- `assets/avatars/eggboy.vrm`: EggBOY from 100Avatars Round 2 by Polygonal Mind, CC0
+  ([opensourceavatars.com](https://www.opensourceavatars.com/en/gallery?avatar=eggboy)).
 - `assets/sounds/footsteps/`: "Fantozzi's Footsteps (Grass/Sand & Stone)" by [Fantozzi](https://freesound.org/people/Fantozzi/),
   submitted by qubodup on [OpenGameArt](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone), CC0;
   originally Freesound pack [10338](https://freesound.org/people/Fantozzi/packs/10338/).
