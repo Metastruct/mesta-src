@@ -119,8 +119,12 @@ Tool Gun (slot 6, after the camera; hold Q to pick a tool): Remover (removes pro
 (pick a prop from the menu's grid of thumbnails, which scrolls with the mouse wheel; Z undoes), Weld (click two props, or a prop
 and then the world; right click unwelds), No Collide (click two props so they pass through each other; right click undoes),
 Measure (hold Mouse1 on one spot and drag to another: the distance, also split into horizontal and height; right click clears;
-only you see it), Text (click places floating text that the physics gun moves; right click restyles one; `!text <words>`
-in chat sets the text, `\n` starts a new line; the menu sets size and font, sans or mono; `game/addons/textscreen`).
+only you see it), Text (click places floating text that touches nothing and the physics gun moves; right click restyles
+one; Shift+click a text and then a prop to make it follow that prop, then the world to detach it; `!text <words>` in chat
+sets the text, `\n` starts a new line; the menu sets size and font, sans or mono; `game/addons/textscreen`).
+`!sign <text>` in chat puts a text right in front of you without the tool gun.
+A mirror stands by the campfire (`game/addons/mirror`, also in the spawn list): E makes it reflect for you only (E again
+stops); it costs a second render of the world while you look at it.
 The spawn list is in `game/shared/props.lua`: crates, balls, trees, a moai, a radio tower and (from their addons) the radio and the bonfire.
 
 Bonfire (`game/addons/bonfire`): one stands at the campsite, unlit. E lights it and E puts it out; the physics gun
@@ -190,7 +194,7 @@ Selected convars:
   a word, `-snapshot` hides them.
 - Server: `sv_tickrate`, `sv_snapshotrate`, `sv_lagcompensation`, `sv_maxunlag`, `sv_maxplayers`, `sv_voice_range`, `sv_respawn_time`, `sv_forcerespawn_time`, `hostname`
 - Sound: `cl_footsteps`, `cl_footsteps_volume`, `volume` (master), `volume_ambience` (background sound: crickets at night, birds by day, 0.1; `game/addons/park_ambience`)
-- View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `r_shadows`, `r_shadowmapsize`, `r_shadowdist`, `r_shadow_near`, `r_shadow_bias`, `r_shadow_debug` (tints the cascades), `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`, `r_decals` (bullet holes, 128)
+- View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `r_shadows`, `r_shadowmapsize`, `r_shadowdist`, `r_shadow_near`, `r_shadow_bias`, `r_shadow_debug` (tints the cascades), `r_shadow_self`, `r_mirror_scale`, `r_mirror_dist`, `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`, `r_decals` (bullet holes, 128)
 - Voice: `voice_enable`, `voice_scale`, `voice_loopback`, `voice_threshold`, `voice_spatial`, `voice_openmic`, `voice_devices`
 - Sky: `sky <name>`, `sky_list`, `sky_reload` (`shaders/sky/*.glsl` hot reloads)
 - Player: `name`, `cl_playermodel`, `models`, `model <name>`
@@ -228,7 +232,10 @@ GMod-style libraries:
   hides all but chat, scoreboard and weapon selection) (client);
   `PlayerInitialSpawn`, `PlayerSpawn`, `PlayerDeath`, `PlayerHurt(victim, attacker, amount, health)`, `PlayerSay`,
   `PlayerDisconnected`, `PlayerPickup(p, prop, mode)`, `PlayerDrop(p, prop, thrown)`, `PlayerNoClip(p, desired)`,
-  `PlayerSwitchFlashlight(p, enabled)`, `CanTool(p, trace, mode)` (return false to refuse, like GMod), `Tick` (server).
+  `PlayerSwitchFlashlight(p, enabled)`, `CanTool(p, trace, mode)` (return false to refuse, like GMod), `Tick`,
+  `PropSpawned(prop, entry, p)`, `PropRemoved(prop)`, `PropsSpawned()` (the map's props were (re)spawned) (server);
+  `DrawProp(pass, prop, x, y, z, q)` draws props whose `customDraw` is set, `DrawShadowCasters(pass)` (client).
+  `view.drawWorld(pass, clip, mirrored)` (`client/view.lua`) draws the world again into another pass (the mirror).
 - Players are GMod-style objects on the server (`FindMetaTable('Player')`): `ply:Nick()`, `ply:UserID()`, `ply:IsBot()`,
   `ply:Alive()`, `ply:Health()`, `ply:GetPos()`, `ply:Kill()`, `ply:ChatPrint(text)`, `ply:SetMoveType(MOVETYPE_NOCLIP)` /
   `ply:GetMoveType()` (`MOVETYPE_WALK`, `MOVETYPE_NOCLIP`).
@@ -239,7 +246,8 @@ GMod-style libraries:
   `server/grab.lua`), `SV.damage`, `SV.spawnPlayer`, `SV.addBot`, `SV.removePlayer`, `SV.rcon`, `SV.send`, `SV.broadcast`,
   `SV.msgPrint`, `SV.chatAll`, `SV.findPlayer`, and for props `SV.spawnProp(kind, size, x, y, z, opts)`, `SV.removeProp(prop)`,
   `SV.weld(a, b)` (b = nil welds to the world), `SV.unweld(prop)`, `SV.nocollide(a, b)`, `SV.clearNocollide(prop)`,
-  `SV.propById(id)`, `SV.trace(p, cmd, range)` (what the view ray hits). Model props: `SV.spawnProp('model', nil, x, y, z,
+  `SV.propById(id)`, `SV.trace(p, cmd, range)` (what the view ray hits). `SV.setGhost(prop)` makes a prop touch nothing and float (text
+  screens, the mirror; tools still aim at it). Model props: `SV.spawnProp('model', nil, x, y, z,
   { model = props.model(path, size, com) })` with `props = require 'shared.props'`.
   `SV.propCount(p)`. Each player can spawn `sbox_maxprops` (30) props; `sv_maxprops_total` (250) caps the whole server.
   A player's props are removed when they leave.
@@ -325,7 +333,14 @@ The public test server runs on `meta3.duckdns.org` (Debian), as the `srcds` user
 
 ## Known bugs
 
-None listed right now. (Fixed: hanging stuck in the air next to or on a crate, unable to jump: the slide move treated
+- On launch the game grabs the mouse (and steals focus) right away. It should not capture the mouse until the mesta
+  window has been clicked once.
+- LÖVR (upstream): `pass:pop('state')` brings back the earlier shader but keeps the later shader's uniform buffer, so
+  `pass:send` for the earlier shader then writes past the buffer's end and corrupts the pass (here: a crash compiling the
+  next draw's pipeline). `client/view.lua` switches back to the lit shader before popping. Worth reporting / fixing in
+  `lovrPassPop` (re-run the uniform/binding part of `lovrPassSetShader`).
+
+(Fixed: hanging stuck in the air next to or on a crate, unable to jump: the slide move treated
 a grazing contact as a wall and a repeated plane as a crease; see `shared/pmove.lua`.)
 
 ## Ideas / roadmap (notes to continue later)
@@ -352,8 +367,8 @@ Priority: keep multiplayer solid first.
   `r_shadow_near` m, far one up to `r_shadowdist` m) rendered in one multiview pass into a 2-layer depth array, each a fixed size
   snapped to whole texels so they don't shimmer; the lit shader picks a cascade, blends at the seam, filters with a 3x3 tent of
   hardware depth compares and fades out with distance (after CS:GO's CSM in kisak-strike and [RealCSM](https://github.com/Xenthio/RealCSM/)).
-  Level, trees, static models, props and other players cast. Next: your own shadow in first person (the own body isn't animated
-  then), point light shadows (the lamp post, bonfire), checking it in VR (the shadow map is shared by both eyes already), and
+  Level, trees, static models, props and players cast; in first person your own body still casts (`r_shadow_self`).
+  Next: point light shadows (the lamp post, bonfire), checking it in VR (the shadow map is shared by both eyes already), and
   standalone Quest, which may need `r_shadows 0` or a small `r_shadowmapsize` because of CPU/GPU load.
 - **Indoor building** in the map to try lights in (point lights, light falloff, baked vs dynamic).
 - **Map editor**: levels are glTF now. Options: Blender as the editor (`.blend` → glTF export, custom properties for spawns,

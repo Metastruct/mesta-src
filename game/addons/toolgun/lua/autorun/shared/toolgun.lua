@@ -22,7 +22,7 @@ local TOOLS = {
   { id = 'weld', name = 'Weld', help = 'Click two props (or a prop, then the world).  Right click: unweld.' },
   { id = 'nocollide', name = 'No Collide', help = 'Click two props: they pass through each other.  Right click: collide again.' },
   { id = 'measure', name = 'Measure', help = 'Hold Mouse1 on one spot, drag to another: the distance.  Right click: clear.' },
-  { id = 'text', name = 'Text', help = 'Click: place text.  Right click a text: restyle it.  !text <words> in chat: set the text.  Z: undo.' },
+  { id = 'text', name = 'Text', help = 'Click: place text.  Right click a text: restyle it.  Shift+click a text, then a prop: it follows the prop.  !text <words>: set the text.' },
 }
 local PROPS = props.spawnlist
 local toolById = {}
@@ -136,7 +136,7 @@ if SERVER then
       end
 
     elseif t.mode == 'text' and textscreen then
-      local pr, err = textscreen.toolClick(p, hit, primary, sv)
+      local pr, err = textscreen.toolClick(p, hit, primary, sv, cmd)
       if pr then
         t.undo[#t.undo + 1] = pr
         if #t.undo > 50 then table.remove(t.undo, 1) end

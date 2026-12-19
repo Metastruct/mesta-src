@@ -56,7 +56,7 @@ end
 function grab.trace(p, range)
   local ox, oy, oz = eye(p)
   local dx, dy, dz = util.viewDir(p.yaw or 0, p.pitch or 0)
-  local c, _, hx, hy, hz = sv.world:raycast(ox, oy, oz, ox + dx * range, oy + dy * range, oz + dz * range, 'world prop')
+  local c, _, hx, hy, hz = sv.world:raycast(ox, oy, oz, ox + dx * range, oy + dy * range, oz + dz * range, 'world prop ghost')
   local pr = grab.propOf(c)
   if not pr then return nil end
   return pr, math.sqrt((hx - ox) ^ 2 + (hy - oy) ^ 2 + (hz - oz) ^ 2), hx, hy, hz
@@ -98,7 +98,7 @@ function grab.start(p, pr, mode, opts)
     h.dist = math.max(1, math.sqrt((pt[1] - ox) ^ 2 + (pt[2] - oy) ^ 2 + (pt[3] - oz) ^ 2))
   end
   c:setGravityScale(0)
-  c:setTag('held')
+  if not pr.ghost then c:setTag('held') end -- a carried ghost still touches nothing
   c:setAwake(true)
   pr.heldBy = p
   p.held = h
@@ -115,8 +115,8 @@ function grab.stop(p, vx, vy, vz)
   pr.heldBy = nil
   local c = pr.collider
   if c:isDestroyed() then return end
-  c:setGravityScale(1)
-  c:setTag('prop')
+  c:setGravityScale(pr.ghost and 0 or 1)
+  c:setTag(pr.ghost and 'ghost' or 'prop')
   c:setAwake(true)
   if vx then
     c:setLinearVelocity(vx, vy, vz)

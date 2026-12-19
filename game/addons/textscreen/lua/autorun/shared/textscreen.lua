@@ -1,7 +1,11 @@
 -- Text screens (like GMod's 3D2D textscreens): floating text in the world, spawned with the Tool Gun's Text tool.
--- Each one is a prop (so the physics gun moves it, the Remover removes it, Z undoes it) with a thin invisible box
--- collider sized to the text. It spawns frozen, so it floats where you put it; unfreeze it (reload with the
--- physics gun) and it falls like anything else. Readable from both sides.
+-- Each one is a ghost prop (server sv.setGhost): it touches nothing and floats, but the physics gun moves it, E
+-- carries it, the Remover removes it and Z undoes it. A thin invisible box sized to the text is what tools aim at.
+-- Readable from both sides.
+--   !sign <text>   in chat: put a text right in front of you (your Text tool's size and font)
+--   Shift+click a text with the Text tool, then Shift+click a prop: the text follows that prop (parented, no
+--   weld: it doesn't change the prop's physics). Shift+click a text and then the world (or the same text) to
+--   detach it. Picking the text up detaches it too.
 --
 -- Tool settings (client): `!text <words>` in chat or `textscreen_text <words>` sets the text ("\n" starts a new
 -- line), the tool menu sets the size (line height in meters) and the font (sans or mono).
@@ -62,6 +66,7 @@ local function shape(pr, d)
 end
 
 if SERVER then
+  local proto = require 'shared.proto'
   util.AddNetworkString('textscreen_set')
   util.AddNetworkString('textscreen_full')
   util.AddNetworkString('textscreen_settings')
@@ -93,20 +98,90 @@ if SERVER then
   end)
   hook.Add('PlayerDisconnected', 'textscreen', function(p) settings[p.id] = nil end)
 
+  function textscreen.spawn(p, x, y, z, yaw, text, size, font)
+    local pr, err = SV.spawnProp('crate', 0.2, x, y, z, { owner = p })
+    if not pr then return nil, err end
+    pr.textscreen = true
+    pr.collider:setOrientation(yaw or 0, 0, 1, 0) -- the text reads along the prop's +Z: toward the player
+    SV.setGhost(pr)
+    textscreen.set(pr, text, size, font)
+    if p and p.tool and p.tool.undo then table.insert(p.tool.undo, pr) end
+    return pr
+  end
+
+  -- parenting: the text keeps its pose relative to the parent prop (set every tick; kinematic meanwhile)
+  local function poseOf(c)
+    local x, y, z, a, ax, ay, az = c:getPose()
+    return vec3(x, y, z), quat(a, ax, ay, az)
+  end
+  function textscreen.parent(pr, target)
+    local pp, pq = poseOf(target.collider)
+    local tp, tq = poseOf(pr.collider)
+    local ci = pq:conjugate()
+    local lp = ci * (tp - pp)
+    pr.parent = target
+    pr.parentPos, pr.parentRot = { lp.x, lp.y, lp.z }, ci * tq
+    pr.collider:setKinematic(true)
+  end
+  function textscreen.unparent(pr)
+    if not pr.parent then return end
+    pr.parent, pr.parentPos, pr.parentRot = nil, nil, nil
+    if pr.collider and not pr.collider:isDestroyed() and not pr.frozen then pr.collider:setKinematic(false) end
+  end
+  hook.Add('Tick', 'textscreen_parent', function()
+    for _, pr in ipairs(SV.props) do
+      local target = pr.parent
+      if target then
+        if target.removed or not target.collider or target.collider:isDestroyed() then
+          textscreen.unparent(pr)
+        else
+          local pp, pq = poseOf(target.collider)
+          local o = pq * vec3(pr.parentPos[1], pr.parentPos[2], pr.parentPos[3])
+          local q = pq * pr.parentRot
+          pr.collider:setPose(pp.x + o.x, pp.y + o.y, pp.z + o.z, q)
+        end
+      end
+    end
+  end)
+  hook.Add('PlayerPickup', 'textscreen', function(p, pr)
+    if pr.parent then textscreen.unparent(pr) SV.msgPrint(p, 'Detached the text') end
+  end)
+
   function textscreen.set(pr, text, size, font)
     local d = { text = clean(text), size = clampSize(size), font = textscreen.FONTS[font] and font or 1 }
     textscreen.screens[pr.id] = d
     local w = shape(pr, d)
     pr.size = math.min(2.5, w or pr.size) -- what the snapshot sends (carry distance etc.)
-    local c = pr.collider
-    c:setMass(1 + w * 0.5)
+    pr.collider:setMass(1 + w * 0.5)
     send(pr.id)
   end
 
   -- the Text tool (addons/toolgun): primary = spawn, secondary = restyle the text screen you aim at.
   -- Returns the new prop (for undo) or nil, error
-  function textscreen.toolClick(p, hit, primary, sv)
+  function textscreen.toolClick(p, hit, primary, sv, cmd)
     local s = settingsOf(p)
+    local shift = cmd and bit.band(cmd.buttons or 0, proto.IN_SPEED) ~= 0
+    if shift and primary then
+      local pick = s.parentPick
+      if pick and (pick.removed or not textscreen.screens[pick.id]) then pick = nil end
+      if not pick then
+        if hit.prop and textscreen.screens[hit.prop.id] then
+          s.parentPick = hit.prop
+          sv.msgPrint(p, 'Now Shift+click the prop it should follow (or the world to detach it)')
+        end
+        return
+      end
+      s.parentPick = nil
+      if hit.prop and hit.prop ~= pick then
+        if hit.prop.parent == pick then return sv.msgPrint(p, 'That prop already follows this text') end
+        textscreen.parent(pick, hit.prop)
+        sv.msgPrint(p, 'The text now follows that prop')
+      else
+        textscreen.unparent(pick)
+        sv.msgPrint(p, 'Detached the text')
+      end
+      return
+    end
     if not primary then
       if hit.prop and textscreen.screens[hit.prop.id] then
         textscreen.set(hit.prop, s.text, s.size, s.font)
@@ -117,17 +192,26 @@ if SERVER then
     local w, h, depth = textscreen.dims(s.text, s.size, s.font)
     -- stand on floors, stick out of walls: push the center out along the surface normal by the half extent
     local off = math.abs(hit.ny) * h / 2 + (math.abs(hit.nx) + math.abs(hit.nz)) * depth / 2 + 0.02
-    local pr, err = sv.spawnProp('crate', 0.2, hit.x + hit.nx * off, hit.y + hit.ny * off, hit.z + hit.nz * off, { owner = p })
-    if not pr then return nil, err end
-    pr.textscreen = true
-    -- face the player (the text reads along the prop's +Z)
-    pr.collider:setOrientation(p.yaw or 0, 0, 1, 0)
-    textscreen.set(pr, s.text, s.size, s.font)
-    sv.grab.freeze(pr, true)
-    return pr
+    local pr, err = textscreen.spawn(p, hit.x + hit.nx * off, hit.y + hit.ny * off, hit.z + hit.nz * off, p.yaw, s.text, s.size, s.font)
+    if pr and p.tool and p.tool.undo then table.remove(p.tool.undo) end -- the toolgun adds it to undo itself
+    return pr, err
   end
 
+  -- !sign <text>: a text right in front of you, at eye height, facing you
+  hook.Add('PlayerSay', 'textscreen', function(p, text)
+    local words = text:match('^[!/%.]sign%s+(.+)$')
+    if not words or not p.ready or not p.state or p.state.dead then return end
+    local s = settingsOf(p)
+    local yaw = p.yaw or 0
+    local st = p.state
+    local d = 1.2 + s.size
+    local x, y, z = st.x - math.sin(yaw) * d, st.y + 1.5, st.z - math.cos(yaw) * d
+    local pr, err = textscreen.spawn(p, x, y, z, yaw, words, s.size, s.font)
+    if not pr then SV.msgPrint(p, err) end
+  end)
+
   hook.Add('PropRemoved', 'textscreen', function(pr)
+    textscreen.unparent(pr)
     if textscreen.screens[pr.id] then
       textscreen.screens[pr.id] = nil
       send(pr.id)
@@ -226,7 +310,7 @@ elseif CLIENT then
         -- a soft shadow behind for contrast, then the text
         pass:setColor(0, 0, 0, 0.6)
         pass:text(line, mat4(mm):translate(d.size * 0.04, ly - d.size * 0.04, -0.001):scale(scale), 0, 'center', 'middle')
-        if pr.frozen then pass:setColor(1, 1, 1, 1) else pass:setColor(1, 0.95, 0.8, 1) end
+        pass:setColor(1, 1, 1, 1)
         pass:text(line, mat4(mm):translate(0, ly, 0):scale(scale), 0, 'center', 'middle')
       end
     end

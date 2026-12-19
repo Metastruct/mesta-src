@@ -2,8 +2,11 @@
 
 Floating text in the world, like GMod's 3D2D textscreens. Place it with the Tool Gun's **Text** tool.
 
-- Click: place the text where you aim, facing you. It spawns frozen, so it floats; the physics gun moves it,
-  reload with the physics gun unfreezes it, the Remover removes it, Z undoes it.
+- Click: place the text where you aim, facing you. It is a ghost prop: nothing collides with it (you walk through it) and
+  it floats; the physics gun moves it, the Remover removes it, Z undoes it.
+- `!sign <text>` in chat: a text right in front of you, without the Tool Gun (your Text tool size and font).
+- Shift+click a text, then Shift+click a prop: the text follows that prop (parented each tick; no weld, so the prop's
+  physics don't change). Shift+click a text and then the world, or pick the text up, to detach it.
 - Right click a text: give it your current text, size and font.
 - `!text <words>` in chat (or `textscreen_text <words>` in the console) sets the text; `\n` starts a new line.
   Up to 200 characters.

@@ -95,7 +95,7 @@ function level.load(name)
   local def = assert(level.defs[name], 'unknown level ' .. tostring(name))
 
   local world = lovr.physics.newWorld({
-    tags = { 'world', 'prop', 'player', 'debris', 'held' },
+    tags = { 'world', 'prop', 'player', 'debris', 'held', 'ghost' },
     staticTags = { 'world' },
     maxColliders = 4096,
     allowSleep = true,
@@ -104,6 +104,8 @@ function level.load(name)
   -- a carried prop passes through player capsules (no fighting the holder, no shoving people with it);
   -- movement casts use pm.FILTER ('world prop'), so nobody can stand on one either
   world:disableCollisionBetween('player', 'held')
+  -- ghost props (text screens, mirrors) touch nothing; tools still aim at them (raycasts that include 'ghost')
+  for _, tag in ipairs({ 'world', 'prop', 'player', 'debris', 'held', 'ghost' }) do world:disableCollisionBetween('ghost', tag) end
 
   local data = lovr.data.newModelData(def.model)
   local verts, indices = collisionMesh(data, def)

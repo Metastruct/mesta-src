@@ -422,15 +422,19 @@ handlers[proto.S_SNAPSHOT] = function(r)
     end
     pr.held = bit.band(pflags, proto.PROP_HELD) ~= 0
     pr.frozen = bit.band(pflags, proto.PROP_FROZEN) ~= 0
+    pr.ghost = bit.band(pflags, proto.PROP_GHOST) ~= 0
     -- same tag as on the server, so prediction ignores carried props the same way
     if pr.collider then
-      local tag = pr.held and 'held' or 'prop'
+      local tag = pr.ghost and 'ghost' or (pr.held and 'held' or 'prop')
       if pr.collider:getTag() ~= tag then pr.collider:setTag(tag) end
     end
     pushSnap(pr.snaps, s, 32)
     -- prediction collides with the newest known prop positions
     if pr.collider then
-      pr.collider:setPose(s.x, s.y, s.z, quaternion.pack(s.qx, s.qy, s.qz, s.qw))
+      -- the snapshot's 16-bit quaternion is only nearly unit length: Jolt wants it exact
+      local ql = math.sqrt(s.qx * s.qx + s.qy * s.qy + s.qz * s.qz + s.qw * s.qw)
+      if ql < 1e-6 then ql = 1 end
+      pr.collider:setPose(s.x, s.y, s.z, quaternion.pack(s.qx / ql, s.qy / ql, s.qz / ql, s.qw / ql))
     end
   end
   -- props the server removed (snapshots always list every prop)

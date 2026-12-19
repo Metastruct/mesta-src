@@ -18,6 +18,7 @@ local view = { models = {}, bob = 0, recoil = 0, punch = 0, flash = 0 }
 
 local fov = con.var({ name = 'fov_desired', default = 90, min = 50, max = 120, flags = { archive = true }, help = 'Horizontal field of view, degrees' })
 local thirdperson = con.var({ name = 'thirdperson', default = 0, help = 'Third person camera' })
+local shadowSelf = con.var({ name = 'r_shadow_self', default = 1, help = 'In first person your own body still casts a shadow' })
 local drawViewmodel = con.var({ name = 'r_drawviewmodel', default = 1, flags = { archive = true }, help = 'Draw first person weapon' })
 local drawNames = con.var({ name = 'cl_drawnames', default = 1, flags = { archive = true }, help = 'Draw name tags' })
 local r_fog = con.var({ name = 'r_fog', default = 1, help = 'Fog density multiplier' })
@@ -335,8 +336,12 @@ local function gatherLights()
   hook.Run('SetupLights', frameLights)
 end
 
+local NOCLIP = { 0, 0, 0, 1 }
+local clipPlane = NOCLIP -- view.drawWorld sets a mirror's plane meanwhile
+
 local function setLighting(pass, skyName)
   local L = sky.lighting(skyName)
+  pass:send('clipPlane', clipPlane)
   local n = math.min(#frameLights, MAX_LIGHTS)
   for i = 1, n do
     local l = frameLights[i]
@@ -381,6 +386,74 @@ local function drawCasters(pass)
     if p.shadowDrawn and p.avatar then pass:draw(p.avatar.model, p.shadowM) end
   end
   hook.Run('DrawShadowCasters', pass) -- addons' own geometry (the weather station)
+end
+
+-- The world once more into another pass, at the poses view.draw drew it with this frame (call it from
+-- PostDrawOpaque or later): sky, lamp posts, level, trees, models, props (DrawProp ones too), players (your own
+-- body as well, see view.wantSelf) and DrawShadowCasters geometry. Particles, decals and effects are left out.
+-- clip = { nx, ny, nz, w }: drops what is on the far side of that plane (dot(p, n) + w < 0).
+-- mirrored = true when the view matrix is a reflection (it flips which faces are the front).
+function view.drawWorld(pass, clip, mirrored)
+  local skyName = sky.current
+  sky.draw(pass, skyName)
+  clipPlane = clip or NOCLIP
+  local back = 'back'
+  -- a reflection turns triangles around: swap the winding (not the cull mode) so the shader's FrontFacing,
+  -- and with it the lighting normals, stay right
+  pass:setWinding(mirrored and 'clockwise' or 'counterclockwise')
+  pass:setShader(view.lit)
+  setLighting(pass, skyName)
+  pass:setFaceCull(back)
+  for _, l in ipairs(cl.level and cl.level.lights or {}) do
+    if l.lamp then
+      pass:setColor(0.12, 0.12, 0.13)
+      pass:cylinder(l.x, (l.ground + l.y) / 2, l.z, 0.06, l.y - l.ground, math.pi / 2, 1, 0, 0)
+      pass:setShader()
+      pass:setColor(l.color[1], l.color[2], l.color[3])
+      pass:sphere(l.x, l.y + 0.12, l.z, 0.16)
+      pass:setShader(view.lit)
+      setLighting(pass, skyName)
+    end
+  end
+  pass:setColor(1, 1, 1)
+  if view.levelModel then pass:draw(view.levelModel, view.levelTransform) end
+  pass:setFaceCull('none')
+  if cl.level and view.treeModel then
+    for _, t in ipairs(cl.level.trees) do pass:draw(view.treeModel, t[1], t[2], t[3], t[5], t[4], 0, 1, 0) end
+  end
+  for _, m in ipairs(view.staticModels or {}) do pass:draw(m.model, m.transform) end
+  pass:setFaceCull(back)
+  for _, pr in pairs(cl.props) do
+    local x, y, z, pq = pr.rx, pr.ry, pr.rz, pr.rq
+    if x and pr.customDraw then
+      if not pr.noReflect then
+        pass:push('state')
+        hook.Run('DrawProp', pass, pr, x, y, z, pq)
+        pass:setShader(view.lit) -- see view.draw: pop('state') keeps the other shader's uniform buffer
+        pass:pop('state')
+        setLighting(pass, skyName)
+      end
+    elseif x then
+      if pr.model then
+        if pr.frozen then pass:setColor(0.7, 0.85, 1.2) else pass:setColor(1, 1, 1) end
+        view.drawPropModel(pass, pr.model, mat4(x, y, z, pq))
+      elseif pr.kind == 'ball' then
+        pass:setColor(0.85, 0.25, 0.2)
+        pass:sphere(x, y, z, pr.size / 2, pq)
+      else
+        if pr.frozen then pass:setColor(0.7, 0.85, 1.2) else pass:setColor(1, 1, 1) end
+        pass:setMaterial(view.crateTexture)
+        pass:box(x, y, z, pr.size, pr.size, pr.size, pq)
+        pass:setMaterial()
+      end
+    end
+  end
+  pass:setColor(1, 1, 1)
+  for _, p in pairs(cl.players) do
+    if p.shadowDrawn and p.avatar then pass:draw(p.avatar.model, p.shadowM) end
+  end
+  hook.Run('DrawShadowCasters', pass)
+  clipPlane = NOCLIP
 end
 
 local function drawHeldWeapon(pass, weaponId, m)
@@ -503,6 +576,9 @@ function view.draw(pass, dt)
       -- an addon draws this prop itself (text screens): hook DrawProp(pass, pr, x, y, z, q)
       pass:push('state')
       hook.Run('DrawProp', pass, pr, x, y, z, pq)
+      -- LÖVR's pop('state') brings the old shader back but keeps the newer shader's uniform buffer, so sends
+      -- for the lit shader would then write past its end: switch back to the lit shader before popping
+      pass:setShader(view.lit)
       pass:pop('state')
       setLighting(pass, skyName) -- the hook may switch shaders, which drops the lit shader's constants
     elseif x then
@@ -556,13 +632,20 @@ function view.draw(pass, dt)
         local noclip = isMe and cl.pred and cl.pred.noclip
         footsteps.update(id, dt, x, y, z, speed, onground, isMe, surface, dead or noclip)
       end
-      if visible and p.avatar then
+      -- first person: your body isn't drawn, but it still casts its shadow
+      local shadowOnly = not visible and isMe and (shadowSelf:bool() or view.wantSelf) and p.avatar ~= nil
+      if (visible or shadowOnly) and p.avatar then
         local ducked = (isMe and cl.pred and cl.pred.ducked) or (not isMe and p.ducked)
         avatar.animate(p.avatar, dt, speed, onground, pitch, wdef and wdef.holdtype, ducked)
         local talk = isMe and (voice.transmitting and voice.level or 0) or voice.speakerLevel(id)
         avatar.face(p.avatar, dt, talk, dead)
         local base
-        if dead then
+        if shadowOnly then
+          local e = p.avatar.e
+          p.shadowM = p.shadowM or mat4()
+          p.shadowM:identity():translate(x, y + (e.footOffset or 0), z):rotate(yaw + (e.forward == 1 and math.pi or 0), 0, 1, 0):scale(e.scale)
+          p.shadowDrawn = true
+        elseif dead then
           -- lying down
           base = mat4(x, y + 0.15, z):rotate(yaw, 0, 1, 0):rotate(-math.pi / 2, 1, 0, 0):translate(0, -0.9, 0)
           local m = mat4(base):rotate(p.avatar.e.forward == 1 and math.pi or 0, 0, 1, 0):scale(p.avatar.e.scale)

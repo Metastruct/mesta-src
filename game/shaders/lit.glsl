@@ -14,6 +14,7 @@ Constants {
   mat4 shadowMatrix1;  // world -> far cascade
   vec4 shadowParams;   // x = on, y = 1 / shadow map size, z = shadow distance (m), w = debug tint
   vec4 shadowOffset;   // x, y = normal offset (m) for the near / far cascade
+  vec4 clipPlane;      // fragments with dot(vec4(p, 1), clipPlane) < 0 are dropped (mirrors; 0,0,0,1 = keep all)
 };
 
 uniform texture2DArray shadowMap;
@@ -64,6 +65,7 @@ float sunShadow(vec3 n, float ndl) {
 }
 
 vec4 lovrmain() {
+  if (dot(vec4(PositionWorld, 1.0), clipPlane) < 0.0) discard;
   vec4 base = DefaultColor;
   if (base.a < 0.35) discard;
   vec3 n = normalize(Normal);

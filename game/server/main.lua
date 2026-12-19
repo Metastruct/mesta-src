@@ -139,6 +139,18 @@ function sv.spawnProp(kind, size, x, y, z, opts)
   return pr
 end
 
+-- a ghost prop touches nothing (players, props and the world pass through it; bullets too) but tools, E and
+-- the physics gun still aim at it. It has no gravity and stops quickly when pushed or let go (air friction).
+function sv.setGhost(pr)
+  pr.ghost = true
+  local c = pr.collider
+  c:setTag(pr.heldBy and c:getTag() or 'ghost')
+  c:setGravityScale(0)
+  c:setLinearDamping(4)
+  c:setAngularDamping(6)
+  c:setAwake(true)
+end
+
 -- how many props a player owns
 function sv.propCount(p)
   local n = 0
@@ -243,6 +255,7 @@ local function spawnProps()
       con.printf('map prop %q is not in the spawn list', tostring(sp.name))
     end
   end
+  hook.Run('PropsSpawned') -- the map's props are (re)spawned: addons add their own fixed ones (the mirror)
 end
 
 local function pickSpawn()
@@ -522,7 +535,7 @@ function sv.trace(p, cmd, range)
   local dx, dy, dz = util.viewDir(cmd.yaw, cmd.pitch)
   range = range or 200
   local hit = { dist = range }
-  local c, _, hx, hy, hz, nx, ny, nz = sv.world:raycast(ox, oy, oz, ox + dx * range, oy + dy * range, oz + dz * range, 'world prop held')
+  local c, _, hx, hy, hz, nx, ny, nz = sv.world:raycast(ox, oy, oz, ox + dx * range, oy + dy * range, oz + dz * range, 'world prop held ghost')
   if c then
     hit.dist, hit.collider, hit.prop = math.sqrt((hx - ox) ^ 2 + (hy - oy) ^ 2 + (hz - oz) ^ 2), c, grab.propOf(c)
     hit.nx, hit.ny, hit.nz = nx, ny, nz
@@ -932,7 +945,7 @@ local function writeSnapshot(w, p)
     local x, y, z, a, ax, ay, az = pr.collider:getPose()
     local q = quat(a, ax, ay, az)
     local flags = (pr.kind == 'ball' and proto.PROP_BALL or 0) + (pr.heldBy and proto.PROP_HELD or 0) + (pr.frozen and proto.PROP_FROZEN or 0)
-      + (pr.model and proto.PROP_MODEL or 0)
+      + (pr.model and proto.PROP_MODEL or 0) + (pr.ghost and proto.PROP_GHOST or 0)
     -- model props send their model index (shared/props.lua) instead of the size
     w:u16(pr.id):u8(flags):u8(pr.model and pr.model.index or math.floor(pr.size * 100))
     w:f32(x):f32(y):f32(z)
