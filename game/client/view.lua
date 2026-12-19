@@ -226,7 +226,14 @@ cl.events.shot = function(shooter, ox, oy, oz, tx, ty, tz, hit)
   local melee = w and w.melee and hit ~= 3
   if mine and not thirdperson:bool() then ox, oy, oz = view.muzzlePosition() end
   if not melee then view.addTracer(ox, oy, oz, tx, ty, tz, hit, mine) end
-  if not mine and hit ~= 3 and not melee then -- hit 3: a tool beam (toolgun), no gunshot
+  -- hit 3: a tool beam (toolgun): its tool sound for everyone (the shooter hears it in their head)
+  if hit == 3 and w and w.toolsound then
+    if mine then sounds.playFile(w.toolsound, nil, nil, nil, 0.7, view.shotPitch(w))
+    else sounds.playFile(w.toolsound, ox, oy, oz, 0.7, view.shotPitch(w)) end
+  end
+  -- someone else's melee swing (yours is played when you swing)
+  if not mine and melee and w.swingsound then sounds.playFile(w.swingsound, ox, oy, oz, 0.7, view.shotPitch(w)) end
+  if not mine and hit ~= 3 and not melee then -- no gunshot for tool beams
     if w and w.shootsound then sounds.playFile(w.shootsound, ox, oy, oz, 0.8, view.shotPitch(w)) else sounds.play('shot', ox, oy, oz, 0.8) end
   end
   if hit == 2 and mine then sounds.play('hit') end
@@ -311,6 +318,7 @@ cl.events.cmd = function(cmd)
     nextFire = now + w.delay
     lastShot = now
     view.recoil = 1
+    if w.melee and w.swingsound then sounds.playFile(w.swingsound, nil, nil, nil, 0.7, view.shotPitch(w)) end
     if not w.melee then
       view.punch = view.punch + 0.025
       if w.shootsound then sounds.playFile(w.shootsound, nil, nil, nil, 0.8, view.shotPitch(w)) else sounds.play('shot') end
@@ -480,9 +488,9 @@ local function drawViewmodelFor(pass, cx, cy, cz, q, dt)
   end
   if w.ViewOffset then w.ViewOffset(m, bx, by, view.recoil, view)
   else m:translate(0.16 + bx, -0.15 + by, -0.3) end
-  pass:setDepthTest('none') -- never clip into walls
-  drawHeldWeapon(pass, cl.weapon, m)
+  -- ordinary depth testing: the gun may poke into walls, and its own parts hide each other properly
   pass:setDepthTest('gequal')
+  drawHeldWeapon(pass, cl.weapon, m)
   -- muzzle flash
   if w.muzzle and view.recoil > 0.7 then
     pass:setShader()

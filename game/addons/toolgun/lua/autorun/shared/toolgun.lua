@@ -33,6 +33,8 @@ local model, center, scale
 local toolgun = weapons.Register({
   name = 'toolgun', print = 'Tool Gun', slot = 6, pos = 2, holdtype = 'pistol',
   muzzle = { 0, 0.03, -LENGTH / 2 - 0.02 },
+  -- played for everyone each time a tool fires (the shot event with the tool beam), pitch varies per shot
+  toolsound = 'addons/toolgun/assets/sounds/toolgun_shot.ogg', shootpitch = { 0.85, 1.25 },
 
   Draw = function(pass, m)
     if model == nil then

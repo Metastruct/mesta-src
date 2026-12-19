@@ -12,6 +12,8 @@ weapons.Register({
   -- played where a swing lands (OwlStorm / Ashe Kirk, CC0; the same files as the pistol's impacts)
   impactsounds = { 'addons/base_weapons/assets/sounds/impact1.ogg', 'addons/base_weapons/assets/sounds/impact2.ogg',
     'addons/base_weapons/assets/sounds/impact3.ogg' },
+  -- every swing (Nightflame on Freesound, CC0), a little higher or lower each time
+  swingsound = 'addons/base_weapons/assets/sounds/crowbar_swing.ogg', shootpitch = { 0.85, 1.25 },
 
   -- m: the hand, looking down -Z. The model's long side is its X axis: turn it to point forward and up.
   Draw = function(pass, m)
