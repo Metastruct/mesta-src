@@ -492,8 +492,9 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
   trimmed and normalized. Played where a player joins and where a player left.
 - `game/addons/base_weapons/assets/sounds/crowbar_swing.ogg`: "[Swinging staff whoosh (strong) 04](https://freesound.org/people/Nightflame/sounds/422513/)"
   by [Nightflame](https://freesound.org/people/Nightflame/), CC0, resampled to 48 kHz. The crowbar's swing.
-- `game/addons/toolgun/assets/sounds/toolgun_shot.ogg`: 0.46-0.61 s of `G_0.wav` (Carl Gustav M45 / Swedish K) from a
-  "Raw Master Tracks" gun sound pack, mono with a short fade out. **Author, source and license still to be filled in.**
+- `game/addons/toolgun/assets/sounds/toolgun_shot.ogg`: 0.46-0.61 s of `G_0.wav` (Carl Gustav M45 / Swedish K, "Raw Master
+  Tracks") from "[The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library)" by
+  Ben Jaszczak et al. (submitted by bart), CC0; mono with a short fade out. The Tool Gun's shot.
 - `assets/sounds/camera/shutter.ogg`: "[Camera](https://opengameart.org/content/camera)" by [themightyglider](https://opengameart.org/users/themightyglider), CC0,
   rearranged by them from [CameraShutterSound](https://archive.org/details/CameraShutterSound) (CC0). The camera's shutter.
 - `game/addons/physgun/assets/models/physgun.glb`: "Ray Gun" by [Quaternius](https://poly.pizza/u/Quaternius) (Scifi Gun Pack),

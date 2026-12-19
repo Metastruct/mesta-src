@@ -1,8 +1,10 @@
 {
-  "title": "G_0.wav (Carl Gustav M45 / Swedish K), from \"Raw Master Tracks\"",
-  "author": "unknown (TODO: the author of the \"Raw Master Tracks\" gun sound pack)",
-  "source_url": "unknown (TODO: where \"Raw Master Tracks.zip\" came from)",
-  "license": "unknown (TODO)",
-  "submitted_by": "the project owner, who supplied the file",
+  "title": "The Free Firearm Sound Library: G_0.wav (Carl Gustav M45 / Swedish K, \"Raw Master Tracks\")",
+  "author": "Ben Jaszczak, et al.",
+  "submitted_by": "bart",
+  "source_url": "https://opengameart.org/content/the-free-firearm-sound-library",
+  "original_url": "https://www.mediafire.com/folder/9ejahyd0ifzyz/The_Firearm_Sound_Effects_Library",
+  "license": "CC0-1.0",
+  "license_url": "http://creativecommons.org/publicdomain/zero/1.0/",
   "modifications": "0.46 s to 0.61 s cut out, mixed to mono, 3 ms fade in, 50 ms fade out, 48 kHz, OGG Vorbis q5. The Tool Gun's shot."
 }
