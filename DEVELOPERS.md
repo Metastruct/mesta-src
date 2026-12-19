@@ -29,7 +29,8 @@ git submodule update --init engine/lovr
 powershell -File tools\build_lovr.ps1
 ```
 
-This builds `engine\lovr\build-win\Release\lovr.exe`. The run scripts fall back to `X:\do\GMod\lovr\build-win\Release\lovr.exe`,
+This applies `engine/patches/*.patch` and builds `engine\lovr\build-win\Release\mesta.exe` (LÖVR named mesta, with
+`engine/mesta.ico`; SteamVR shows that icon and `t.headset.name` from conf.lua). The run scripts fall back to `X:\do\GMod\lovr\build-win\Release\lovr.exe`,
 or use the `LOVR` environment variable when it is set.
 
 Linux headless server (no window, graphics, audio or headset; runs the public test server):

@@ -55,21 +55,22 @@ jobs:
         run: for p in engine/patches/*.patch; do git -C engine/lovr apply --check "../patches/$(basename "$p")" 2>/dev/null && git -C engine/lovr apply "../patches/$(basename "$p")"; done; true
       - name: Build LÖVR
         run: |
-          cmake -S engine/lovr -B build -D LOVR_VERSION_HASH=$("${{ github.sha }}".Substring(0, 6))
+          # mesta.exe with the mesta icon (engine/patches/0002: the window, taskbar and SteamVR show it)
+          cmake -S engine/lovr -B build -D LOVR_VERSION_HASH=$("${{ github.sha }}".Substring(0, 6)) -D LOVR_OUTPUT_NAME=mesta -D "LOVR_ICON=${{ github.workspace }}/engine/mesta.ico"
           cmake --build build --config Release --parallel
       - name: Tests
-        # cmd waits for lovr.exe (a GUI-subsystem program in Release) and sees its exit code; pwsh would not
+        # cmd waits for mesta.exe (a GUI-subsystem program in Release) and sees its exit code; pwsh would not
         shell: cmd
-        run: build\Release\lovr.exe game --test all
+        run: build\Release\mesta.exe game --test all
       - name: Package
         shell: bash
         run: |
           mkdir -p dist/mesta
-          cp build/Release/lovr.exe build/Release/*.dll dist/mesta/
+          cp build/Release/mesta.exe build/Release/*.dll dist/mesta/
           cp -r game dist/mesta/game
           rm -rf dist/mesta/game/logs
           echo "${GITHUB_SHA::7}" > dist/mesta/game/BUILD
-          printf '@echo off\r\nrem Starts mesta and joins the public test server (see game\\cfg\\client_defaults.cfg).\r\nrem Extra options work too, e.g.  mesta.bat +name yourname  or  mesta.bat +connect localhost\r\nstart "" "%%~dp0lovr.exe" "%%~dp0game" %%*\r\n' > dist/mesta/mesta.bat
+          printf '@echo off\r\nrem Starts mesta and joins the public test server (see game\\cfg\\client_defaults.cfg).\r\nrem Extra options work too, e.g.  mesta.bat +name yourname  or  mesta.bat +connect localhost\r\nstart "" "%%~dp0mesta.exe" "%%~dp0game" %%*\r\n' > dist/mesta/mesta.bat
           cp README.md dist/mesta/README.md
           sh tools/collect_licenses.sh dist/mesta/licenses
           # the MSVC runtime, so a fresh Windows install or VM doesn't need the VC++ redistributable

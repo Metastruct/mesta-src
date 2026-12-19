@@ -1,0 +1,8 @@
+{
+  "title": "mesta executable icon",
+  "author": "Metastruct",
+  "source_url": "https://github.com/Metastruct/mesta-src",
+  "license": "Proprietary: Copyright (c) Metastruct, all rights reserved. Not covered by the project's open licenses; do not reuse.",
+  "derived_from": "game/assets/application.png",
+  "modifications": "Saved as a Windows .ico (16-256 px) for the mesta.exe build (engine/patches/0002)."
+}

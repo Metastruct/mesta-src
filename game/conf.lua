@@ -18,6 +18,7 @@ function lovr.conf(t)
   t.identity = MESTA_SERVER and 'mesta-server' or 'mesta'
   t.saveprecedence = false
   t.modules.headset = MESTA_VR and not MESTA_SERVER and not MESTA_TEST
+  t.headset.name = 'Mesta' -- what SteamVR calls the game (engine/patches/0002; a stock LÖVR ignores it)
   if MESTA_VR_SIM then t.headset.connect, t.headset.start = false, false end -- don't start an OpenXR runtime
   if MESTA_SERVER or MESTA_TEST then
     t.modules.graphics = false

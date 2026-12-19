@@ -2,7 +2,7 @@
 # captures the viewer window. usage: powershell -File tools\test_mp.ps1 [-Seconds 10] [-ViewerArgs "+thirdperson 1"]
 param([int]$Seconds = 10, [string]$ViewerArgs = "", [string]$Out = "$PSScriptRoot\..\shot.png", [int]$Bots = 1, [int]$BotMode = 1, [string]$BotArgs = "", [string]$ServerArgs = "")
 $root = Resolve-Path "$PSScriptRoot\.."
-$lovr = if ($env:LOVR) { $env:LOVR } else { "$root\engine\lovr\build-win\Release\lovr.exe" }
+$lovr = if ($env:LOVR) { $env:LOVR } else { "$root\engine\lovr\build-win\Release\mesta.exe" }
 if (-not (Test-Path $lovr)) { $lovr = "X:\do\GMod\lovr\build-win\Release\lovr.exe" }
 $game = "$root\game"
 $logs = "$root\logs"
