@@ -531,7 +531,7 @@ end
 -- Returns { player =, collider =, prop =, x, y, z, nx, ny, nz, dist } or nil when nothing is in range.
 function sv.trace(p, cmd, range)
   local s = p.state
-  local ox, oy, oz = s.x, s.y + pm.eye(s), s.z
+  local ox, oy, oz = pm.aimOrigin(s, cmd)
   local dx, dy, dz = util.viewDir(cmd.yaw, cmd.pitch)
   range = range or 200
   local hit = { dist = range }
@@ -560,7 +560,7 @@ end
 
 local function fire(p, cmd, w)
   local s = p.state
-  local ox, oy, oz = s.x, s.y + pm.eye(s), s.z
+  local ox, oy, oz = pm.aimOrigin(s, cmd)
   local spread = w.spread or 0
   local yaw = cmd.yaw + (lovr.math.random() - .5) * spread * 2
   local pitch = cmd.pitch + (lovr.math.random() - .5) * spread * 2
@@ -626,6 +626,7 @@ local function runCmd(p, cmd, dt)
   local w = weapons.byId[cmd.weapon]
   if w then p.weapon = cmd.weapon end
   p.yaw, p.pitch = cmd.yaw, util.clamp(cmd.pitch, -1.55, 1.55)
+  p.aimx, p.aimy, p.aimz = cmd.aimx, cmd.aimy, cmd.aimz -- VR: shots and use start at the hand (pm.aimOrigin)
   p.buttons = cmd.buttons
   p.simTime = p.simTime + dt
 

@@ -43,8 +43,7 @@ function grab.init(server) sv = server end
 grab.dbg = dbg
 
 local function eye(p)
-  local s = p.state
-  return s.x, s.y + pm.eye(s), s.z
+  return pm.aimOrigin(p.state, p) -- p.aimx/y/z: the VR hand, from the last usercmd
 end
 
 function grab.propOf(collider)

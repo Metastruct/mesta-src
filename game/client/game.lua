@@ -532,11 +532,13 @@ local function makeCmd()
   end
   cl.cmdSeq = cl.cmdSeq + 1
   local mx, my, wheel = input.takeMouse()
-  return {
+  local cmd = {
     seq = cl.cmdSeq, buttons = buttons, yaw = input.yaw, pitch = input.pitch,
     forward = fwd, side = side, weapon = cl.weapon, viewTick = cl.renderTick,
     mousex = mx, mousey = my, wheel = wheel,
   }
+  if cl.fillCmd then cl.fillCmd(cmd) end -- VR: room-scale walking and the hand's aim (client/vr.lua)
+  return cmd
 end
 
 function cl.update(dt)

@@ -87,7 +87,22 @@ function view.eye()
   return x, eyeY, z
 end
 
+-- where aiming starts: the eye, or in VR the right hand
+function view.aimOrigin()
+  if view.vr then
+    local x, y, z = view.vr.aimPosition()
+    if x then return x, y, z end
+  end
+  return view.eye()
+end
+
+-- the camera, and the aim ray for addons (position, orientation looking down -Z). In VR it is the right hand: the
+-- headset's own views are set in view.draw.
 function view.camera()
+  if view.vr and view.vr.enabled then
+    local x, y, z = view.vr.aimPosition()
+    if x then return x, y, z, quat(input.yaw, 0, 1, 0) * quat(input.pitch, 1, 0, 0) end
+  end
   local x, y, z = view.eye()
   local yaw, pitch = input.yaw, input.pitch + view.punch
   local q = quat(yaw, 0, 1, 0) * quat(pitch, 1, 0, 0)
@@ -198,7 +213,7 @@ function view.heldPose(dt)
   if not h or not h.dist then return nil end
   local k = 1 - math.exp(-(dt or 0.016) * 12)
   h.ex, h.ey, h.ez = h.ex + (h.tex - h.ex) * k, h.ey + (h.tey - h.ey) * k, h.ez + (h.tez - h.ez) * k
-  local x, y, z = view.eye()
+  local x, y, z = view.aimOrigin()
   local dx, dy, dz = util.viewDir(input.yaw, input.pitch)
   local r = quat(input.yaw, 0, 1, 0) * quat(input.pitch, 1, 0, 0) * h.relQ -- server/grab.lua viewQ
   local o = r * vec3(h.ox, h.oy, h.oz)
@@ -208,6 +223,7 @@ end
 function view.muzzlePosition()
   local x, y, z, q = view.camera()
   local f = { util.viewDir(input.yaw, input.pitch) }
+  if view.vr and view.vr.aimPosition() then return x + f[1] * 0.15, y + f[2] * 0.15, z + f[3] * 0.15 end
   local r = { pm.right(input.yaw) }
   return x + f[1] * 0.6 + r[1] * 0.18, y + f[2] * 0.6 - 0.12, z + f[3] * 0.6 + r[2] * 0.18
 end
@@ -473,7 +489,42 @@ local function drawHeldWeapon(pass, weaponId, m)
   if w.Draw then w.Draw(pass, m) end
 end
 
+-- VR: both hands (small spheres), the gun in the right one and a laser where it points
+local function drawVRHands(pass)
+  local vr = view.vr
+  pass:setColor(0.9, 0.75, 0.6)
+  local left = vr.handMatrix('hand/left')
+  if left then pass:sphere(mat4(left):scale(0.035)) end
+  local right = vr.handMatrix('hand/right')
+  if not right then return end
+  pass:sphere(mat4(right):scale(0.035))
+  local w = weapons.byId[cl.weapon]
+  if not cl.dead and w and w.name ~= 'hands' and not w.noviewmodel then
+    pass:setColor(1, 1, 1)
+    drawHeldWeapon(pass, cl.weapon, mat4(right):translate(0, 0.02, 0.05))
+  end
+  if cl.dead then return end
+  -- laser: to whatever it hits (or 6 m)
+  local x, y, z = right:getPosition()
+  local dx, dy, dz = util.viewDir(input.yaw, input.pitch)
+  local len = 6
+  if cl.world then
+    local c, _, hx, hy, hz = cl.world:raycast(x, y, z, x + dx * len, y + dy * len, z + dz * len, 'world prop ghost')
+    if c then len = math.sqrt((hx - x) ^ 2 + (hy - y) ^ 2 + (hz - z) ^ 2) end
+  end
+  pass:setShader()
+  pass:setColor(1, 0.25, 0.2, 0.8)
+  pass:line(x, y, z, x + dx * len, y + dy * len, z + dz * len)
+  pass:sphere(x + dx * len, y + dy * len, z + dz * len, 0.012)
+  pass:setShader(view.lit)
+end
+
 local function drawViewmodelFor(pass, cx, cy, cz, q, dt)
+  if view.vr and view.vr.enabled then
+    pass:setDepthTest('gequal')
+    drawVRHands(pass)
+    return
+  end
   if not drawViewmodel:bool() or thirdperson:bool() or cl.dead then return end
   local w = weapons.byId[cl.weapon]
   if not w or w.name == 'hands' or w.noviewmodel then return end
@@ -481,22 +532,6 @@ local function drawViewmodelFor(pass, cx, cy, cz, q, dt)
   local speed = p and math.sqrt(p.vx ^ 2 + p.vz ^ 2) or 0
   local bx = math.sin(view.bob) * 0.012 * math.min(speed / 4.5, 1.5)
   local by = math.abs(math.cos(view.bob)) * 0.01 * math.min(speed / 4.5, 1.5)
-  local vrHand = view.vr and view.vr.enabled and view.vr.handMatrix('hand/right')
-  if view.vr and view.vr.enabled then
-    -- VR: the gun in the right hand (no bob or desktop offsets), and a small marker for the left hand
-    local left = view.vr.handMatrix('hand/left')
-    if left then
-      pass:setColor(0.9, 0.75, 0.6)
-      pass:sphere(mat4(left):scale(0.04))
-    end
-    if not vrHand then return end
-    pass:setColor(0.9, 0.75, 0.6)
-    pass:sphere(mat4(vrHand):scale(0.04))
-    pass:setColor(1, 1, 1)
-    pass:setDepthTest('gequal')
-    drawHeldWeapon(pass, cl.weapon, mat4(vrHand):translate(0, 0.02, 0.05))
-    return
-  end
   local m = mat4(cx, cy, cz):rotate(q)
   -- reloading: swing the gun down out of view, hold it there, bring it back up at the end
   if reloading() and view.reloadLen > 0 then

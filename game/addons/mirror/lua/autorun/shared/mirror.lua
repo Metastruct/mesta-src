@@ -129,8 +129,7 @@ elseif CLIENT then
   -- aimed-at prop within E reach (same as the HUD's use hint)
   local function aimed()
     if not cl.world or not cl.pred then return end
-    local x, y, z = cl.localPosition()
-    y = y + 1.62
+    local x, y, z = view.aimOrigin() -- the eye (in VR the hand)
     local dx, dy, dz = mutil.viewDir(input.yaw, input.pitch)
     local c = cl.world:raycast(x, y, z, x + dx * 2.2, y + dy * 2.2, z + dz * 2.2, 'world prop ghost')
     local tag = c and c:getTag()

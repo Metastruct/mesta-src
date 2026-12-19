@@ -315,7 +315,8 @@ elseif CLIENT then
   ---------------------------------------------------------------------------
   -- its own font: the HUD changes the default font's pixel density, and chui sizes text in font units
   chui.setFont(lovr.graphics.newFont(32))
-  chui.pointerDown = function() return input.down('+use') end
+  -- E presses (in VR also the trigger, pointing with the hand's laser)
+  chui.pointerDown = function() return input.down('+use') or (MESTA_VR and input.down('+attack')) or false end
   local panel, nowLabel, powerToggle, spatialToggle
   local panelRadio -- prop id the panel belongs to
 

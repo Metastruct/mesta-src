@@ -1,13 +1,18 @@
 -- VR (experimental, opt-in). Start with `lovr game --vr` (OpenXR: SteamVR, Oculus, WMR, ...), or `lovr game --vr-sim`
 -- for LÖVR's headset simulator (no headset: the mouse turns the simulated head, the keyboard plays as usual).
 --
--- What works: the world in stereo from the tracked head, standing at your player's feet; left stick moves (relative to
--- where you look), right stick snap turns; the gun sits in your right hand. Shots still aim along your head, like the
--- desktop crosshair. The HUD, console and chat show only on the desktop window (the mirror), not in the headset.
+-- The headset sees the world in stereo from the tracked head, with the room's floor at the player's feet.
+-- Room-scale: each usercmd carries how far the head walked in the room (cmd.roomx/z); the shared movement code moves
+-- the player that far, sliding along walls, so walls stop you and the view is pulled back. The tracking space is
+-- anchored at the head position the last usercmd used, interpolated like the predicted position, so they cancel out.
+-- Aiming: the right hand points (cmd yaw/pitch = the hand's direction, cmd.aimx/y/z = the hand relative to the eye),
+-- so shots, use and pickup start at the hand; a laser shows where it points. The left stick walks where you look.
+-- The HUD, console and chat show only on the desktop window (the mirror), not in the headset.
 -- Controller buttons: right trigger attack, left trigger attack2, right grip use, A jump, B reload, left stick click run,
 -- Y next weapon, X flashlight.
 local input = require 'client.input'
 local cl = require 'client.game'
+local pm = require 'shared.pmove'
 
 local vr = {
   enabled = MESTA_VR == true and lovr.headset ~= nil,
@@ -23,12 +28,20 @@ local hands = {} -- device -> its own world matrix (the left and right hands are
 local SNAP = math.rad(30)
 local DEADZONE = 0.2
 local snapArmed = true
+-- room-scale anchor (tracking space x, z of the head as of the last two usercmds)
+local anchorX, anchorZ, prevX, prevZ
 
 -- yaw (around +Y, 0 = looking down -Z) and pitch of a rotation, from where it points
 local function yawPitch(angle, ax, ay, az)
   local q = quat(angle, ax, ay, az)
   local f = q * vec3(0, 0, -1)
   return math.atan2(-f.x, -f.z), math.asin(math.max(-1, math.min(1, f.y)))
+end
+
+-- tracking space (x, z) turned by the snap turns into world axes
+local function toWorld(x, z)
+  local c, s = math.cos(vr.turn), math.sin(vr.turn)
+  return c * x + s * z, -s * x + c * z
 end
 
 -- button -> action: held buttons set input.actions while down (the keyboard keeps working alongside)
@@ -46,28 +59,78 @@ local PRESSED = { -- one command per press
 }
 local was = {}
 
+-- the tracking space in the world: its floor at the player's feet, the anchor (the head as the movement code last
+-- saw it) over the player's position, turned by the snap turns
+local function updateOrigin()
+  local x, y, z = cl.localPosition()
+  local ax, az = anchorX, anchorZ
+  if not ax then
+    local hx, _, hz = lovr.headset.getPosition('head')
+    ax, az = hx or 0, hz or 0
+  elseif prevX and cl.pred then
+    local t = math.min(1, cl.tickAccum * cl.tickrate) -- the same blend as cl.localPosition
+    ax, az = prevX + (anchorX - prevX) * t, prevZ + (anchorZ - prevZ) * t
+  end
+  origin:identity():translate(x, y, z):rotate(vr.turn, 0, 1, 0):translate(-ax, 0, -az)
+end
+
+-- the pointing pose of a hand in the world (-Z forward), or nil when it isn't tracked
+function vr.handMatrix(device)
+  device = device or 'hand/right'
+  local h = lovr.headset
+  local d = h.isTracked(device .. '/point') and (device .. '/point') or (h.isTracked(device) and device)
+  if not d then return nil end
+  local x, y, z, angle, ax, ay, az = h.getPose(d)
+  local m = hands[device]
+  if not m then m = lovr.math.newMat4() hands[device] = m end
+  m:set(origin):translate(x, y, z):rotate(angle, ax, ay, az)
+  return m
+end
+
+-- where aiming starts: the right hand in the world (nil without VR or a tracked hand)
+function vr.aimPosition()
+  if not vr.enabled then return nil end
+  local m = vr.handMatrix('hand/right')
+  if not m then return nil end
+  return m:getPosition()
+end
+
 function vr.update(dt)
   if not vr.enabled then return end
   local h = lovr.headset
-  -- head: the player looks where the head looks (snap turns added)
+  updateOrigin()
   local _, _, _, angle, ax, ay, az = h.getPose('head')
   vr.headYaw, vr.headPitch = yawPitch(angle, ax, ay, az)
-  input.yaw = vr.turn + vr.headYaw
-  input.pitch = math.max(-1.55, math.min(1.55, vr.headPitch))
+  -- aim: the right hand's pointing direction, or the head when the hand isn't tracked
+  local aimYaw, aimPitch = vr.headYaw, vr.headPitch
+  local d = h.isTracked('hand/right/point') and 'hand/right/point' or (h.isTracked('hand/right') and 'hand/right')
+  if d then
+    local _, _, _, a2, x2, y2, z2 = h.getPose(d)
+    aimYaw, aimPitch = yawPitch(a2, x2, y2, z2)
+  end
+  input.yaw = vr.turn + aimYaw
+  input.pitch = math.max(-1.55, math.min(1.55, aimPitch))
 
-  -- left stick: walk (forward/side relative to the head's yaw, like the keyboard relative to the mouse)
+  -- left stick: walk where the head looks. The usercmd's forward/side are relative to its yaw (the hand), so turn
+  -- the head-relative stick into that frame.
   local lx, ly = h.getAxis('hand/left', 'thumbstick')
   lx, ly = lx or 0, ly or 0
   if math.sqrt(lx * lx + ly * ly) < DEADZONE then lx, ly = 0, 0 end
-  vr.move.forward, vr.move.side = ly, lx
+  local hy = vr.turn + vr.headYaw
+  local fx, fz = pm.forward(hy)
+  local rx, rz = pm.right(hy)
+  local wx, wz = fx * ly + rx * lx, fz * ly + rz * lx
+  local afx, afz = pm.forward(input.yaw)
+  local arx, arz = pm.right(input.yaw)
+  vr.move.forward, vr.move.side = wx * afx + wz * afz, wx * arx + wz * arz
   input.analog = vr.move
 
   -- right stick: snap turn
-  local rx = h.getAxis('hand/right', 'thumbstick') or 0
-  if snapArmed and math.abs(rx) > 0.6 then
-    vr.turn = vr.turn - SNAP * (rx > 0 and 1 or -1)
+  local rsx = h.getAxis('hand/right', 'thumbstick') or 0
+  if snapArmed and math.abs(rsx) > 0.6 then
+    vr.turn = vr.turn - SNAP * (rsx > 0 and 1 or -1)
     snapArmed = false
-  elseif math.abs(rx) < 0.3 then
+  elseif math.abs(rsx) < 0.3 then
     snapArmed = true
   end
 
@@ -85,12 +148,22 @@ function vr.update(dt)
   end
 end
 
--- the tracking space in the world: its floor at the player's feet, the head kept over the player's position
--- (walking around the room doesn't move the player yet), turned by the snap turns
-local function updateOrigin()
-  local x, y, z = cl.localPosition()
+-- called for each usercmd (client/game.lua): the head's walk in the room since the last one, and the hand's offset
+function vr.fillCmd(cmd)
+  if not vr.enabled then return end
   local hx, _, hz = lovr.headset.getPosition('head')
-  origin:identity():translate(x, y, z):rotate(vr.turn, 0, 1, 0):translate(-(hx or 0), 0, -(hz or 0))
+  hx, hz = hx or 0, hz or 0
+  local dx, dz = 0, 0
+  if anchorX then dx, dz = toWorld(hx - anchorX, hz - anchorZ) end
+  -- a jump (tracking lost, recentering): just follow it, don't move the player
+  if dx * dx + dz * dz > pm.ROOM_MAX * pm.ROOM_MAX then dx, dz = 0, 0 end
+  prevX, prevZ = anchorX or hx, anchorZ or hz
+  anchorX, anchorZ = hx, hz
+  cmd.roomx, cmd.roomz = dx, dz
+  -- the hand relative to the eye the server uses (its predicted position, before this cmd moves it)
+  local x, y, z = vr.aimPosition()
+  local s = cl.pred
+  if x and s then cmd.aimx, cmd.aimy, cmd.aimz = x - s.x, y - (s.y + pm.eye(s)), z - s.z end
 end
 
 -- is this the headset's pass? (photos and screenshots render through view.draw into other passes)
@@ -112,23 +185,11 @@ function vr.setViews(pass)
   return px, py, pz, quat(vr.turn, 0, 1, 0) * quat(angle, ax, ay, az)
 end
 
--- the right hand's pointing pose in the world (-Z forward), or nil when it isn't tracked
-function vr.handMatrix(device)
-  device = device or 'hand/right'
-  local h = lovr.headset
-  local d = h.isTracked(device .. '/point') and (device .. '/point') or (h.isTracked(device) and device)
-  if not d then return nil end
-  local x, y, z, angle, ax, ay, az = h.getPose(d)
-  local m = hands[device]
-  if not m then m = lovr.math.newMat4() hands[device] = m end
-  m:set(origin):translate(x, y, z):rotate(angle, ax, ay, az)
-  return m
-end
-
 -- simulator: the mouse turns the simulated head (instead of LÖVR's own simulator controls, which use the same keys
--- as the game), and the right hand sits in front of it
+-- as the game), and the hands sit in front of it
 if vr.enabled and vr.simulated then
   local simYaw, simPitch = 0, 0
+  vr.simHead = { 0, 1.7, 0 } -- tests move it to walk in the "room"
   hook.Add('InputMouseApply', 'vr_sim', function(dx, dy)
     local deg = math.pi / 180
     simYaw = simYaw - dx * 0.055 * deg
@@ -137,7 +198,7 @@ if vr.enabled and vr.simulated then
   end)
   function lovr.simulate()
     local q = quat(simYaw, 0, 1, 0) * quat(simPitch, 1, 0, 0)
-    local head = vec3(0, 1.7, 0)
+    local head = vec3(vr.simHead[1], vr.simHead[2], vr.simHead[3])
     lovr.headset.setPose('head', head, q)
     local hp = head + q * vec3(0.15, -0.12, -0.4)
     lovr.headset.setPose('hand/right', hp, q)
@@ -145,6 +206,17 @@ if vr.enabled and vr.simulated then
     local lp = head + q * vec3(-0.15, -0.15, -0.35)
     lovr.headset.setPose('hand/left', lp, q)
     lovr.headset.setPose('hand/left/point', lp, q)
+  end
+end
+
+if vr.enabled then
+  cl.fillCmd = vr.fillCmd
+  -- 3D panels (radio, weather station) are pointed at with the right hand's laser
+  local util = require 'shared.util'
+  require('lib.thirdparty.chui.chui').aimRay = function()
+    local x, y, z = vr.aimPosition()
+    if not x then return nil end
+    return vec3(x, y, z), vec3(util.viewDir(input.yaw, input.pitch))
   end
 end
 

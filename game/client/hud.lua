@@ -257,8 +257,7 @@ function hud.draw(pass, w, h, dt)
       if cl.held and cl.held.mode == 'hands' then
         hint = 'LMB throw    E drop    R + mouse rotate'
       else
-        local x, y, z = cl.localPosition()
-        y = y + 1.62
+        local x, y, z = require('client.view').aimOrigin() -- the eye (in VR the hand)
         local dx, dy, dz = util.viewDir(input.yaw, input.pitch)
         local c = cl.world:raycast(x, y, z, x + dx * 2.2, y + dy * 2.2, z + dz * 2.2, 'world prop ghost')
         local tag = c and c:getTag()

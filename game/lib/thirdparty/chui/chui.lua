@@ -43,6 +43,9 @@ function m.mouseGrabbed()
   return lovr.system.isMouseGrabbed and lovr.system.isMouseGrabbed() or false
 end
 function m.pointerDown() return lovr.system.isMouseDown(2) end
+-- mesta: an aim ray from the game (the VR hand's laser): function() -> origin vec3, direction vec3, or nil.
+-- When set it is the only pointer (no mouse, no headset touch points).
+m.aimRay = nil
 m.segments = 7  -- amount of geometry for roundrects and cylinders
 
 m.panels = {}
@@ -641,8 +644,29 @@ function panel:getMousePointer(pointers, click_offset)
 end
 
 
+-- mesta: a pointer where m.aimRay's ray meets the panel's plane (backed off while not pressed, like the mouse)
+function panel:getRayPointer(pointers, ray_origin, ray_direction, click_offset)
+  local pose = self:getWorldPose()
+  local scale = select(4, pose:unpack())
+  local plane_direction = quat(pose:getOrientation()):direction()
+  local dot = ray_direction:dot(plane_direction)
+  if math.abs(dot) < 1e-5 then return end
+  local plane_pos = vec3(pose:getPosition())
+  local ray_length = (plane_pos - ray_origin):dot(plane_direction) / dot
+  if ray_length < 0 then return end
+  local hit_spot = ray_origin + ray_direction * ray_length
+  if click_offset and not m.pointerDown() then hit_spot = hit_spot + plane_direction * -(0.25 * scale) end
+  table.insert(pointers, { 'mouse', hit_spot })
+end
+
+
 function panel:getPointers(click_offset)
   local pointers = {}
+  if m.aimRay then
+    local origin, direction = m.aimRay()
+    if origin then self:getRayPointer(pointers, origin, direction, click_offset) end
+    return pointers
+  end
   if lovr.headset then
     self:getHeadsetPointers(pointers)
   end
@@ -690,7 +714,7 @@ end
 
 function panel:draw(pass, draw_pointers)
   if not self.visible then return end
-  if m.mouse_available then
+  if m.mouse_available and not m.aimRay then
     self:getScreenToWorldTransform(pass)
   end
   pass:push()

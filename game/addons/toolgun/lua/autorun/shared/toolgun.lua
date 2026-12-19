@@ -98,9 +98,9 @@ if SERVER then
 
   local function effect(p, hit)
     -- the shot event draws a tracer on every client (kind 3 = tool beam: no gunshot sound)
-    local s = p.state
+    local ox, oy, oz = require('shared.pmove').aimOrigin(p.state, p)
     SV.broadcast(proto.writer():u8(proto.S_EVENT):u8(proto.EV_SHOT):u16(p.id)
-      :f32(s.x):f32(s.y + 1.62):f32(s.z):f32(hit.x):f32(hit.y):f32(hit.z):u8(3):tostring(), proto.CH_RELIABLE)
+      :f32(ox):f32(oy):f32(oz):f32(hit.x):f32(hit.y):f32(hit.z):u8(3):tostring(), proto.CH_RELIABLE)
   end
 
   toolgun.OnCmd = function(p, cmd, dt, pressed, sv)

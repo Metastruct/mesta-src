@@ -258,6 +258,27 @@ function pm.forward(yaw) return -math.sin(yaw), -math.cos(yaw) end
 function pm.right(yaw) return math.cos(yaw), -math.sin(yaw) end
 
 -- Run one tick of movement. Returns list of touched colliders (server pushes props).
+-- where a player's shots and use start: the eye, or the VR hand (cmd.aimx/y/z, up to a meter and a bit from the eye)
+function pm.aimOrigin(s, cmd)
+  local x, y, z = s.x, s.y + pm.eye(s), s.z
+  if cmd and cmd.aimx then x, y, z = x + cmd.aimx, y + cmd.aimy, z + cmd.aimz end
+  return x, y, z
+end
+
+pm.ROOM_MAX = 0.12 -- meters of room-scale walking per tick (8 m/s at 66 ticks): more is dropped
+
+-- VR room-scale: the head walked (dx, dz) in the room this tick. Move the player along, sliding along and stepping
+-- up like walking, so walls still stop them (the client then pulls the view back).
+local function roomMove(world, s, dx, dz, dt, touched)
+  local l = math.sqrt(dx * dx + dz * dz)
+  if l < 1e-5 or l > pm.ROOM_MAX then return end
+  if s.noclip then s.x, s.z = s.x + dx, s.z + dz return end
+  local vx, vy, vz = s.vx, s.vy, s.vz
+  s.vx, s.vy, s.vz = dx / dt, 0, dz / dt
+  if s.onground then stepSlideMove(world, s, dt, touched) else slideMove(world, s, dt, touched) end
+  s.vx, s.vy, s.vz = vx, vy, vz
+end
+
 function pm.move(world, s, cmd, dt, p)
   p = p or pm.params
   local touched = {}
@@ -265,6 +286,7 @@ function pm.move(world, s, cmd, dt, p)
   if s.dead then s.ducked = false return touched end
 
   if s.noclip then
+    if cmd.roomx then roomMove(world, s, cmd.roomx, cmd.roomz, dt, touched) end
     local fx, fz = pm.forward(cmd.yaw)
     local rx, rz = pm.right(cmd.yaw)
     local cp = math.cos(cmd.pitch or 0)
@@ -283,6 +305,7 @@ function pm.move(world, s, cmd, dt, p)
   duck(world, s, bit.band(cmd.buttons, proto.IN_DUCK) ~= 0)
   unstick(world, s)
   categorize(world, s)
+  if cmd.roomx then roomMove(world, s, cmd.roomx, cmd.roomz, dt, touched) end
 
   -- wish direction
   local fx, fz = pm.forward(cmd.yaw)

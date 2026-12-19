@@ -3,7 +3,7 @@ local buf = require 'lib.buf'
 
 local proto = {}
 
-proto.VERSION = 7
+proto.VERSION = 8
 proto.DEFAULT_PORT = 27016
 
 -- enet channels
@@ -65,7 +65,9 @@ proto.PROP_GHOST = 16   -- touches nothing, floats (text screens, mirrors): serv
 
 -- usercmd: what the client wants to do on one tick
 --   seq, buttons, yaw, pitch, forward(-1..1), side(-1..1), weapon, viewTick (for lag compensation),
---   mousex, mousey (raw mouse movement this tick, like GMod's CUserCmd:GetMouseX), wheel (mouse wheel clicks)
+--   mousex, mousey (raw mouse movement this tick, like GMod's CUserCmd:GetMouseX), wheel (mouse wheel clicks),
+--   VR (only when set): roomx, roomz (meters the head walked in the room this tick, world axes) and
+--   aimx, aimy, aimz (where shots and use start, relative to the eye: the hand holding the gun)
 function proto.writeCmd(w, c)
   w:u32(c.seq)
   w:u16(c.buttons)
@@ -78,6 +80,14 @@ function proto.writeCmd(w, c)
   w:i16(math.max(-32768, math.min(32767, math.floor(c.mousex or 0))))
   w:i16(math.max(-32768, math.min(32767, math.floor(c.mousey or 0))))
   w:i8(math.max(-127, math.min(127, c.wheel or 0)))
+  local vr = c.roomx or c.aimx
+  w:u8(vr and 1 or 0)
+  if vr then
+    local function mm(v) return math.max(-32768, math.min(32767, math.floor((v or 0) * 1000 + .5))) end
+    local function cm(v) return math.max(-127, math.min(127, math.floor((v or 0) * 100 + .5))) end
+    w:i16(mm(c.roomx)) w:i16(mm(c.roomz))
+    w:i8(cm(c.aimx)) w:i8(cm(c.aimy)) w:i8(cm(c.aimz))
+  end
 end
 
 function proto.readCmd(r)
@@ -91,6 +101,10 @@ function proto.readCmd(r)
   c.weapon = r:u8()
   c.viewTick = r:f32()
   c.mousex, c.mousey, c.wheel = r:i16(), r:i16(), r:i8()
+  if bit.band(r:u8(), 1) ~= 0 then
+    c.roomx, c.roomz = r:i16() / 1000, r:i16() / 1000
+    c.aimx, c.aimy, c.aimz = r:i8() / 100, r:i8() / 100, r:i8() / 100
+  end
   return c
 end
 

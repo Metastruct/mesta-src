@@ -128,9 +128,11 @@ headset it falls back to a simulated one; `--vr-sim` always uses the simulator (
 - Left stick: walk (where you look), click to run. Right stick: snap turn.
 - Right trigger: shoot / attack. Left trigger: secondary attack. Right grip: use (E). A: jump. B: reload.
   Y: next weapon. X: flashlight.
-- Your gun is in your right hand, but shots still go where your head looks.
+- Your right hand aims: shots, use and picking things up go where its red laser points. Point the laser at the
+  radio's or the weather station's panel and press the trigger (or grip) to press a button.
+- Walking around your room walks your player too; walls stop you (the view is pushed back).
 - The HUD, chat and console show only on the desktop window, not in the headset; the keyboard still works.
-- Walking around your room doesn't move your player yet; use the stick.
+- The mirror doesn't work well in VR yet.
 
 ## Console and convars
 
