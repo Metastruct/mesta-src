@@ -92,11 +92,85 @@ local FACE_CANDIDATES = {
   mouth = { 'JawDrop', 'jaw_open', 'jawOpen', 'vrc.v_aa', 'VisemeAA', 'Fcl_MTH_A', 'MouthOpen', 'A', 'aa' },
 }
 
+-- Cut-out textures (feathers, fur, wing edges) often have white in their transparent pixels; texture filtering and
+-- mipmaps blend that into the visible edge as a white fringe. Before the model is made, spread the edge colors into
+-- the transparent pixels (16 pixels deep, the rest gets the average color). Alpha is untouched: the lit shader still
+-- discards what's transparent.
+local ffi = require 'ffi'
+local SOLID = 128
+local function bleedEdges(image)
+  if image:getFormat() ~= 'rgba8' then return false end
+  local w, h = image:getDimensions()
+  local px = ffi.cast('uint8_t*', image:getPointer())
+  local n = w * h
+  local filled = ffi.new('uint8_t[?]', n) -- 1: has a color to spread
+  local sr, sg, sb, count, holes = 0, 0, 0, 0, 0
+  for i = 0, n - 1 do
+    if px[i * 4 + 3] >= SOLID then
+      filled[i] = 1
+      sr, sg, sb, count = sr + px[i * 4], sg + px[i * 4 + 1], sb + px[i * 4 + 2], count + 1
+    else
+      holes = holes + 1
+    end
+  end
+  if holes == 0 or count == 0 then return false end
+  -- the transparent pixels next to colored ones, layer by layer
+  local frontier = {}
+  for i = 0, n - 1 do
+    if filled[i] == 0 then
+      local x = i % w
+      if (x > 0 and filled[i - 1] == 1) or (x < w - 1 and filled[i + 1] == 1) or (i >= w and filled[i - w] == 1)
+        or (i < n - w and filled[i + w] == 1) then frontier[#frontier + 1] = i end
+    end
+  end
+  for _ = 1, 16 do
+    if #frontier == 0 then break end
+    local colors = {}
+    for k, i in ipairs(frontier) do
+      local x, r, g, b, c = i % w, 0, 0, 0, 0
+      for _, j in ipairs({ x > 0 and i - 1 or -1, x < w - 1 and i + 1 or -1, i - w, i + w }) do
+        if j >= 0 and j < n and filled[j] == 1 then
+          r, g, b, c = r + px[j * 4], g + px[j * 4 + 1], b + px[j * 4 + 2], c + 1
+        end
+      end
+      colors[k] = c > 0 and { r / c, g / c, b / c } or false
+    end
+    local nextFrontier = {}
+    for k, i in ipairs(frontier) do
+      local col = colors[k]
+      if col and filled[i] == 0 then
+        px[i * 4], px[i * 4 + 1], px[i * 4 + 2] = col[1], col[2], col[3]
+        filled[i] = 2
+      end
+    end
+    for _, i in ipairs(frontier) do
+      if filled[i] == 2 then
+        filled[i] = 1
+        local x = i % w
+        for _, j in ipairs({ x > 0 and i - 1 or -1, x < w - 1 and i + 1 or -1, i - w, i + w }) do
+          if j >= 0 and j < n and filled[j] == 0 then filled[j] = 3 nextFrontier[#nextFrontier + 1] = j end
+        end
+      end
+    end
+    for _, j in ipairs(nextFrontier) do filled[j] = 0 end
+    frontier = nextFrontier
+  end
+  local ar, ag, ab = sr / count, sg / count, sb / count
+  for i = 0, n - 1 do
+    if filled[i] == 0 then px[i * 4], px[i * 4 + 1], px[i * 4 + 2] = ar, ag, ab end
+  end
+  return true
+end
+
 local function load(name)
   local path = findFile(name)
   if not path then return nil end
   local ok, data = pcall(lovr.data.newModelData, path)
   if not ok then print('avatar ' .. name .. ': ' .. tostring(data)) return nil end
+  for i = 1, data:getImageCount() do
+    local ok2, err = pcall(bleedEdges, data:getImage(i))
+    if not ok2 then print('avatar ' .. name .. ': texture ' .. i .. ': ' .. tostring(err)) end
+  end
   local template = lovr.graphics.newModel(data)
   local e = { name = name, path = path, data = data, template = template, rig = {}, anims = {}, face = {} }
 
