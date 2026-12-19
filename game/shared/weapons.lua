@@ -67,6 +67,7 @@ weapons.Register({ name = 'hands', print = 'Hands', slot = 2, pos = 1, holdtype 
 
 weapons.Register({
   name = 'camera', print = 'Camera', slot = 6, pos = 1, holdtype = 'camera',
+  noviewmodel = true, -- others see it in your hand; you see only the world (and the HUD hides, client/main.lua)
   Draw = function(pass, m)
     pass:setColor(0.12, 0.12, 0.13)
     pass:box(mat4(m):translate(0, 0, -0.05):scale(0.14, 0.09, 0.06))
@@ -76,10 +77,6 @@ weapons.Register({
     pass:circle(mat4(m):translate(0, 0, -0.141):scale(0.025))
     pass:setColor(0.8, 0.2, 0.2)
     pass:box(mat4(m):translate(0.045, 0.05, -0.05):scale(0.02, 0.012, 0.02))
-  end,
-  ViewOffset = function(m, bx, by, recoil, view)
-    local zoomed = view.cameraZoom < 0.95
-    m:translate(zoomed and 0 or 0.16 + bx, zoomed and -0.25 or -0.15 + by, -0.3)
   end,
 })
 

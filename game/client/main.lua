@@ -171,6 +171,13 @@ function lovr.filechanged(path)
   end
 end
 
+-- holding the camera shows just the world: no crosshair, health, ammo, hints or net_graph (like GMod's
+-- camera); chat, the scoreboard and the weapon switcher stay so you can talk and put it away
+local cameraKeeps = { CHudChat = true, CHudScoreboard = true, CHudWeaponSelection = true, CHudGMod = true }
+hook.Add('HUDShouldDraw', 'camera', function(name)
+  if hud.camera and not cameraKeeps[name] then return false end
+end)
+
 local lastFrame = lovr.timer.getTime()
 local lastVolume
 function lovr.update(dt)

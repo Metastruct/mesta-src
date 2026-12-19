@@ -98,7 +98,7 @@ powershell -File tools\run_client.ps1 +name yourname
 | Key | Action |
 |---|---|
 | WASD, Space, Shift, Ctrl | move, jump, run, crouch |
-| Mouse1 / Mouse2 | attack / secondary (camera: hold to zoom, wheel changes zoom) |
+| Mouse1 / Mouse2 | attack / secondary (camera: photo / hold to zoom, wheel changes zoom; the HUD and viewmodel hide while it's out) |
 | 1-6, wheel | HL2 weapon selector (1: crowbar, physics gun; 2: hands, pistol; 6: camera, tool gun) |
 | Q | hold: tool menu (pick a tool and a prop for the Tool Gun) |
 | Z | undo your last spawned prop |
@@ -214,7 +214,10 @@ Weapon ids follow load order, so the server and its clients must have the same a
 GMod-style libraries:
 
 - `hook.Add(event, id, fn)`, `hook.Remove`, `hook.Run`. Events: `Initialize`, `Think`, `Tick`, `PreDrawOpaque`, `PostDrawOpaque`, `HUDPaint`,
-  `OnPlayerChat`, `PlayerBindPress(bind, key)` and `InputMouseApply(dx, dy)` (return true to swallow, like GMod) (client);
+  `OnPlayerChat`, `PlayerBindPress(bind, key)` and `InputMouseApply(dx, dy)` (return true to swallow, like GMod),
+  `HUDShouldDraw(name)` (return false to hide `CHudCrosshair`, `CHudHealth`, `CHudAmmo`, `CHudUseHint`, `CHudChat`,
+  `CHudDeathNotice`, `CHudVoiceStatus`, `CHudScoreboard`, `CHudWeaponSelection`, `NetGraph`, `CHudGMod` = HUDPaint; the camera
+  hides all but chat, scoreboard and weapon selection) (client);
   `PlayerInitialSpawn`, `PlayerSpawn`, `PlayerDeath`, `PlayerHurt(victim, attacker, amount, health)`, `PlayerSay`,
   `PlayerDisconnected`, `PlayerPickup(p, prop, mode)`, `PlayerDrop(p, prop, thrown)`, `PlayerNoClip(p, desired)`,
   `PlayerSwitchFlashlight(p, enabled)`, `CanTool(p, trace, mode)` (return false to refuse, like GMod), `Tick` (server).
@@ -337,7 +340,8 @@ Priority: keep multiplayer solid first.
 - **Better shaders: shadows**: sun shadows (shadow maps, probably cascaded) and maybe point light shadows. They must
   work in VR: two eyes per frame (LÖVR's multiview), so the shadow maps are rendered once per frame and shared by both
   eyes, within the VR frame budget. Needs research into how to do this in LÖVR (depth-only passes into a shadow texture,
-  sampling it in `shaders/lit.glsl`).
+  sampling it in `shaders/lit.glsl`). Reference for cascaded shadow maps: [RealCSM](https://github.com/Xenthio/RealCSM/)
+  (CSM for Garry's Mod). Standalone Quest may need shadows off or very cheap because of CPU/GPU load; a later problem.
 - **Indoor building** in the map to try lights in (point lights, light falloff, baked vs dynamic).
 - **Map editor**: levels are glTF now. Options: Blender as the editor (`.blend` → glTF export, custom properties for spawns,
   lights and entities, read from node `extras`); or Source-style brush editing with [J.A.C.K.](https://jack.hlfx.ru/) or
@@ -371,6 +375,12 @@ Priority: keep multiplayer solid first.
 - **Dedicated server on `meta3.duckdns.org`** (see Deployment).
 - Playermodels: a proper humanoid retarget/animation set (only a procedural walk now). Toastacuga has face flexes (blink, jaw,
   visemes, expressions) that could drive lip sync from voice visemes and expressions from chat emotes.
+- **Playermodel selector**: pick your model from a list with previews (a spinning model in a panel) instead of
+  `model <name>` in the console, saved in `cl_playermodel`. Could be part of the Q menu.
+- **Photo sharing**: the camera saves photos locally now. Upload them so others can see them: the game server hands the
+  client a short-lived JWT (signed with a secret it shares with nginx), the client POSTs the photo to an nginx upload
+  location that checks the token (njs, or `auth_request` to the game server's HTTP port), files are deleted after 3 hours,
+  and the link is posted to chat (and could show in the world, e.g. as a picture frame).
 - Port 27017 for a second server.
 - More footstep surfaces (only sand and stone now; the level picks one with `surface`, physics props sound like stone).
   Per-material surfaces from the level model would be better.

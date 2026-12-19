@@ -117,5 +117,5 @@ end
 
 
 hook.Add('HUDPaint', 'weapon_switcher', function(pass, w, h)
-  drawSelector(pass, w, h)
+  if hud.shouldDraw('CHudWeaponSelection') then drawSelector(pass, w, h) end
 end)

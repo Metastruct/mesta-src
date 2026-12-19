@@ -209,6 +209,13 @@ local function drawNetGraph(pass, w, h)
   end
 end
 
+-- GMod's HUDShouldDraw: hook.Add('HUDShouldDraw', id, function(name) return false end) hides an element.
+-- Names: CHudCrosshair, CHudUseHint, CHudHealth, CHudAmmo, CHudDamageIndicator, CHudVoiceStatus,
+-- CHudDeathNotice (kill feed), CHudChat, CHudScoreboard, NetGraph, CHudGMod (the HUDPaint hook: addon HUDs),
+-- CHudWeaponSelection (checked by the weapon_switcher addon); addon HUDs can check their own names with hud.shouldDraw
+local function shouldDraw(name) return hook.Run('HUDShouldDraw', name) ~= false end
+hud.shouldDraw = shouldDraw
+
 ---------------------------------------------------------------------------
 function hud.draw(pass, w, h, dt)
   -- fps
@@ -226,23 +233,14 @@ function hud.draw(pass, w, h, dt)
     ui.text(pass, msg, w / 2, h / 2, 26, 1, 1, 1, 1, 'center', 'middle')
   end
 
-  if not drawhud:bool() then drawNetGraph(pass, w, h) return end
+  if not drawhud:bool() then if shouldDraw('NetGraph') then drawNetGraph(pass, w, h) end return end
 
   -- damage flash
-  if hud.flash and hud.flash > 0 then ui.rect(pass, 0, 0, w, h, 0.8, 0, 0, hud.flash * 0.35) end
+  if hud.flash and hud.flash > 0 and shouldDraw('CHudDamageIndicator') then ui.rect(pass, 0, 0, w, h, 0.8, 0, 0, hud.flash * 0.35) end
 
   if cl.state == 'connected' then
     local wdef = weapons.byId[cl.weapon]
-    if hud.camera then
-      -- camera viewfinder
-      ui.rect(pass, w / 2 - 1, h / 2 - 20, 2, 40, 1, 1, 1, 0.5)
-      ui.rect(pass, w / 2 - 20, h / 2 - 1, 40, 2, 1, 1, 1, 0.5)
-      for _, c in ipairs({ { 40, 40, 1, 1 }, { w - 40, 40, -1, 1 }, { 40, h - 40, 1, -1 }, { w - 40, h - 40, -1, -1 } }) do
-        ui.rect(pass, math.min(c[1], c[1] + c[3] * 60), c[2] - (c[4] < 0 and 2 or 0), 60, 2, 1, 1, 1, 0.8)
-        ui.rect(pass, c[1] - (c[3] < 0 and 2 or 0), math.min(c[2], c[2] + c[4] * 60), 2, 60, 1, 1, 1, 0.8)
-      end
-      ui.text(pass, string.format('ZOOM %.1fx   LMB photo  RMB zoom', 1 / hud.cameraZoom), w / 2, h - 60, 18, 1, 1, 1, 0.8, 'center')
-    elseif crosshair:bool() and not cl.dead then
+    if crosshair:bool() and not cl.dead and shouldDraw('CHudCrosshair') then
       local c = wdef and wdef.damage and 7 or 3
       ui.rect(pass, w / 2 - c, h / 2 - 1, c * 2, 2, 1, 1, 1, 0.85)
       ui.rect(pass, w / 2 - 1, h / 2 - c, 2, c * 2, 1, 1, 1, 0.85)
@@ -254,7 +252,7 @@ function hud.draw(pass, w, h, dt)
     end
 
     -- carrying hint: a prop in +use reach (same range as server/grab.lua)
-    if cl.world and cl.pred and not cl.dead then
+    if cl.world and cl.pred and not cl.dead and shouldDraw('CHudUseHint') then
       local hint
       if cl.held and cl.held.mode == 'hands' then
         hint = 'LMB throw    E drop    R + mouse rotate'
@@ -272,12 +270,12 @@ function hud.draw(pass, w, h, dt)
     end
 
     -- health (hidden at full health) and ammo (the weapon name is in the weapon switcher, not here)
-    if cl.health < 100 then
+    if cl.health < 100 and shouldDraw('CHudHealth') then
       ui.rect(pass, 30, h - 80, 170, 52, 0, 0, 0, 0.4)
       ui.text(pass, 'HEALTH', 42, h - 70, 14, 1, 0.8, 0.3, 0.9)
       ui.text(pass, tostring(cl.health), 190, h - 54, 40, 1, cl.health < 30 and 0.2 or 0.85, cl.health < 30 and 0.2 or 0.4, 1, 'right', 'middle')
     end
-    if wdef and cl.clip and wdef.clip then
+    if wdef and cl.clip and wdef.clip and shouldDraw('CHudAmmo') then
       ui.rect(pass, w - 250, h - 80, 220, 52, 0, 0, 0, 0.4)
       ui.text(pass, cl.reloading and 'RELOADING' or 'AMMO', w - 240, h - 70, 14, 1, 0.8, 0.3, 0.9)
       ui.text(pass, tostring(cl.clip), w - 95, h - 54, 40, 1, cl.clip == 0 and 0.3 or 0.85, cl.clip == 0 and 0.3 or 0.4, 1, 'right', 'middle')
@@ -287,14 +285,15 @@ function hud.draw(pass, w, h, dt)
 
     -- voice: who is talking
     local y = 200
-    if voice.transmitting then
+    local showVoice = shouldDraw('CHudVoiceStatus')
+    if voice.transmitting and showVoice then
       ui.rect(pass, w - 220, y, 200, 26, 0.1, 0.4, 0.1, 0.6)
       ui.rect(pass, w - 220, y + 22, 200 * math.min(voice.level * 3, 1), 4, 0.4, 1, 0.4, 1)
       ui.text(pass, '🎤 you', w - 210, y + 4, 17, 1, 1, 1, 1)
       y = y + 30
     end
     for id, p in pairs(cl.players) do
-      if id ~= cl.myId and (p.talking or voice.isTalking(id)) then
+      if showVoice and id ~= cl.myId and (p.talking or voice.isTalking(id)) then
         ui.rect(pass, w - 220, y, 200, 26, 0.1, 0.3, 0.1, 0.5)
         ui.text(pass, '🔊 ' .. p.name, w - 210, y + 4, 17, 1, 1, 1, 1)
         y = y + 30
@@ -302,11 +301,11 @@ function hud.draw(pass, w, h, dt)
     end
   end
 
-  hook.Run('HUDPaint', pass, w, h)
-  drawKillfeed(pass, w, h)
-  drawChat(pass, w, h)
-  drawScores(pass, w, h)
-  drawNetGraph(pass, w, h)
+  if shouldDraw('CHudGMod') then hook.Run('HUDPaint', pass, w, h) end
+  if shouldDraw('CHudDeathNotice') then drawKillfeed(pass, w, h) end
+  if shouldDraw('CHudChat') then drawChat(pass, w, h) end
+  if shouldDraw('CHudScoreboard') then drawScores(pass, w, h) end
+  if shouldDraw('NetGraph') then drawNetGraph(pass, w, h) end
 
   if hud.showpos then
     local x, y, z = cl.localPosition()

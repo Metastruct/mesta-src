@@ -365,7 +365,7 @@ end
 local function drawViewmodelFor(pass, cx, cy, cz, q, dt)
   if not drawViewmodel:bool() or thirdperson:bool() or cl.dead then return end
   local w = weapons.byId[cl.weapon]
-  if not w or w.name == 'hands' then return end
+  if not w or w.name == 'hands' or w.noviewmodel then return end
   local p = cl.pred
   local speed = p and math.sqrt(p.vx ^ 2 + p.vz ^ 2) or 0
   local bx = math.sin(view.bob) * 0.012 * math.min(speed / 4.5, 1.5)
