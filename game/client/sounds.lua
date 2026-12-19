@@ -23,10 +23,6 @@ function sounds.init()
   end)
   sounds.defs.hit = synth(0.08, function(t) return math.sin(t * 2 * math.pi * 1800) * math.exp(-t * 50) * 0.5 end)
   sounds.defs.hurt = synth(0.2, function(t) return math.sin(t * 2 * math.pi * (180 - t * 300)) * math.exp(-t * 12) * 0.6 end)
-  sounds.defs.shutter = synth(0.12, function(t)
-    local click = (t < 0.01 or (t > 0.07 and t < 0.08)) and (rnd:random() * 2 - 1) or 0
-    return click * 0.8
-  end)
   sounds.defs.select = synth(0.05, function(t) return math.sin(t * 2 * math.pi * 900) * math.exp(-t * 60) * 0.3 end)
   sounds.pool = {}
 end

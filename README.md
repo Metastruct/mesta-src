@@ -420,6 +420,8 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
   trimmed, mono, normalized. Played at random where a pistol shot lands.
 - `assets/sounds/ui/ui_001.ogg`, `ui_002.ogg`: `UI_001.wav`, `UI_002.wav` by Ashe Kirk ([OwlStorm](https://freesound.org/people/OwlStorm/), Owlish Arts), CC0,
   trimmed and normalized. Played where a player joins and where a player left.
+- `assets/sounds/camera/shutter.ogg`: "[Camera](https://opengameart.org/content/camera)" by [themightyglider](https://opengameart.org/users/themightyglider), CC0,
+  rearranged by them from [CameraShutterSound](https://archive.org/details/CameraShutterSound) (CC0). The camera's shutter.
 - `game/addons/physgun/assets/models/physgun.glb`: "Ray Gun" by [Quaternius](https://poly.pizza/u/Quaternius) (Scifi Gun Pack),
   via [Poly Pizza](https://poly.pizza/m/DIcib0mihf), CC0. Found by a local qwen4 model through opencode, checked by hand.
 - `game/lib/thirdparty/ljsocket/`: [luajitsocket](https://github.com/CapsAdmin/luajitsocket) by Elias Hogstvedt (CapsAdmin), MIT.

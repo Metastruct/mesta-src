@@ -256,7 +256,7 @@ function lovr.draw(pass)
   if view.takePhoto then
     view.takePhoto = false
     local ok, err = pcall(capture, 'photo', false)
-    if ok then sounds.play('shutter') hud.flash = 0 view.photoFlash = 1 else con.print('photo failed: ' .. tostring(err)) end
+    if ok then sounds.playFile('assets/sounds/camera/shutter.ogg', nil, nil, nil, 0.7) hud.flash = 0 view.photoFlash = 1 else con.print('photo failed: ' .. tostring(err)) end
   end
   if view.wantScreenshot then
     view.wantScreenshot = false

@@ -1,0 +1,10 @@
+{
+  "title": "Camera",
+  "author": "themightyglider",
+  "author_url": "https://opengameart.org/users/themightyglider",
+  "source_url": "https://opengameart.org/content/camera",
+  "original_url": "https://archive.org/details/CameraShutterSound",
+  "license": "CC0-1.0",
+  "license_url": "http://creativecommons.org/publicdomain/zero/1.0/",
+  "modifications": "photo.ogg renamed to shutter.ogg, otherwise unchanged. The camera's shutter when you take a photo."
+}
