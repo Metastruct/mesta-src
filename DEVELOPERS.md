@@ -140,8 +140,8 @@ GMod-style libraries:
   `UseHint(prop)` client hook: return the crosshair hint for it instead of "E pick up" (the bonfire's "E light").
 - FastDL (`game/client/fastdl.lua`): `fastdl.get(path, size, callback)` downloads a game file the client needs only
   sometimes into its save folder (`download/<path>`) in a background thread, and reuses it after that. Sources in order:
-  the replicated `sv_downloadurl` (space separated base URLs; default GitHub's raw files of branch `next` of this repo,
-  `https://raw.githubusercontent.com/Metastruct/mesta-src/next/game/`; the http plugin refuses jsDelivr's `repo@branch` URLs), then the server machine's nginx (TCP 27016) and its own
+  the replicated `sv_downloadurl` (space separated base URLs; default GitHub's raw files of branch `main` of this repo,
+  `https://raw.githubusercontent.com/Metastruct/mesta-src/main/game/`; the http plugin refuses jsDelivr's `repo@branch` URLs), then the server machine's nginx (TCP 27016) and its own
   web port (27018, `server/http.lua` serves `/addons/` and `/assets/` like nginx does). The radio's songs come this way.
 - UI in the world: [chui](https://github.com/jmiskovic/chui) is vendored as `require 'lib.thirdparty.chui.chui'` (panels with
   buttons, toggles, sliders, labels). The crosshair is its pointer; set `chui.pointerDown` to choose the press key (the radio
@@ -184,7 +184,7 @@ The public test server runs on `meta3.duckdns.org` (Debian), as the `srcds` user
   The page is plain HTTP, so the password crosses the network unencrypted; it says so on the page.
   Locally the page is at http://127.0.0.1:27018/ (`sv_http_ip`, `sv_http_port`, 0 turns it off).
 - Install or update from the dev machine (Windows OpenSSH; the Git Bash ssh doesn't use the Windows ssh-agent).
-  The installer expects a branch called `main`; in a clone of the public repo (branch `next`) run `git branch -f main next` first.
+  The installer expects a branch called `main` (the public repo's default branch).
   Root runs the installer from its own temporary clone, never from the srcds-owned checkout.
 
   ```powershell

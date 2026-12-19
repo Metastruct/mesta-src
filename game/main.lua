@@ -1,4 +1,6 @@
 -- Entry point: dispatches to the server, the client or a headless self test.
+-- Windows: the dedicated server opens its own console window (lib/wincon.lua), unless its output is redirected
+if MESTA_SERVER then require('lib.wincon').open('Mesta server') end
 -- GMod-style globals available to everything (and to addons / the REPL)
 hook = require 'lib.hook'
 timer = require 'lib.timer'

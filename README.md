@@ -1,6 +1,6 @@
 # mesta
 
-[![Build](https://github.com/Metastruct/mesta-src/actions/workflows/build.yml/badge.svg?branch=next)](https://github.com/Metastruct/mesta-src/actions/workflows/build.yml)
+[![Build](https://github.com/Metastruct/mesta-src/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Metastruct/mesta-src/actions/workflows/build.yml)
 
 ![mesta: an eggboy and a cosmic avatar by a bonfire at night in the dunes, under a "mesta" text sign](docs/screenshot.jpg)
 
@@ -21,7 +21,7 @@ with a physics gun and shoot each other (or server-side bots) with a pistol, or 
 map (and in the spawn list) plays music that everyone around it hears.
 It uses a Source-engine-style netcode: a fixed tick, client prediction, interpolation and lag compensation.
 
-This is a ground-up rewrite, on branch `next` of [mesta-src](https://github.com/Metastruct/mesta-src).
+This is a ground-up rewrite, on branch `main` of [mesta-src](https://github.com/Metastruct/mesta-src).
 The old code and its history stay on the `dev` branch.
 
 ## Play (join the public test server)
@@ -38,7 +38,7 @@ It joins `meta3.duckdns.org:27016` on start. Open the console with `` ` `` or F1
 `connect host[:port]` to join another server. A Vulkan capable GPU is needed. In a VM that means GPU passthrough or a
 hypervisor with Vulkan support for the guest (Hyper-V, VirtualBox and VMware usually don't offer it); a separate Windows
 user account works on any PC. The Windows zip includes the MSVC runtime and the third-party license texts (`licenses/`).
-The builds are unsigned, so Windows may warn before running them. The nightly release is rebuilt by GitHub Actions on every push to `next`.
+The builds are unsigned, so Windows may warn before running them. The nightly release is rebuilt by GitHub Actions when a push to `main` changes the network protocol or the engine, or when started by hand.
 
 ### Linux (build from source)
 
@@ -47,7 +47,7 @@ You need git, CMake, a C compiler and the X11/Vulkan development packages. On De
 ```sh
 sudo apt-get install -y git cmake build-essential libcurl4-openssl-dev xorg-dev libx11-xcb-dev libxcb-glx0-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libxcb-xkb-dev mesa-vulkan-drivers
-git clone -b next --recurse-submodules https://github.com/Metastruct/mesta-src mesta
+git clone -b main --recurse-submodules https://github.com/Metastruct/mesta-src mesta
 cd mesta
 for p in engine/patches/*.patch; do git -C engine/lovr apply "../patches/$(basename "$p")"; done
 cmake -S engine/lovr -B build -D CMAKE_BUILD_TYPE=Release
