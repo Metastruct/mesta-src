@@ -29,4 +29,6 @@ cmake .. -DCMAKE_BUILD_TYPE=Release \
   -DLOVR_ENABLE_GRAPHICS=OFF -DLOVR_ENABLE_HEADSET=OFF -DLOVR_ENABLE_AUDIO=OFF \
   -DLOVR_USE_STEAM_AUDIO=OFF -DLOVR_USE_GLSLANG=OFF
 cmake --build . --parallel "${1:-$(nproc)}"
+# the version stamp the game prints at startup (gitignored; CI writes the same file for dist builds)
+git -C "$root" rev-parse --short HEAD > "$root/game/BUILD" 2>/dev/null || true
 echo "built: $src/build-server/bin/lovr (or ./lovr)"

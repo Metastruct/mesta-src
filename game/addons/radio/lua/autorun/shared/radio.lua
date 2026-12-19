@@ -1,7 +1,7 @@
 -- Radio: a prop (spawn list "Radio", one stands on the map) that plays music everyone hears from where it is.
 -- Walk up to it and its panel (chui, lib/thirdparty/chui) appears above it: aim at a button and press E.
--- Power, previous / next, a button per song to play it, and a Link button per song that opens the song's
--- page in your browser. A label over every radio shows what is playing.
+-- On, previous / next, a volume slider and a button per song to play it. A label over every radio shows what
+-- is playing.
 --
 -- Songs are not loaded from the game folder: the client downloads each one the first time a radio plays it
 -- (client/fastdl.lua: sv_downloadurl, by default GitHub's raw files of this repo) and keeps it in its save
@@ -13,9 +13,10 @@
 --   radio_full   server -> joiner: u16 count, then radio_state's fields x n
 --   radio_cmd    client -> server: u16 prop id, u8 action (1 power, 2 next, 3 previous, 4 play song), u8 song
 -- The server advances to the next song when one ends. Commands need you within 6 m of the radio, 8 per second.
--- Convars (client): cl_radio_volume (default 0.6), cl_radio_panel (default 1: show the panel when close),
--- cl_radio_spatial (default 1: music comes from the radio and turns stereo right next to it; 0: stereo like a music
--- player, only quieter with distance). The panel's Spatial toggle sets it.
+-- Convars (client): cl_radio_volume (default 0.6: the volume a radio starts at), cl_radio_panel (default 1: show
+-- the panel when close), cl_radio_spatial (default 1: music comes from the radio and turns stereo right next to
+-- it; 0: stereo like a music player, only quieter with distance). The panel's Spatial toggle sets it. The panel's
+-- volume slider sets one radio's volume for you only: client-side, per prop, not networked.
 -- The panel and the label are fixed to the radio's front (they don't turn toward the camera).
 
 local props = require 'shared.props'
@@ -198,6 +199,7 @@ elseif CLIENT then
   local LABEL_DIST = 30
   local playing = {} -- prop id -> { source, song, started }
   radio.playing = playing -- for debugging (the MCP bridge, lua_run_cl)
+  local volumes = {} -- prop id -> this client's volume for that radio (the panel's slider; cl_radio_volume is the default)
 
   net.Receive('radio_songs', function()
     local list = {}
@@ -229,18 +231,6 @@ elseif CLIENT then
       net.WriteUInt(song or 0, 8)
       net.SendToServer()
     end)
-  end
-
-  -- opens a song's page in the browser; only plain http(s) URLs, nothing the shell would read as syntax
-  function radio.openLink(url)
-    if type(url) ~= 'string' or not url:match('^https?://[%w%-%._~:/%?#=&+]+$') then
-      return print('radio: not opening ' .. tostring(url))
-    end
-    print('radio: opening ' .. url)
-    local os_ = lovr.system.getOS()
-    if os_ == 'Windows' then os.execute('start "" "' .. url .. '"')
-    elseif os_ == 'macOS' then os.execute('open "' .. url .. '" &')
-    else os.execute('xdg-open "' .. url .. '" >/dev/null 2>&1 &') end
   end
 
   local function songText(st)
@@ -289,6 +279,7 @@ elseif CLIENT then
       end
       local p = playing[id]
       if p and p.source and pr then
+        local vol = volumes[id] or volume:num() -- this radio's volume for you (the panel's slider)
         local x, y, z = pr.rx or 0, pr.ry or 0, pr.rz or 0
         p.source:setPosition(x, y, z)
         local cx, cy, cz = view.camera()
@@ -300,10 +291,10 @@ elseif CLIENT then
           local blend = math.min(1, math.max(0, (dh - NEAR) / (FAR - NEAR)))
           p.source:setSpatialization(blend)
           -- the spatializer applies the distance falloff; the stereo part needs it by hand
-          p.source:setVolume(volume:num() * (blend >= 1 and 1 or 1 / (1 + math.max(0, d - INNER))))
+          p.source:setVolume(vol * (blend >= 1 and 1 or 1 / (1 + math.max(0, d - INNER))))
         else
           p.source:setSpatialization(0) -- in your ears like a music player, only quieter with distance
-          p.source:setVolume(volume:num() / (1 + math.max(0, d - INNER)))
+          p.source:setVolume(vol / (1 + math.max(0, d - INNER)))
         end
         if not p.source:isPlaying() and (song.length == 0 or now - p.started < song.length - 0.5) then p.source:play() end
       end
@@ -317,7 +308,7 @@ elseif CLIENT then
   chui.setFont(lovr.graphics.newFont(32))
   -- E presses (in VR also the trigger, pointing with the hand's laser)
   chui.pointerDown = function() return input.down('+use') or (MESTA_VR and input.down('+attack')) or false end
-  local panel, nowLabel, powerToggle, spatialToggle
+  local panel, nowLabel, powerToggle, spatialToggle, volSlider
   local panelRadio -- prop id the panel belongs to
 
   local function buildPanel()
@@ -325,7 +316,7 @@ elseif CLIENT then
     panel = chui.panel({ palette = chui.palettes[10] })
     nowLabel = panel:label({ text = 'Radio', span = { 6, 0.8 }, text_scale = 2.2 })
     panel:row()
-    powerToggle = panel:toggle({ text = 'Power', span = { 2, 0.9 }, text_scale = 0.75, callback = function()
+    powerToggle = panel:toggle({ text = 'On', span = { 2, 0.9 }, text_scale = 0.75, callback = function()
       if panelRadio then radio.command(panelRadio, ACTION_POWER) end
     end })
     panel:button({ text = '<<', span = { 1.2, 0.9 }, text_scale = 0.75, callback = function()
@@ -336,12 +327,14 @@ elseif CLIENT then
     end })
     spatialToggle = panel:toggle({ text = 'Spatial', span = { 2.3, 0.9 }, text_scale = 0.7, state = spatialVar:bool(),
       callback = function(_, on) spatialVar:set(on and 1 or 0) end })
+    -- one radio's volume for you only (client-side, per prop): the slider's value follows volumes[panelRadio]
+    volSlider = panel:slider({ text = 'Vol', min = 0, max = 1, value = 0.6, span = { 2.6, 0.9 }, text_scale = 0.7,
+      callback = function(_, value) if panelRadio then volumes[panelRadio] = value end end })
     for i, s in ipairs(radio.songs) do
       panel:row()
       panel:button({ text = s.title, span = { 4.4, 0.75 }, text_scale = 0.8, callback = function()
         if panelRadio then radio.command(panelRadio, ACTION_PLAY, i) end
       end })
-      panel:button({ text = 'Link', span = { 1.4, 0.75 }, text_scale = 0.8, callback = function() radio.openLink(s.url) end })
     end
     panel:layout()
     radio.rebuildPanel = false
@@ -386,6 +379,7 @@ elseif CLIENT then
     -- show the real state (set the field: chui's toggle:set would run the callback and press it again)
     powerToggle.state = st and st.on or false
     spatialToggle.state = spatialVar:bool()
+    volSlider.value = volumes[pr.id] or volume:num() -- same trick: :set would run the callback
     panel.pose:set(radio.frontPose(pr, 0.55)):rotate(-0.25, 1, 0, 0):scale(0.1)
     panel:update(dt)
     -- E presses the panel instead of picking things up while the crosshair is on it

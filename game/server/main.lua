@@ -711,6 +711,10 @@ local function runCmd(p, cmd, dt)
     -- these presses were for the carried prop, not for the weapon (the physics gun would grab it right back)
     pressed = bit.band(pressed, bit.bnot(proto.IN_ATTACK + proto.IN_ATTACK2 + proto.IN_USE + proto.IN_RELOAD))
   elseif bit.band(pressed, proto.IN_USE) ~= 0 then
+    -- E on a player: addons react through the PlayerUsed hook (the bots addon cycles a bot's mode,
+    -- the player_use addon makes a player look at whoever used them)
+    local hit = sv.trace(p, cmd, grab.HANDS_RANGE)
+    if hit and hit.player then hook.Run('PlayerUsed', p, hit.player) end
     local pr, dist = grab.trace(p, grab.HANDS_RANGE)
     -- addons can make E do something else with their prop (hook PlayerUse(p, prop): true = handled, no pickup)
     if pr and hook.Run('PlayerUse', p, pr) == true then
@@ -1181,7 +1185,9 @@ function lovr.load(args)
   local host, err = enet.host_create(addr, 64, proto.CHANNELS)
   if not host then error('could not listen on ' .. addr .. ': ' .. tostring(err)) end
   sv.host = host
-  con.printf('mesta server "%s" on UDP %s, tickrate %d, map %s', hostname.value, addr, vars.tickrate:int(), sv.level.name)
+  local build = (lovr.filesystem.read('BUILD') or ''):match('%S+') -- written by the build scripts and CI
+  con.printf('mesta server "%s" on UDP %s, tickrate %d, map %s%s', hostname.value, addr, vars.tickrate:int(), sv.level.name,
+    build and (', build ' .. build) or '')
   con.print('type "help" or "status"; "lua <code>" / "= expr" for a Lua REPL')
   http.start(sv)
 

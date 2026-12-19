@@ -1,8 +1,12 @@
 -- Server-side bots: fake players that wander around until someone shoots them, then turn, walk toward the
 -- attacker and shoot back with the pistol. They lose interest when the target dies, leaves, gets out of range
 -- or stays out of sight for a while.
+-- +use on a bot cycles it: stand still facing you -> follow you -> back to normal (the server runs the
+-- PlayerUsed hook when E is pressed on a player; see also the player_use addon). One bot spawns on startup
+-- (bot_default).
 --   bot_add [count] [name]    bot_kick [name|all]
 --   bot_range 60   bot_accuracy 0.035 (aim wobble, radians)   bot_reaction 0.35 (seconds)   bot_turnspeed 7 (rad/s)
+--   bot_default 1: bots to spawn when the server starts (0 disables)
 local proto = require 'shared.proto'
 local util = require 'shared.util'
 local pm = require 'shared.pmove'
@@ -12,6 +16,8 @@ local range = con.var({ name = 'bot_range', default = 60, help = 'Bots forget ta
 local accuracy = con.var({ name = 'bot_accuracy', default = 0.035, help = 'Bot aim wobble in radians (bigger misses more)' })
 local reaction = con.var({ name = 'bot_reaction', default = 0.35, help = 'Seconds before a bot fires back' })
 local turnspeed = con.var({ name = 'bot_turnspeed', default = 7, help = 'How fast bots turn, radians per second' })
+local botDefault = con.var({ name = 'bot_default', default = 1, min = 0, max = 16,
+  help = 'Bots to spawn when the server starts (0 disables)' })
 
 local brains = setmetatable({}, { __mode = 'k' })
 local function brain(p)
@@ -29,6 +35,15 @@ local function approach(cur, want, max)
   local d = angleDiff(want, cur)
   return cur + util.clamp(d, -max, max)
 end
+
+-- +use on a bot cycles it: stand still facing you -> follow you -> back to normal
+hook.Add('PlayerUsed', 'bots', function(user, target)
+  if not target.bot or not target.ready or target.state.dead then return end
+  local b = brain(target)
+  if not b.mode then b.mode = 'stand' elseif b.mode == 'stand' then b.mode = 'follow' else b.mode = nil end
+  b.user = user
+  b.target = nil -- the mode replaces combat
+end)
 
 con.cmd('bot_add', function(args)
   local n = math.min(tonumber(args[1]) or 1, 16)
@@ -86,12 +101,29 @@ local function think(p, dt)
 
   if s.dead then
     b.target = nil
+    b.mode, b.user = nil, nil
     if p.respawnAt and sv.time >= p.respawnAt + 1 and b.tick % 2 == 0 then buttons = proto.IN_JUMP end
   else
     local t = b.target
     if t and (not sv.players[t.id] or not t.ready or t.state.dead) then t, b.target = nil, nil end
+    -- a +use mode ends when its user goes away or dies
+    if b.mode then
+      local u = b.user
+      if not u or not sv.players[u.id] or not u.ready or u.state.dead then b.mode, b.user = nil, nil end
+    end
     local ex, ey, ez = s.x, s.y + pm.eye(s), s.z
-    if t then
+    if b.mode then
+      -- stand: face the user and hold still; follow: walk over and keep a few meters, facing them
+      local u = b.user
+      local us = u.state
+      local dx, dy, dz = us.x - ex, (us.y + pm.eye(us)) - ey, us.z - ez
+      local flat = math.sqrt(dx * dx + dz * dz)
+      local step = turnspeed:num() * dt
+      b.yaw = approach(b.yaw, math.atan2(-dx, -dz), step)
+      b.pitch = util.clamp(b.pitch + util.clamp(math.atan2(dy, math.max(0.1, flat)) - b.pitch, -step, step), -1.5, 1.5)
+      weapon = weapons.byName.hands.id -- empty hands: stand and follow, no fighting
+      if b.mode == 'follow' and flat > 3 then forward = 1 end
+    elseif t then
       local ts = t.state
       local dx, dy, dz = ts.x - ex, ts.y + 1.2 - ey, ts.z - ez
       local flat = math.sqrt(dx * dx + dz * dz)
@@ -128,7 +160,7 @@ local function think(p, dt)
         end
       end
     end
-    if not b.target then
+    if not b.target and not b.mode then
       -- wander: walk a bit in some direction, stop, look around
       if sv.time >= b.nextWander then
         b.walk = lovr.math.random() < 0.6
@@ -156,7 +188,15 @@ local function think(p, dt)
   }
 end
 
+local defaultSpawned = false
 hook.Add('Tick', 'bots', function(dt)
+  if not defaultSpawned and sv.world then
+    defaultSpawned = true -- once per server start: the startup bots (bot_default)
+    for _ = 1, botDefault:int() do
+      local p, err = sv.addBot()
+      if not p then con.print('bot_add: ' .. err) break end
+    end
+  end
   for _, p in pairs(sv.players) do
     if p.bot and p.ready then
       local ok, err = pcall(think, p, dt)

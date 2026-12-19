@@ -18,6 +18,9 @@ else
   as_user git clone -q -b main "$src" "$dir"
 fi
 as_user git -C "$dir" submodule set-url engine/lovr https://github.com/bjornbytes/lovr >/dev/null 2>&1 || true
+# the version stamp the server prints at startup and reports via /api/status; written on every deploy,
+# not only when the engine is rebuilt (the engine build below is skipped when its commit is unchanged)
+as_user sh -c "git -C '$dir' rev-parse --short HEAD > '$dir/game/BUILD'"
 
 # headless LÖVR (skipped when the engine commit is unchanged)
 want=$(as_user git -C "$dir" ls-tree HEAD engine/lovr | awk '{print $3}')

@@ -19,4 +19,9 @@ try {
   & $cmake .. -G "Visual Studio 17 2022" -A x64 -DBUILD_WITH_SYSTEM_JSONCPP=OFF -DLOVR_OUTPUT_NAME=mesta "-DLOVR_ICON=$root\engine\mesta.ico" "-DCMAKE_IGNORE_PREFIX_PATH=Y:/a/msys64/mingw64;Y:/a/msys64/ucrt64"
   & $cmake --build . --config Release --parallel $Jobs
 } finally { Pop-Location }
+# the version stamp the game prints at startup (gitignored; CI writes the same file for dist builds)
+# NOTE: no -NoNewline here: on this machine's Windows PowerShell 5.1, Set-Content -NoNewline silently
+# writes nothing; the trailing newline is fine (readers match '%S+' / strip whitespace, like CI's file)
+$sha = git -C $root rev-parse --short HEAD
+if ($LASTEXITCODE -eq 0) { Set-Content -Encoding ascii "$root\game\BUILD" $sha; "game/BUILD: $sha" }
 "built: $src\build-win\Release\mesta.exe"
