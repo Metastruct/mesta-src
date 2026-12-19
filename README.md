@@ -124,7 +124,8 @@ The spawn list is in `game/shared/props.lua`: crates, balls, trees, a moai, a ra
 
 Bonfire (`game/addons/bonfire`): one stands at the campsite, unlit. E lights it and E puts it out; the physics gun
 moves it. A lit bonfire burns whoever stands in it (20 damage a second), lights its surroundings and shows fire made
-of particles: low-poly flame pieces, sparks and smoke (`cl_bonfire_particles 0` hides them).
+of particles: low-poly flame pieces, sparks and smoke (`cl_bonfire_particles 0` hides them), and crackles
+(`cl_bonfire_volume`).
 
 Radio (`game/addons/radio`): one stands near the spawn, off until someone turns it on, and it can be moved and removed
 like any prop. Walk up to it and aim at its panel (fixed to the radio's front): E presses Power, previous / next, a song,
@@ -398,6 +399,8 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
   [Poly Pizza](https://poly.pizza/m/TPqvwkyWdV), CC0.
 - `game/addons/bonfire/assets/models/bonfire.glb`: "Bonfire" by [Quaternius](https://poly.pizza/u/Quaternius) (Medieval
   Village Pack), via [Poly Pizza](https://poly.pizza/m/Azj9hJwwwG), CC0.
+- `game/addons/bonfire/assets/sounds/fire_loop.ogg`: from "[Campfire deer camp - adding kindling - med wind - part 4](https://freesound.org/people/Ambient-X/sounds/660298/)"
+  by [Ambient-X](https://freesound.org/people/Ambient-X/), CC0; 29-54 s made into a seamless 23 s mono loop.
 - `game/addons/radio/music/`: radio songs, all CC0 via OpenGameArt (mono, loudness normalized):
   "[Chill lofi inspired](https://opengameart.org/content/chill-lofi-inspired)" and
   "[Lofi again](https://opengameart.org/content/lofi-again)" by omfgdude, and

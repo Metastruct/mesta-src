@@ -7,7 +7,8 @@
 --   bonfire_state  server -> everyone: u16 prop id, bool lit
 --   bonfire_full   server -> joiner: u16 count, then bonfire_state's fields x n
 -- Hooks: PlayerUseBonfire(p, prop, light) (server; return false to refuse), uses PlayerUse and UseHint.
--- Convar (client): cl_bonfire_particles (default 1: 0 hides the particles, the light stays).
+-- Convars (client): cl_bonfire_particles (default 1: 0 hides the particles, the light stays),
+-- cl_bonfire_volume (default 0.8: the crackle, a seamless loop played from every lit bonfire).
 
 local props = require 'shared.props'
 
@@ -70,6 +71,7 @@ if SERVER then
       local pr = SV.propById(id)
       if not isBonfire(pr) or not pr.collider or pr.collider:isDestroyed() then
         bonfire.lit[id] = nil
+        send(id) -- clients forget it too (a new prop may get this id)
       else
         local x, y, z = pr.collider:getPosition()
         for _, p in pairs(SV.players) do
@@ -90,6 +92,37 @@ elseif CLIENT then
 
   local particlesVar = con.var({ name = 'cl_bonfire_particles', default = 1, flags = { archive = true },
     help = '1: show bonfire fire particles, 0: hide them (the light stays)' })
+  local volumeVar = con.var({ name = 'cl_bonfire_volume', default = 0.8, min = 0, max = 2, flags = { archive = true },
+    help = 'Volume of the bonfire crackle' })
+  local sounds = require 'client.sounds'
+
+  -- the crackle: one looping spatial source per lit bonfire, each starting at a random point of the loop
+  local SOUND = 'addons/bonfire/assets/sounds/fire_loop.ogg'
+  local crackle -- the decoded Sound, shared by every source (false if it can't load)
+  local sources = {} -- prop id -> Source
+  local function updateSound(id, pr)
+    local src = sources[id]
+    if not (bonfire.lit[id] and pr and pr.rx and lovr.audio) then
+      if src then src:stop() sources[id] = nil end
+      return
+    end
+    if not src then
+      if crackle == nil then
+        local ok, snd = pcall(lovr.data.newSound, SOUND, true)
+        crackle = ok and snd or false
+        if not ok then print('bonfire: could not load ' .. SOUND .. ': ' .. tostring(snd)) end
+      end
+      if not crackle then return end
+      src = lovr.audio.newSource(crackle, { spatial = true })
+      sounds.spatialize(src, 1.5, 0)
+      src:setLooping(true)
+      src:seek(lovr.math.random() * crackle:getDuration())
+      src:play()
+      sources[id] = src
+    end
+    src:setPosition(pr.rx, pr.ry + 0.3, pr.rz)
+    src:setVolume(volumeVar:num())
+  end
 
   net.Receive('bonfire_state', function()
     local id, on = net.ReadUInt(16), net.ReadBool()
@@ -162,6 +195,9 @@ elseif CLIENT then
       end
     end
     for id in pairs(fires) do if not bonfire.lit[id] then fires[id] = nil end end
+    -- sound: start / move the lit ones, stop the rest
+    for id in pairs(bonfire.lit) do updateSound(id, cl.props[id]) end
+    for id in pairs(sources) do if not bonfire.lit[id] or not cl.props[id] then updateSound(id, nil) end end
     -- move
     local i = 1
     while i <= #parts do
@@ -254,5 +290,5 @@ elseif CLIENT then
     end
   end)
 
-  bonfire.particles = parts -- for debugging
+  bonfire.particles, bonfire.sources = parts, sources -- for debugging
 end
