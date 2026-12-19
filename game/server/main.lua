@@ -213,6 +213,7 @@ function sv.removeProp(pr)
       pr.collider:destroy()
       table.remove(sv.props, i)
       pr.removed = true
+      hook.Run('PropRemoved', pr)
       return true
     end
   end

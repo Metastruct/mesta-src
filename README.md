@@ -119,7 +119,8 @@ Tool Gun (slot 6, after the camera; hold Q to pick a tool): Remover (removes pro
 (pick a prop from the menu's grid of thumbnails, which scrolls with the mouse wheel; Z undoes), Weld (click two props, or a prop
 and then the world; right click unwelds), No Collide (click two props so they pass through each other; right click undoes),
 Measure (hold Mouse1 on one spot and drag to another: the distance, also split into horizontal and height; right click clears;
-only you see it).
+only you see it), Text (click places floating text that the physics gun moves; right click restyles one; `!text <words>`
+in chat sets the text, `\n` starts a new line; the menu sets size and font, sans or mono; `game/addons/textscreen`).
 The spawn list is in `game/shared/props.lua`: crates, balls, trees, a moai, a radio tower and (from their addons) the radio and the bonfire.
 
 Bonfire (`game/addons/bonfire`): one stands at the campsite, unlit. E lights it and E puts it out; the physics gun
@@ -167,7 +168,8 @@ Remote Lua, like GMod:
 - In chat (prefix `!`, `/` or `.`; others still see the message): `!l <code>` runs Lua on the server like `lua_run` (needs
   `rcon_password`) and `!lm <code>` runs it on yourself. The result shows in your chat (8 lines; all of it in the console).
 - Admin chat commands are in the aowl addon (`game/addons/aowl`; for now anyone can use them): `!goto <name>` teleports
-  you behind that player, `!bring <name>` brings them to where you aim.
+  you behind that player, `!goto x,y,z` to those coordinates, `!bring <name>` brings them to where you aim. Write a comma
+  in a name as `\,` and a backslash as `\\`.
 
 Sockets: `require 'socket'` is a LuaSocket-compatible subset (`socket.tcp`, `socket.udp`, `socket.bind`, `socket.connect`,
 `socket.select`, `socket.gettime`, `socket.sleep`, `socket.dns.toip`; `receive('*l' | '*a' | n)`, `settimeout`) on top of

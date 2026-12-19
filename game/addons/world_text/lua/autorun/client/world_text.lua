@@ -4,8 +4,8 @@
 -- Commands: worldtext_add <text...>  place a sign 1.5 m in front of the local player's eye, facing them
 --           worldtext_clear            remove the signs placed with worldtext_add
 --
--- A fixed welcome sign ("Mesta" over one help line) sits at (0, 2.5, -6) facing +Z. Every sign gets a
--- dark semi-transparent backing plane sized from font:getWidth, pushed slightly behind the text so the
+-- (The fixed "Mesta" welcome sign is gone; the Tool Gun's Text tool, addons/textscreen, places text for
+-- everyone.) Every sign gets a dark semi-transparent backing plane sized from font:getWidth, pushed slightly behind the text so the
 -- two do not z-fight. Signs fade out beyond 40 m from the local player's eye.
 
 local cl = require 'client.game'
@@ -20,15 +20,6 @@ local PLACE_DIST = 1.5            -- worldtext_add puts the sign this far in fro
 local ADD_SCALE = 0.2             -- line height (metres) of signs placed with worldtext_add
 local FADE_NEAR, FADE_FAR = 40, 55 -- fully visible within FADE_NEAR m of the eye, gone beyond FADE_FAR
 local BACKOFF = 0.02              -- backing plane sits this far behind the text (avoids z-fighting)
-
--- The fixed welcome sign, facing +Z (yaw 0): a big title over one smaller help line.
-local welcome = {
-  x = 0, y = 2.5, z = -6, yaw = 0,
-  lines = {
-    { text = 'Mesta', scale = 0.4 },
-    { text = 'E pick up props - physgun in slot 1 - T to chat', scale = 0.15 },
-  },
-}
 
 -- 1 while close, fading linearly to 0 between FADE_NEAR and FADE_FAR metres from the eye
 local function fadeAt(dist)
@@ -66,7 +57,7 @@ local function drawSign(pass, font, sign, fade)
 end
 
 hook.Add('PostDrawOpaque', 'world_text', function(pass)
-  if not enabled:bool() then return end
+  if not enabled:bool() or #added == 0 then return end
   local font = lovr.graphics.getDefaultFont()
   if not font then return end
   local fx, fy, fz = cl.localPosition()
@@ -74,7 +65,6 @@ hook.Add('PostDrawOpaque', 'world_text', function(pass)
   pass:push('state')
   pass:setShader()
   pass:setDepthTest('gequal')
-  drawSign(pass, font, welcome, fadeAt(math.sqrt((welcome.x - ex) ^ 2 + (welcome.y - ey) ^ 2 + (welcome.z - ez) ^ 2)))
   for _, sign in ipairs(added) do
     drawSign(pass, font, sign, fadeAt(math.sqrt((sign.x - ex) ^ 2 + (sign.y - ey) ^ 2 + (sign.z - ez) ^ 2)))
   end

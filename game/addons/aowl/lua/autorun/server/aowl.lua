@@ -1,8 +1,10 @@
 -- aowl: Administration, Oversight, and World Logistics. Chat commands for admins (for now anyone can use them).
 -- A command starts with !, / or . ("!goto bob", "/goto bob", ".goto bob"); the message still shows in chat.
 --   !goto <name>   teleport behind that player
+--   !goto x,y,z    teleport to those coordinates (meters; cl_showpos shows yours)
 --   !bring <name>  bring that player to where you aim
--- Names: an id, the exact name, or the start or any part of a name (case doesn't matter).
+-- Names: an id, the exact name, or the start or any part of a name (case doesn't matter). A comma in a name is
+-- written \, and a backslash \\ (commas separate arguments: aowl.split).
 -- Addons add commands with aowl.AddCommand(name or { names }, function(p, argString, args) ... end, help).
 -- The function may return false, 'reason' to tell the caller why it didn't work.
 local pm = require 'shared.pmove'
@@ -32,7 +34,35 @@ local function teleport(p, x, y, z)
   hook.Run('PlayerTeleported', p, x, y, z)
 end
 
+-- split "a, b\,c, d\\e" on unescaped commas: { 'a', 'b,c', 'd\e' } (trimmed)
+function aowl.split(s)
+  local out, cur, i = {}, {}, 1
+  while i <= #s do
+    local c = s:sub(i, i)
+    if c == '\\' and i < #s then
+      cur[#cur + 1] = s:sub(i + 1, i + 1)
+      i = i + 2
+    else
+      if c == ',' then
+        out[#out + 1] = table.concat(cur):match('^%s*(.-)%s*$')
+        cur = {}
+      else
+        cur[#cur + 1] = c
+      end
+      i = i + 1
+    end
+  end
+  out[#out + 1] = table.concat(cur):match('^%s*(.-)%s*$')
+  return out
+end
+
+-- a player name argument: escapes resolved, unescaped commas kept as they are
+local function nameArg(q)
+  return table.concat(aowl.split(q), ',')
+end
+
 local function findTarget(p, q)
+  q = nameArg(q)
   if q == '' then return nil, 'Whom? Give a name' end
   local t = player.Find(q)
   if not t then return nil, 'No player matches "' .. q .. '"' end
@@ -41,6 +71,18 @@ local function findTarget(p, q)
 end
 
 aowl.AddCommand('goto', function(p, q)
+  -- coordinates
+  local parts = aowl.split(q)
+  if #parts == 3 and tonumber(parts[1]) and tonumber(parts[2]) and tonumber(parts[3]) then
+    if p.state.dead then return false, 'You are dead' end
+    local x, y, z = tonumber(parts[1]), tonumber(parts[2]), tonumber(parts[3])
+    if math.abs(x) > 1e5 or math.abs(y) > 1e5 or math.abs(z) > 1e5 or x ~= x or y ~= y or z ~= z then
+      return false, 'Those coordinates are too far away'
+    end
+    teleport(p, x, y, z)
+    SV.chatAll(0, ('%s went to %.1f, %.1f, %.1f'):format(p.name, x, y, z))
+    return
+  end
   local t, why = findTarget(p, q)
   if not t then return false, why end
   if t == p then return false, 'You are already here' end
@@ -59,7 +101,7 @@ aowl.AddCommand('goto', function(p, q)
   local gy = groundBelow(bx, s.y, bz, 1.5, 3) or s.y
   teleport(p, bx, gy + 0.05, bz)
   SV.chatAll(0, p.name .. ' went to ' .. t.name)
-end, 'goto <name>: teleport to that player')
+end, 'goto <name> or goto x,y,z: teleport to that player or those coordinates')
 
 aowl.AddCommand('bring', function(p, q)
   local t, why = findTarget(p, q)

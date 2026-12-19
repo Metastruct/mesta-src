@@ -371,7 +371,7 @@ local function drawCasters(pass)
     if l.lamp then pass:cylinder(l.x, (l.ground + l.y) / 2, l.z, 0.06, l.y - l.ground, math.pi / 2, 1, 0, 0) end
   end
   for _, pr in pairs(cl.props) do
-    if pr.rx then
+    if pr.rx and not pr.customDraw then
       if pr.model then view.drawPropModel(pass, pr.model, mat4(pr.rx, pr.ry, pr.rz, pr.rq))
       elseif pr.kind == 'ball' then pass:sphere(pr.rx, pr.ry, pr.rz, pr.size / 2, pr.rq)
       else pass:box(pr.rx, pr.ry, pr.rz, pr.size, pr.size, pr.size, pr.rq) end
@@ -499,7 +499,13 @@ function view.draw(pass, dt)
     if cl.held and cl.held.id == pr.id and not cl.dead then x, y, z, pq = view.heldPose(dt) end
     if not x then x, y, z, pq = cl.propPose(pr) end
     pr.rx, pr.ry, pr.rz, pr.rq = x, y, z, pq -- drawn pose, for addons (physics gun beam)
-    if x then
+    if x and pr.customDraw then
+      -- an addon draws this prop itself (text screens): hook DrawProp(pass, pr, x, y, z, q)
+      pass:push('state')
+      hook.Run('DrawProp', pass, pr, x, y, z, pq)
+      pass:pop('state')
+      setLighting(pass, skyName) -- the hook may switch shaders, which drops the lit shader's constants
+    elseif x then
       if pr.model then
         if pr.frozen then pass:setColor(0.7, 0.85, 1.2) else pass:setColor(1, 1, 1) end
         view.drawPropModel(pass, pr.model, mat4(x, y, z, pq))

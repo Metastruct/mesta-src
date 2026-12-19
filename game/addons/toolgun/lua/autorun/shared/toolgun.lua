@@ -4,6 +4,8 @@
 --              shared/props.lua (props.add adds more); the menu shows them as a scrolling grid of thumbnails
 --   weld:      click a prop, then a second prop (or the world) to weld them; right click removes a prop's welds
 --   nocollide: click two props so they pass through each other; right click makes a prop collide again
+--   text:      click to place floating text (addons/textscreen); right click a text to restyle it. !text <words>
+--              in chat sets the text; the menu sets size and font
 -- Selecting a tool or a prop in the menu switches to the Tool Gun.
 -- Server hook: CanTool(ply, hit, mode) -- return false to refuse (hit = SV.trace result).
 local proto = require 'shared.proto'
@@ -20,6 +22,7 @@ local TOOLS = {
   { id = 'weld', name = 'Weld', help = 'Click two props (or a prop, then the world).  Right click: unweld.' },
   { id = 'nocollide', name = 'No Collide', help = 'Click two props: they pass through each other.  Right click: collide again.' },
   { id = 'measure', name = 'Measure', help = 'Hold Mouse1 on one spot, drag to another: the distance.  Right click: clear.' },
+  { id = 'text', name = 'Text', help = 'Click: place text.  Right click a text: restyle it.  !text <words> in chat: set the text.  Z: undo.' },
 }
 local PROPS = props.spawnlist
 local toolById = {}
@@ -132,6 +135,15 @@ if SERVER then
         sv.msgPrint(p, err)
       end
 
+    elseif t.mode == 'text' and textscreen then
+      local pr, err = textscreen.toolClick(p, hit, primary, sv)
+      if pr then
+        t.undo[#t.undo + 1] = pr
+        if #t.undo > 50 then table.remove(t.undo, 1) end
+      elseif err then
+        sv.msgPrint(p, err)
+      end
+
     elseif t.mode == 'weld' then
       if secondary then
         if hit.prop then sv.msgPrint(p, ('Removed %d weld(s)'):format(sv.unweld(hit.prop))) end
@@ -208,6 +220,7 @@ if CLIENT then
 
   local function choose(b)
     menu.used = true
+    if b.action then return b.action() end -- a setting button (doesn't change the tool)
     if b.tool then state.mode = b.tool end
     if b.prop then state.prop = b.prop state.mode = 'spawn' end
     send()
@@ -435,6 +448,25 @@ if CLIENT then
       if state.mode == 'spawn' then
         ui.text(pass, ('Props (%d)   mouse wheel scrolls'):format(#PROPS), x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
         propGrid(pass, list, x1, y0, pw - (x1 - x0) - 40, ph - 70)
+      elseif state.mode == 'text' and textscreen and textscreen.textVar then
+        ui.text(pass, tool.name .. ' settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
+        ui.text(pass, tool.help, x1, y0 + 8, 18, 0.9, 0.9, 0.9, 1)
+        local ts = textscreen
+        ui.text(pass, 'Text: "' .. ts.textVar.value:gsub('\n', '\\n') .. '"', x1, y0 + 44, 20, 1, 1, 1, 1)
+        ui.text(pass, 'Type  !text <words>  in chat (or textscreen_text in the console) to change it.  \\n starts a new line.',
+          x1, y0 + 72, 16, 0.7, 0.7, 0.7, 1)
+        local size = ts.sizeVar:num()
+        ui.text(pass, ('Size: %.2f m'):format(size), x1, y0 + 120, 20, 1, 1, 1, 1)
+        local sizes = { 0.1, 0.15, 0.25, 0.4, 0.6, 1.0 }
+        for i, s in ipairs(sizes) do
+          button(pass, list, x1 + 160 + (i - 1) * 80, y0 + 106, 72, 32, tostring(s), math.abs(size - s) < 1e-3,
+            { action = function() ts.sizeVar:set(s) end })
+        end
+        ui.text(pass, 'Font:', x1, y0 + 172, 20, 1, 1, 1, 1)
+        for i, f in ipairs(ts.FONTS) do
+          button(pass, list, x1 + 160 + (i - 1) * 110, y0 + 158, 100, 32, f, ts.fontVar:int() == i,
+            { action = function() ts.fontVar:set(i) end })
+        end
       else
         ui.text(pass, tool.name .. ' settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
         ui.text(pass, tool.help, x1, y0 + 8, 18, 0.9, 0.9, 0.9, 1)
