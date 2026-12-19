@@ -481,6 +481,22 @@ local function drawViewmodelFor(pass, cx, cy, cz, q, dt)
   local speed = p and math.sqrt(p.vx ^ 2 + p.vz ^ 2) or 0
   local bx = math.sin(view.bob) * 0.012 * math.min(speed / 4.5, 1.5)
   local by = math.abs(math.cos(view.bob)) * 0.01 * math.min(speed / 4.5, 1.5)
+  local vrHand = view.vr and view.vr.enabled and view.vr.handMatrix('hand/right')
+  if view.vr and view.vr.enabled then
+    -- VR: the gun in the right hand (no bob or desktop offsets), and a small marker for the left hand
+    local left = view.vr.handMatrix('hand/left')
+    if left then
+      pass:setColor(0.9, 0.75, 0.6)
+      pass:sphere(mat4(left):scale(0.04))
+    end
+    if not vrHand then return end
+    pass:setColor(0.9, 0.75, 0.6)
+    pass:sphere(mat4(vrHand):scale(0.04))
+    pass:setColor(1, 1, 1)
+    pass:setDepthTest('gequal')
+    drawHeldWeapon(pass, cl.weapon, mat4(vrHand):translate(0, 0.02, 0.05))
+    return
+  end
   local m = mat4(cx, cy, cz):rotate(q)
   -- reloading: swing the gun down out of view, hold it there, bring it back up at the end
   if reloading() and view.reloadLen > 0 then
@@ -530,10 +546,15 @@ function view.draw(pass, dt)
   view.flash = math.max(0, view.flash - dt * 2)
 
   local cx, cy, cz, q = view.camera()
-  local hfov = fov:num() * math.pi / 180 * view.cameraZoom
-  local vfov = 2 * math.atan(math.tan(hfov / 2) * h / w)
-  pass:setViewPose(1, cx, cy, cz, q)
-  pass:setProjection(1, 'perspective', vfov, w / h, 0.05, 0)
+  if view.vr and view.vr.isHeadsetPass(pass) then
+    -- VR: the headset's own views and projections, moved to where the player stands
+    cx, cy, cz, q = view.vr.setViews(pass)
+  else
+    local hfov = fov:num() * math.pi / 180 * view.cameraZoom
+    local vfov = 2 * math.atan(math.tan(hfov / 2) * h / w)
+    pass:setViewPose(1, cx, cy, cz, q)
+    pass:setProjection(1, 'perspective', vfov, w / h, 0.05, 0)
+  end
   lovr.audio.setPose(cx, cy, cz, q)
 
   sky.draw(pass, skyName)

@@ -275,6 +275,21 @@ Priority: keep multiplayer solid first.
 - More footstep surfaces (only sand and stone now; the level picks one with `surface`, physics props sound like stone).
   Per-material surfaces from the level model would be better.
 
+- **VR** (`client/vr.lua`, `--vr` / `--vr-sim`; first test run): the headset pass gets the world in stereo
+  (`view.draw` moves the headset's views to the player's feet, turned by snap turns), the left stick fills the
+  usercmd's analog forward/side (`input.analog`), and the viewmodel is drawn in the right hand. Still missing:
+  - shots aim along the head: send the hand's aim (origin + direction) in the usercmd and use it for shots and lag
+    compensation;
+  - other players don't see your head or hands: network head and hand poses and drive the avatar (arm IK);
+  - room-scale walking: move the player by the head's movement in the room (and push the tracking space back on
+    collisions);
+  - UI in the world: HUD, chat (and typing), console, Q tool menu, weapon selector and the use/radio panels are
+    flat-screen or crosshair based (needs the in-world UI layer, see the Q menu idea);
+  - the mirror and its probe use the first eye's view only (stereo: one reflection per eye); the camera weapon
+    photographs through the desktop camera;
+  - comfort: smooth turning option, vignette while moving, seated mode / height calibration, crouch from head height;
+  - frame rate: VR needs a steady 72-120 fps in stereo, so check the mirror, shadows and fireflies on a headset.
+
 Far future:
 
 - **Entity system modeled on Source / Garry's Mod**: networked entities with ids, `ENT:Initialize`, `Think`, `Use`, `Draw`/render,

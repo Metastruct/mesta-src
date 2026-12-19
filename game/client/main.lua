@@ -13,6 +13,8 @@ local footsteps = require 'client.footsteps'
 local sky = require 'client.sky'
 local view = require 'client.view'
 local hud = require 'client.hud'
+local vr = require 'client.vr'
+view.vr = vr
 
 local autoconnect = con.var({ name = 'cl_autoconnect', default = 1, flags = { archive = true }, help = 'Connect to cl_defaultserver on startup' })
 local defaultServer = con.var({ name = 'cl_defaultserver', default = 'localhost:' .. proto.DEFAULT_PORT, flags = { archive = true }, help = 'Server to auto-connect to' })
@@ -222,6 +224,7 @@ function lovr.update(dt)
     input.actions['+attack'] = (t % 0.4) < 0.2 or nil
   end
 
+  vr.update(dt)
   timer.update(t)
   hook.Run('Think', dt)
   cl.update(dt)
@@ -271,6 +274,13 @@ function lovr.draw(pass)
     if not ok then con.print('screenshot failed: ' .. tostring(err)) end
   end
 
+  if vr.enabled then
+    -- the headset sees only the world; the HUD and console go on the desktop window (lovr.mirror below)
+    vr.pass = pass
+    vr.dt = dt
+    view.draw(pass, dt)
+    return
+  end
   view.draw(pass, dt)
   hud.draw(pass, w, h, dt)
   if view.photoFlash and view.photoFlash > 0 then
@@ -285,5 +295,26 @@ function lovr.draw(pass)
     local target = 1 / cap
     local spent = lovr.timer.getTime() - now
     if spent < target then lovr.timer.sleep(target - spent) end
+  end
+end
+
+-- VR: the desktop window shows what the headset sees, with the HUD and console on top
+if vr.enabled then
+  function lovr.mirror(pass)
+    local w, h = pass:getDimensions()
+    local texture = lovr.headset.getTexture()
+    if texture then
+      local tw, th = texture:getDimensions()
+      local scale = tw / lovr.headset.getDisplayWidth()
+      local cover = math.max(w / tw, h / th)
+      pass:push()
+      pass:setProjection(1, 'orthographic')
+      pass:setMaterial(texture)
+      pass:plane(w / 2 * scale, h / 2 * scale, 0, tw * scale * cover, -th * scale * cover)
+      pass:setMaterial()
+      pass:pop()
+    end
+    hud.draw(pass, w, h, vr.dt or 0)
+    console.draw(pass, w, h)
   end
 end

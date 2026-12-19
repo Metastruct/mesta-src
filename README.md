@@ -119,6 +119,19 @@ Binds and archived convars are saved to `config.cfg` in the LÖVR save directory
 
 When you die, press jump to respawn after `sv_respawn_time` seconds.
 
+## VR (experimental)
+
+Start the game with `--vr` (Windows: `mesta.bat --vr`; Linux:
+`build/bin/lovr game --vr`). It uses your OpenXR runtime (SteamVR, Oculus, Windows Mixed Reality, ...). Without a
+headset it falls back to a simulated one; `--vr-sim` always uses the simulator (the mouse turns the head).
+
+- Left stick: walk (where you look), click to run. Right stick: snap turn.
+- Right trigger: shoot / attack. Left trigger: secondary attack. Right grip: use (E). A: jump. B: reload.
+  Y: next weapon. X: flashlight.
+- Your gun is in your right hand, but shots still go where your head looks.
+- The HUD, chat and console show only on the desktop window, not in the headset; the keyboard still works.
+- Walking around your room doesn't move your player yet; use the stick.
+
 ## Console and convars
 
 Convars work like Source/GMod: they have a help text, flags (`archive`, `replicated`, `readonly`), and optional min and max values.

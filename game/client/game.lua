@@ -511,6 +511,12 @@ local function makeCmd()
   if input.down('+back') then fwd = fwd - 1 end
   if input.down('+moveright') then side = side + 1 end
   if input.down('+moveleft') then side = side - 1 end
+  -- analog movement (a VR thumbstick, client/vr.lua)
+  local a = input.analog
+  if a then
+    fwd = math.max(-1, math.min(1, fwd + a.forward))
+    side = math.max(-1, math.min(1, side + a.side))
+  end
   local buttons = 0
   if input.down('+jump') then buttons = bit.bor(buttons, proto.IN_JUMP) end
   if input.down('+speed') then buttons = bit.bor(buttons, proto.IN_SPEED) end
