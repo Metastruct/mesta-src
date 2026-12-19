@@ -2,8 +2,10 @@
 -- someone has the chat box open, their bubble shows what they are typing as they type it (like
 -- Metastruct's rtchat), or just "..." if they turned cl_chatbubble_live off. A sent bubble stays in the
 -- world where it was said (over the speaker's head then; for your own in first person, 2 m in front of
--- where you looked), so walking away leaves it behind. Bubbles said at the same spot stack. The typing
--- bubble follows its player; your own is only shown in third person.
+-- where you looked), so walking away leaves it behind. Bubbles said at the same spot stack. Bubbles don't
+-- turn toward the camera: a bubble faces the way its speaker faced when they said it (yours in first
+-- person faces you). The typing bubble follows its player and faces their way; your own is only shown in
+-- third person.
 -- Convars: cl_chatbubbles (default 1) toggles the addon; cl_chatbubble_time (default 8) is how
 -- many seconds a bubble lives (it fades out over its last second); cl_chatbubble_live (default 1)
 -- sends your text while you type (0: others only see that you are typing).
@@ -99,8 +101,10 @@ elseif CLIENT then
     if p.id == cl.myId and not (tp and tp:bool()) then
       local cx, cy, cz = view.camera()
       b.x, b.y, b.z, b.small = cx - math.sin(input.yaw) * 2, cy + 0.3, cz - math.cos(input.yaw) * 2, true
+      b.face = input.yaw -- toward you
     elseif p.rx then
       b.x, b.y, b.z = p.rx, p.ry + 2.25, p.rz -- above the name tag (~+2.0)
+      b.face = chat_bubbles.speakerFace(p)
     else
       return
     end
@@ -141,6 +145,12 @@ elseif CLIENT then
       t[id] = net.ReadString()
     end
   end)
+
+  -- the yaw a bubble over player p faces: out of their front (a player looks along -Z turned by their yaw)
+  function chat_bubbles.speakerFace(p)
+    local yaw = p.id == cl.myId and input.yaw or select(4, cl.playerState(p))
+    return (yaw or 0) + math.pi
+  end
 
   -- one stack of bubbles, newest lowest, starting at yBottom; s is the world height of a text line
   local function drawStack(pass, font, face, fx, fz, x, yBottom, z, s, list, typing, now, lifetime)
@@ -187,8 +197,6 @@ elseif CLIENT then
     local now = lovr.timer.getTime()
     local lifetime = bubbleTime:num()
     local font = lovr.graphics.getDefaultFont()
-    local face = quat(input.yaw, 0, 1, 0) -- billboard toward the camera yaw, like the name tags
-    local fx, fz = math.sin(input.yaw), math.cos(input.yaw) -- direction the billboard faces
     local tp = con.vars.thirdperson
     local firstPerson = not (tp and tp:bool())
     local cx, cy, cz = view.camera()
@@ -229,7 +237,7 @@ elseif CLIENT then
         for _, g in ipairs(stacks) do
           if (g.x - b.x) ^ 2 + (g.y - b.y) ^ 2 + (g.z - b.z) ^ 2 < STACK_DIST ^ 2 then st = g break end
         end
-        if not st then st = { x = b.x, y = b.y, z = b.z, small = b.small, items = {} } stacks[#stacks + 1] = st end
+        if not st then st = { x = b.x, y = b.y, z = b.z, small = b.small, face = b.face, items = {} } stacks[#stacks + 1] = st end
         table.insert(st.items, 1, b) -- oldest first, like the list
       end
       -- the typing bubble follows the player; it goes under a stack that is still at their head
@@ -240,12 +248,14 @@ elseif CLIENT then
           if (g.x - hx) ^ 2 + (g.y - hy) ^ 2 + (g.z - hz) ^ 2 < STACK_DIST ^ 2 then typingStack = g break end
         end
         if not typingStack then
-          typingStack = { x = hx, y = hy, z = hz, items = {} }
+          -- on its own it turns with its player; under a stack it keeps that stack's direction
+          typingStack = { x = hx, y = hy, z = hz, face = chat_bubbles.speakerFace(p), items = {} }
           stacks[#stacks + 1] = typingStack
         end
       end
       for _, g in ipairs(stacks) do
-        drawStack(pass, font, face, fx, fz, g.x, g.y, g.z, lineHeight(g.x, g.y, g.z, g.small), g.items,
+        local yaw = g.face or 0
+        drawStack(pass, font, quat(yaw, 0, 1, 0), math.sin(yaw), math.cos(yaw), g.x, g.y, g.z, lineHeight(g.x, g.y, g.z, g.small), g.items,
           g == typingStack and typing, now, lifetime)
       end
     end

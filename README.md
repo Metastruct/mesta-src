@@ -309,7 +309,7 @@ Priority: keep multiplayer solid first.
   The same listener could serve `sv_downloadurl` files in development.
 - **Chat in the world** (try out the `net` API with it): messages show as speech bubbles over heads, live
   while the player types them, rtchat-style (`game/addons/chat_bubbles`, `cl_chatbubbles`, `cl_chatbubble_time`,
-  `cl_chatbubble_live 0` to only show that you are typing). A sent bubble stays where it was said. Next: a chat box that works
+  `cl_chatbubble_live 0` to only show that you are typing). A sent bubble stays where it was said, facing the way its speaker faced (name tags still face the camera). Next: a chat box that works
   in VR (typing without a HUD), using Dear ImGui or a custom UI.
 - **Q menu** (press Q once, GMod spawn menu style): a basic UI with name, playermodel, sky and settings. Dear ImGui via
   [cimgui](https://github.com/cimgui/cimgui) + LuaJIT FFI, drawn into a LÖVR pass (needs a renderer backend for LÖVR), or a custom UI.
