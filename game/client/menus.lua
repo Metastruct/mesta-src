@@ -1,7 +1,8 @@
 -- In-world menus (client/worldui.lua panels): the main menu and the scoreboard.
 --   gamemenu (C on the desktop, Y or the menu button on the left VR controller): weapons, the tool menu, players,
 --   the avatar picker (every model in assets/avatars and addons' assets/avatars; sets cl_playermodel), acts (act <name>).
---   +showscores (hold Tab): the scoreboard.
+--   +showscores (hold Tab): the scoreboard. Clicking a player opens their menu: goto, bring (aowl) and how far away
+--   they are.
 --   VR: the chat on the back of the left wrist (cl_vr_wristchat, a button in the main menu), and a keyboard panel to
 --   type chat with the laser (main menu: Type chat). It types into hud.chatText like the desktop chat box, so the
 --   live chat bubbles show it.
@@ -35,7 +36,10 @@ end
 ---------------------------------------------------------------------------
 -- scoreboard
 ---------------------------------------------------------------------------
+local scoreButtons = {}
 local function drawScores(pass, w, h)
+  local rows = {}
+  local mx, my = ui.mouse()
   local list = {}
   for _, p in pairs(cl.players) do list[#list + 1] = p end
   table.sort(list, function(a, b) return (a.kills or 0) > (b.kills or 0) end)
@@ -49,17 +53,68 @@ local function drawScores(pass, w, h)
   y = y + 34
   for _, p in ipairs(list) do
     if y > h - 40 then break end
-    if p.id == cl.myId then ui.rect(pass, 10, y - 4, w - 20, 40, 0.3, 0.2, 0.05, 0.6) end
+    local hover = my >= y - 4 and my <= y + 36 and mx >= 10 and mx <= w - 10
+    if p.id == cl.myId then ui.rect(pass, 10, y - 4, w - 20, 40, 0.3, 0.2, 0.05, 0.6)
+    elseif hover then ui.rect(pass, 10, y - 4, w - 20, 40, 0.3, 0.24, 0.14, 0.7) end
+    if p.id ~= cl.myId then
+      local id = p.id
+      rows[#rows + 1] = { x = 10, y = y - 4, w = w - 20, h = 40, fn = function() menus.openPlayer(id, menus.scores) end }
+    end
     ui.text(pass, (p.talking and '🔊 ' or '') .. p.name, 24, y, 30, 1, 1, 1, 1)
     ui.text(pass, string.format('%d', p.kills or 0), w - 300, y, 30, 1, 1, 1, 1, 'right')
     ui.text(pass, string.format('%d', p.deaths or 0), w - 190, y, 30, 1, 1, 1, 1, 'right')
     ui.text(pass, string.format('%d', p.ping or 0), w - 30, y, 30, 0.7, 0.9, 0.7, 1, 'right')
     y = y + 44
   end
+  ui.text(pass, 'click a player for goto and bring', w / 2, h - 30, 20, 0.6, 0.6, 0.6, 1, 'center')
+  scoreButtons = rows
 end
-menus.scores = worldui.new('scores', { w = 1000, h = 640, draw = drawScores })
+menus.scores = worldui.new('scores', { w = 1000, h = 640, draw = drawScores,
+  click = function(mx, my) clickList(scoreButtons, mx, my) end })
 con.cmd('+showscores', function() worldui.open(menus.scores) end, 'Scoreboard (hold Tab)')
 con.cmd('-showscores', function() worldui.close(menus.scores) end)
+
+---------------------------------------------------------------------------
+-- one player: goto, bring, distance
+---------------------------------------------------------------------------
+local playerButtons, playerId = {}, nil
+local function drawPlayer(pass, w, h)
+  local list = {}
+  local p = playerId and cl.players[playerId]
+  ui.rect(pass, 0, 0, w, h, 0.04, 0.04, 0.06, 0.9)
+  if not p then
+    ui.text(pass, 'That player left', 30, 22, 36, 1, 0.8, 0.3, 1)
+  else
+    ui.text(pass, p.name, 30, 22, 40, 1, 0.8, 0.3, 1)
+    local mx, my, mz = cl.localPosition()
+    local dist = '?'
+    if mx and p.rx then dist = string.format('%d m away', math.floor(math.sqrt((p.rx - mx) ^ 2 + (p.ry - my) ^ 2 + (p.rz - mz) ^ 2) + 0.5)) end
+    ui.text(pass, dist, w - 30, 34, 26, 0.8, 0.9, 1, 1, 'right')
+    if p.dead then ui.text(pass, 'dead', 30, 76, 22, 1, 0.4, 0.4, 1) end
+    local id = p.id
+    button(pass, list, 30, 120, 330, 80, 'Go to them', false, function()
+      cl.say('!goto ' .. id)
+      worldui.closeAll()
+    end)
+    button(pass, list, 380, 120, 330, 80, 'Bring them here', false, function()
+      cl.say('!bring ' .. id)
+      worldui.closeAll()
+    end)
+  end
+  button(pass, list, 30, h - 80, 250, 60, 'Back', false, function()
+    worldui.close(menus.player)
+    worldui.open(menus.scores, menus.player)
+  end)
+  button(pass, list, w - 280, h - 80, 250, 60, 'Close', false, function() worldui.closeAll() end)
+  playerButtons = list
+end
+menus.player = worldui.new('player', { w = 740, h = 320, draw = drawPlayer,
+  click = function(mx, my) clickList(playerButtons, mx, my) end })
+function menus.openPlayer(id, from)
+  playerId = id
+  worldui.close(from)
+  worldui.open(menus.player, from)
+end
 
 ---------------------------------------------------------------------------
 -- main menu
@@ -72,30 +127,19 @@ local function drawMain(pass, w, h)
   ui.rect(pass, 0, 0, w, h, 0.04, 0.04, 0.06, 0.88)
   ui.text(pass, 'Menu', 30, 22, 40, 1, 0.8, 0.3, 1)
   ui.text(pass, 'C (desktop) or Y (VR) closes', w - 30, 34, 20, 0.6, 0.6, 0.6, 1, 'right')
-  -- weapons, by slot
-  ui.text(pass, 'Weapons', 30, 92, 26, 0.9, 0.9, 0.9, 1)
-  local x, y, bw, bh = 30, 132, 210, 58
-  local n = 0
-  for slot = 1, weapons.SLOT_COUNT do
-    for _, wd in ipairs(weapons.slots[slot] or {}) do
-      local col = n % 4
-      button(pass, list, x + col * (bw + 14), y + math.floor(n / 4) * (bh + 12), bw, bh, wd.print or wd.name,
-        cl.weapon == wd.id, function()
-          if cl.weapon ~= wd.id then cl.lastWeapon = cl.weapon cl.weapon = wd.id end
-        end)
-      n = n + 1
-    end
-  end
-  y = y + math.ceil(n / 4) * (bh + 12) + 30
-  -- other menus
-  button(pass, list, 30, y, 290, 70, 'Tools & props', false, function()
+  local y = 110
+  button(pass, list, 30, y, 290, 70, 'Weapons', false, function()
+    worldui.close(menus.main)
+    worldui.open(menus.weapons, menus.main)
+  end)
+  button(pass, list, 340, y, 290, 70, 'Tools & props', false, function()
     local tg = weapons.byName.toolgun -- its addon adds openMenu
     if tg and tg.openMenu then
       worldui.close(menus.main)
       tg.openMenu(menus.main)
     end
   end)
-  button(pass, list, 340, y, 290, 70, 'Players', menus.scores.open, function()
+  button(pass, list, 650, y + 172, 250, 70, 'Players', menus.scores.open, function()
     if menus.scores.open then worldui.close(menus.scores) else
       worldui.close(menus.main)
       worldui.open(menus.scores, menus.main)
@@ -125,7 +169,7 @@ local function drawMain(pass, w, h)
   end
   mainButtons = list
 end
-menus.main = worldui.new('main', { w = 940, h = 600, cursor = true, draw = drawMain,
+menus.main = worldui.new('main', { w = 940, h = 380, draw = drawMain,
   click = function(mx, my) clickList(mainButtons, mx, my) end })
 
 ---------------------------------------------------------------------------
@@ -182,7 +226,7 @@ local function drawKeyboard(pass, w, h)
   button(pass, list, x0, y + kh + gap, 3 * kw + 2 * gap, 56, 'Close', false, function() worldui.close(menus.keyboard) end)
   kbButtons = list
 end
-menus.keyboard = worldui.new('keyboard', { w = 1200, h = 560, cursor = true, draw = drawKeyboard,
+menus.keyboard = worldui.new('keyboard', { w = 1200, h = 560, draw = drawKeyboard,
   click = function(mx, my) clickList(kbButtons, mx, my) end,
   onOpen = function() hud.vrTyping = true end, onClose = function() hud.vrTyping = false end })
 
@@ -214,9 +258,40 @@ local function drawAvatars(pass, w, h)
   button(pass, list, w - 280, h - 80, 250, 60, 'Close', false, function() worldui.closeAll() end)
   avatarButtons = list
 end
-menus.avatars = worldui.new('avatars', { w = 940, h = 560, cursor = true, draw = drawAvatars,
+menus.avatars = worldui.new('avatars', { w = 940, h = 560, draw = drawAvatars,
   click = function(mx, my) clickList(avatarButtons, mx, my) end,
   onClose = function() avatarNames = nil end }) -- listed again next time (addons may have added models)
+
+-- weapons, by slot
+---------------------------------------------------------------------------
+local weaponButtons = {}
+local function drawWeapons(pass, w, h)
+  local list = {}
+  ui.rect(pass, 0, 0, w, h, 0.04, 0.04, 0.06, 0.88)
+  ui.text(pass, 'Weapons', 30, 22, 40, 1, 0.8, 0.3, 1)
+  local bw, bh, n = 205, 58, 0
+  for slot = 1, weapons.SLOT_COUNT do
+    for _, wd in ipairs(weapons.slots[slot] or {}) do
+      local col, row = n % 4, math.floor(n / 4)
+      local by = 92 + row * (bh + 12)
+      if by + bh <= h - 90 then
+        button(pass, list, 30 + col * (bw + 15), by, bw, bh, wd.print or wd.name, cl.weapon == wd.id, function()
+          if cl.weapon ~= wd.id then cl.lastWeapon = cl.weapon cl.weapon = wd.id end
+          worldui.closeAll()
+        end)
+      end
+      n = n + 1
+    end
+  end
+  button(pass, list, 30, h - 80, 250, 60, 'Back', false, function()
+    worldui.close(menus.weapons)
+    worldui.open(menus.main, menus.weapons)
+  end)
+  button(pass, list, w - 280, h - 80, 250, 60, 'Close', false, function() worldui.closeAll() end)
+  weaponButtons = list
+end
+menus.weapons = worldui.new('weapons', { w = 940, h = 560, draw = drawWeapons,
+  click = function(mx, my) clickList(weaponButtons, mx, my) end })
 
 -- acts (addons/acts: act dance, ...)
 ---------------------------------------------------------------------------
@@ -243,7 +318,7 @@ local function drawActs(pass, w, h)
   button(pass, list, w - 280, h - 80, 250, 60, 'Close', false, function() worldui.closeAll() end)
   actButtons = list
 end
-menus.acts = worldui.new('acts', { w = 940, h = 560, cursor = true, draw = drawActs,
+menus.acts = worldui.new('acts', { w = 940, h = 560, draw = drawActs,
   click = function(mx, my) clickList(actButtons, mx, my) end })
 
 -- the main menu toggles; when another menu it opened is showing, the button closes that instead

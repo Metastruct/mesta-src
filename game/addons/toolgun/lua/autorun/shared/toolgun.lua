@@ -468,7 +468,7 @@ if CLIENT then
     end
     menu.buttons = list
   end
-  screen = worldui.new('tools', { w = 1400, h = 860, cursor = true, draw = drawMenu,
+  screen = worldui.new('tools', { w = 1400, h = 860, draw = drawMenu,
     click = function(mx, my)
       for _, b in ipairs(menu.buttons) do
         if mx >= b.x and mx <= b.x + b.w and my >= b.y and my <= b.y + b.h then choose(b) break end

@@ -1,12 +1,12 @@
 -- Diegetic screens: a 2D UI (drawn with client/ui.lua in pixels, like the HUD) rendered into a texture and shown as a
 -- panel in the world. The same code serves the desktop and VR:
---   desktop: the panel floats in front of the camera and follows it; with `cursor` the mouse is freed and points
---            through the screen at it (the view stays still), otherwise the crosshair points.
+--   desktop: the panel is placed in front of the camera when it opens, facing it and filling most of the view, and
+--            stays there in the world; you look around to point at it with the crosshair (the mouse stays captured).
 --   VR:      the panel is placed in front of your head when it opens and stays there; the right hand's laser points.
 -- +attack (Mouse1 / right trigger) or +use (E / right grip) clicks; shooting and use are held back while the pointer is
 -- on a panel. Inside a screen's draw, ui.mouse() gives the pointer in the screen's pixels.
 --   local s = worldui.new('name', { w = 1400, h = 860, draw = function(pass, w, h) ... end,
---                                   click = function(x, y) ... end, cursor = true })
+--                                   click = function(x, y) ... end })
 --   worldui.open(s) / worldui.close(s) / worldui.toggle(s) / worldui.closeAll()
 -- A pinned screen (pinned = true, follow = function(pose) ... return width end) is moved by follow every frame (it sets
 -- the pose matrix and returns the width in meters, or nil to hide it this frame), takes no clicks and stays open
@@ -27,7 +27,7 @@ function worldui.init(v) view = v end
 
 function worldui.new(name, opts)
   local s = {
-    name = name, w = opts.w or 1400, h = opts.h or 860, draw = opts.draw, click = opts.click, cursor = opts.cursor,
+    name = name, w = opts.w or 1400, h = opts.h or 860, draw = opts.draw, click = opts.click,
     scroll = opts.scroll, -- function(pixels): the VR right stick's up/down while pointing at the panel
     onOpen = opts.onOpen, onClose = opts.onClose, open = false, pose = lovr.math.newMat4(), placed = false, width = WIDTH_VR,
     pinned = opts.pinned, follow = opts.follow,
@@ -38,29 +38,18 @@ end
 
 local function vrActive() return view and view.vr and view.vr.enabled end
 
-local function anyCursor()
-  for _, s in pairs(worldui.screens) do if s.open and s.cursor then return true end end
-  return false
-end
-
-local function updateMouseMode()
-  if vrActive() or not input.captured then return end
-  lovr.system.setMouseMode(anyCursor() and 'normal' or 'relative')
-end
-
 function worldui.open(s, at)
   if s.open then return end
   s.open, s.placed = true, false
-  if at and at.placed then s.pose:set(at.pose) s.width = at.width s.placed = true end -- open where another one was
+  -- open where another one was, at the same size per pixel
+  if at and at.placed then s.pose:set(at.pose) s.width = at.width * s.w / at.w s.placed = true end
   if s.onOpen then s.onOpen() end
-  updateMouseMode()
 end
 
 function worldui.close(s)
   if not s.open then return end
   s.open = false
   if s.onClose then s.onClose() end
-  updateMouseMode()
 end
 
 function worldui.toggle(s) if s.open then worldui.close(s) else worldui.open(s) end end
@@ -76,11 +65,8 @@ function worldui.anyOpen()
   return false
 end
 
--- while a cursor screen is open on the desktop the mouse moves the cursor, not the view
-hook.Add('InputMouseApply', 'worldui', function() if not vrActive() and anyCursor() then return true end end)
-
--- where the panel goes: VR, once when it opens (in front of the head, upright, facing you); desktop, every frame
--- (in front of the camera, facing it, wide enough to fill most of the view)
+-- where the panel goes, once when it opens: VR, in front of the head, upright, facing you; desktop, in front of the
+-- camera, facing it square on, wide enough to fill most of the view
 local function place(s)
   if s.follow then
     local w = s.follow(s.pose)
@@ -90,9 +76,9 @@ local function place(s)
   end
   local c = view.cam
   if not c then return end
-  local cx, cy, cz, q = c[1], c[2], c[3], quat(c.angle, c.ax, c.ay, c.az)
+  if s.placed then return end
+  local cx, cy, cz, q = c[1], c[2], c[3], quat.pack(c.qx, c.qy, c.qz, c.qw)
   if vrActive() then
-    if s.placed then return end
     local fx, fy, fz = util.viewDir(c.yaw, 0)
     s.pose:identity():translate(cx + fx * DIST_VR, cy - 0.15, cz + fz * DIST_VR):rotate(c.yaw, 0, 1, 0)
     s.width = WIDTH_VR
@@ -107,7 +93,7 @@ local function place(s)
   s.placed = true
 end
 
--- the pointer ray: VR, the right hand's laser; desktop, through the mouse cursor (cursor screens) or the crosshair
+-- the pointer ray: VR, the right hand's laser; desktop, the crosshair
 local function pointerRay()
   if vrActive() then
     local x, y, z = view.vr.aimPosition()
@@ -117,16 +103,8 @@ local function pointerRay()
   end
   local c = view.cam
   if not c then return nil end
-  local nx, ny = 0, 0
-  if anyCursor() then
-    local mx, my = lovr.system.getMousePosition()
-    local w, h = lovr.system.getWindowDimensions()
-    nx, ny = mx / w * 2 - 1, 1 - my / h * 2
-  end
-  local t = math.tan(c.vfov / 2)
-  local d = quat(c.angle, c.ax, c.ay, c.az) * vec3(nx * t * c.aspect, ny * t, -1)
-  local len = math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
-  return c[1], c[2], c[3], d.x / len, d.y / len, d.z / len
+  local d = quat.pack(c.qx, c.qy, c.qz, c.qw) * vec3(0, 0, -1)
+  return c[1], c[2], c[3], d.x, d.y, d.z
 end
 
 -- ray against a screen: pixel coordinates and distance, or nil

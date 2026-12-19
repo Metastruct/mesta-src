@@ -597,8 +597,8 @@ function view.draw(pass, dt)
     pass:setProjection(1, 'perspective', vfov, w / h, 0.05, 0)
   end
   -- the camera this frame (world UI panels go in front of it); plain numbers, temp vectors don't last the frame
-  local qa, qx, qy, qz = q:unpack()
-  view.cam = { cx, cy, cz, angle = qa, ax = qx, ay = qy, az = qz, yaw = camYaw, vfov = vfov, aspect = w / h }
+  local qx, qy, qz, qw = q:unpack()
+  view.cam = { cx, cy, cz, qx = qx, qy = qy, qz = qz, qw = qw, yaw = camYaw, vfov = vfov, aspect = w / h }
   lovr.audio.setPose(cx, cy, cz, q)
 
   sky.draw(pass, skyName)
@@ -769,7 +769,13 @@ function view.draw(pass, dt)
           p.shadowM:set(base)
           p.shadowDrawn = true
           local hand = avatar.handPose(p.avatar, base)
-          if hand and wdef and wdef.name ~= 'hands' then
+          if pose and not dead and wdef and wdef.name ~= 'hands' then
+            -- VR: in the networked right controller, as its owner sees it (drawVRHands)
+            local q = quat.pack(pose[18], pose[19], pose[20], pose[21])
+            local a, ax, ay, az = q:toangleaxis()
+            drawHeldWeapon(pass, wdef.id, mat4(x + pose[15], y + pose[16], z + pose[17]):rotate(a, ax, ay, az)
+              :translate(0, 0.02, 0.05))
+          elseif hand and wdef and wdef.name ~= 'hands' then
             -- undo the model scale for the held item, aim along view
             local hx, hy, hz = hand:getPosition()
             local hm = mat4(hx, hy, hz):rotate(yaw, 0, 1, 0):rotate(pitch, 1, 0, 0):translate(0, 0.02, 0.05)
