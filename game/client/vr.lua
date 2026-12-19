@@ -9,7 +9,7 @@
 -- so shots, use and pickup start at the hand; a laser shows where it points. The left stick walks where you look.
 -- The HUD, console and chat show only on the desktop window (the mirror), not in the headset.
 -- Controller buttons: right trigger attack, left trigger attack2, right grip use, A jump, B reload, left stick click run,
--- Y next weapon, X flashlight.
+-- Y (or the left menu button) main menu (weapons, tools, players), X flashlight. Right stick up/down scrolls a menu.
 local input = require 'client.input'
 local cl = require 'client.game'
 local pm = require 'shared.pmove'
@@ -54,7 +54,8 @@ local HELD = {
   { 'hand/left', 'thumbstick', '+speed' },
 }
 local PRESSED = { -- one command per press
-  { 'hand/left', 'y', 'invnext' },
+  { 'hand/left', 'y', 'gamemenu' },
+  { 'hand/left', 'menu', 'gamemenu' },
   { 'hand/left', 'x', 'flashlight' },
 }
 local was = {}
@@ -125,8 +126,10 @@ function vr.update(dt)
   vr.move.forward, vr.move.side = wx * afx + wz * afz, wx * arx + wz * arz
   input.analog = vr.move
 
-  -- right stick: snap turn
-  local rsx = h.getAxis('hand/right', 'thumbstick') or 0
+  -- right stick: snap turn (left/right); up/down scrolls a menu panel you point at (vr.stickY, client/worldui.lua)
+  local rsx, rsy = h.getAxis('hand/right', 'thumbstick')
+  rsx = rsx or 0
+  vr.stickY = rsy or 0
   if snapArmed and math.abs(rsx) > 0.6 then
     vr.turn = vr.turn - SNAP * (rsx > 0 and 1 or -1)
     snapArmed = false

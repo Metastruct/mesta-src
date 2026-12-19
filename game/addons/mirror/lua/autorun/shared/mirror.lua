@@ -185,12 +185,12 @@ vec3 envReflect() {
 ]]
   local GLASS = [[
 Constants { vec4 mirrorParams; vec4 probePos; vec4 boxMin; vec4 boxMax; }; // mirrorParams.x = reflecting
-uniform texture2D mirrorTex;
+uniform texture2DArray mirrorTex; // one layer per view (VR: per eye)
 ]] .. ENV .. [[
 vec4 lovrmain() {
   vec3 col;
   if (mirrorParams.x > 0.5) {
-    col = getPixel(mirrorTex, FragCoord.xy / Resolution).rgb * vec3(0.93, 0.96, 0.95);
+    col = texture(sampler2DArray(mirrorTex, Sampler), vec3(FragCoord.xy / Resolution, float(ViewIndex))).rgb * vec3(0.93, 0.96, 0.95);
   } else {
     col = envReflect() * vec3(0.9, 0.93, 0.93); // the camp's cubemap until you press E
   }
@@ -274,16 +274,19 @@ vec4 lovrmain() {
   end)
 
   local tex, depth, mpass, blank
-  local tw, th = 0, 0
+  local tw, th, tn = 0, 0, 0
   local V, P, R = mat4(), mat4(), mat4()
   local clip = { 0, 0, 0, 0 }
   local reflecting -- prop id rendered this frame
 
-  local function ensure(w, h)
-    if tex and tw == w and th == h then return end
-    tw, th = w, h
-    tex = lovr.graphics.newTexture(w, h, { format = 'rgba8', mipmaps = false, usage = { 'render', 'sample' }, label = 'mirror' })
-    depth = lovr.graphics.newTexture(w, h, { format = 'd32f', mipmaps = false, usage = { 'render' }, label = 'mirror depth' })
+  -- n layers: one per view of the pass that shows the mirror (2 in VR: a reflection for each eye)
+  local function ensure(w, h, n)
+    if tex and tw == w and th == h and tn == n then return end
+    tw, th, tn = w, h, n
+    tex = lovr.graphics.newTexture(w, h, n, { type = 'array', format = 'rgba8', mipmaps = false,
+      usage = { 'render', 'sample' }, label = 'mirror' })
+    depth = lovr.graphics.newTexture(w, h, n, { type = 'array', format = 'd32f', mipmaps = false, usage = { 'render' },
+      label = 'mirror depth' })
     mpass = lovr.graphics.newPass({ tex, depth = depth, samples = 4, label = 'mirror' })
   end
 
@@ -308,7 +311,6 @@ vec4 lovrmain() {
     reflecting = nil
     view.wantSelf = next(mirror.active) ~= nil -- keep posing your own body (view.lua) so it shows in the mirror
     if not next(mirror.active) then return end
-    pass:getViewPose(1, V, true)
     local cx, cy, cz = pass:getViewPose(1)
     local best, bestD
     for id in pairs(mirror.active) do
@@ -330,12 +332,16 @@ vec4 lovrmain() {
       2 * d * nx, 2 * d * ny, 2 * d * nz, 1)
     local w, h = pass:getDimensions()
     local s = r_scale:num()
-    ensure(math.max(16, math.floor(w * s)), math.max(16, math.floor(h * s)))
-    pass:getProjection(1, P)
+    local views = pass:getViewCount()
+    ensure(math.max(16, math.floor(w * s)), math.max(16, math.floor(h * s)), views)
     mpass:reset()
-    V:mul(R)
-    mpass:setViewPose(1, V, true)
-    mpass:setProjection(1, P)
+    for i = 1, views do -- each eye's view, reflected
+      pass:getViewPose(i, V, true)
+      pass:getProjection(i, P)
+      V:mul(R)
+      mpass:setViewPose(i, V, true)
+      mpass:setProjection(i, P)
+    end
     clip[1], clip[2], clip[3], clip[4] = nx, ny, nz, -d + 0.005
     view.drawWorld(mpass, clip, true)
     lovr.graphics.submit(mpass)
@@ -359,7 +365,7 @@ vec4 lovrmain() {
     pass:setFaceCull('back')
     local on = reflecting == pr.id
     pass:send('mirrorParams', { on and 1 or 0, W - 2 * F, H - 2 * F, 0 })
-    blank = blank or lovr.graphics.newTexture(1, 1, { mipmaps = false, label = 'mirror off' })
+    blank = blank or lovr.graphics.newTexture(1, 1, 2, { type = 'array', mipmaps = false, label = 'mirror off' })
     pass:send('mirrorTex', on and tex or blank)
     sendEnv(pass)
     pass:setColor(1, 1, 1)

@@ -23,6 +23,7 @@ local cl = {
   tickrate = 66,
   players = {},
   useBlockers = {}, -- addon -> true: it takes the E key this frame
+  attackBlockers = {}, -- name -> true: it takes the attack button this frame (client/worldui.lua)
   props = {},
   cmdSeq = 0,
   cmds = {},
@@ -526,7 +527,10 @@ local function makeCmd()
   for _, b in pairs(cl.useBlockers) do if b then useBlocked = true end end
   if input.down('+use') and not useBlocked then buttons = bit.bor(buttons, proto.IN_USE) end
   if input.down('+reload') then buttons = bit.bor(buttons, proto.IN_RELOAD) end
-  if cl.attackEnabled ~= false then
+  -- cl.attackBlockers[name] = true: something else takes the click this frame (a world UI panel under the pointer)
+  local attackBlocked = false
+  for _, b in pairs(cl.attackBlockers) do if b then attackBlocked = true end end
+  if cl.attackEnabled ~= false and not attackBlocked then
     if input.down('+attack') then buttons = bit.bor(buttons, proto.IN_ATTACK) end
     if input.down('+attack2') then buttons = bit.bor(buttons, proto.IN_ATTACK2) end
   end

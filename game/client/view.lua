@@ -512,6 +512,7 @@ local function drawVRHands(pass)
     local c, _, hx, hy, hz = cl.world:raycast(x, y, z, x + dx * len, y + dy * len, z + dz * len, 'world prop ghost')
     if c then len = math.sqrt((hx - x) ^ 2 + (hy - y) ^ 2 + (hz - z) ^ 2) end
   end
+  if view.worldui.hoverDistance then len = math.min(len, view.worldui.hoverDistance) end -- ends on a menu panel
   pass:setShader()
   pass:setColor(1, 0.25, 0.2, 0.8)
   pass:line(x, y, z, x + dx * len, y + dy * len, z + dz * len)
@@ -581,15 +582,20 @@ function view.draw(pass, dt)
   view.flash = math.max(0, view.flash - dt * 2)
 
   local cx, cy, cz, q = view.camera()
+  local vfov, camYaw = 1, input.yaw
   if view.vr and view.vr.isHeadsetPass(pass) then
     -- VR: the headset's own views and projections, moved to where the player stands
     cx, cy, cz, q = view.vr.setViews(pass)
+    camYaw = view.vr.turn + view.vr.headYaw
   else
     local hfov = fov:num() * math.pi / 180 * view.cameraZoom
-    local vfov = 2 * math.atan(math.tan(hfov / 2) * h / w)
+    vfov = 2 * math.atan(math.tan(hfov / 2) * h / w)
     pass:setViewPose(1, cx, cy, cz, q)
     pass:setProjection(1, 'perspective', vfov, w / h, 0.05, 0)
   end
+  -- the camera this frame (world UI panels go in front of it); plain numbers, temp vectors don't last the frame
+  local qa, qx, qy, qz = q:unpack()
+  view.cam = { cx, cy, cz, angle = qa, ax = qx, ay = qy, az = qz, yaw = camYaw, vfov = vfov, aspect = w / h }
   lovr.audio.setPose(cx, cy, cz, q)
 
   sky.draw(pass, skyName)
@@ -780,6 +786,8 @@ function view.draw(pass, dt)
     pass:text((p.talking and '🔊 ' or '') .. p.name, x, y, z, s / font:getHeight() * font:getPixelDensity(), face)
   end
 
+  -- world UI panels (menus, scoreboard)
+  view.worldui.draw(pass)
   -- viewmodel
   pass:setShader(view.lit)
   setLighting(pass, skyName)

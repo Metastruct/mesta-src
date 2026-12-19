@@ -22,11 +22,11 @@ input.defaults = {
   mwheelup = 'invprev', mwheeldown = 'invnext', q = '+menu',
   t = 'messagemode', y = 'messagemode', k = '+voicerecord', tab = '+showscores', f = 'flashlight',
   f3 = 'toggle thirdperson', f6 = 'toggle net_graph 0 1 2 3', f12 = 'screenshot',
-  delete = 'kill', v = 'noclip', z = 'undo',
+  delete = 'kill', v = 'noclip', z = 'undo', c = 'gamemenu',
 }
 
 -- bump when the defaults change: a config.cfg saved with an older version gets the new defaults
-input.BINDS_VERSION = 2
+input.BINDS_VERSION = 3
 input.loadedBindsVersion = nil
 con.cmd('binds_version', function(args) input.loadedBindsVersion = tonumber(args[1]) end, 'Set by config.cfg')
 

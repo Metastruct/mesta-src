@@ -1,4 +1,4 @@
--- HUD: crosshair, health, chat, kill feed, scoreboard, net_graph.
+-- HUD: crosshair, health, chat, kill feed, net_graph. (The scoreboard is a world panel: client/menus.lua.)
 local con = require 'shared.convar'
 local proto = require 'shared.proto'
 local weapons = require 'shared.weapons'
@@ -20,8 +20,6 @@ local net_graph = con.var({ name = 'net_graph', default = 0, min = 0, max = 3, f
 local drawhud = con.var({ name = 'cl_drawhud', default = 1, help = 'Draw the HUD' })
 local crosshair = con.var({ name = 'crosshair', default = 1, flags = { archive = true }, help = 'Draw crosshair' })
 
-con.cmd('+showscores', function() hud.scores = true end)
-con.cmd('-showscores', function() hud.scores = false end)
 con.cmd('messagemode', function()
   hud.chatOpen = true
   hud.chatText = ''
@@ -132,28 +130,6 @@ local function drawKillfeed(pass, w, h)
       ui.text(pass, text, w - 22, y, 18, 1, 0.9, 0.8, 1, 'right')
       y = y + 30
     end
-  end
-end
-
-local function drawScores(pass, w, h)
-  if not hud.scores then return end
-  local list = {}
-  for _, p in pairs(cl.players) do list[#list + 1] = p end
-  table.sort(list, function(a, b) return (a.kills or 0) > (b.kills or 0) end)
-  local bw = 640
-  local x, y = w / 2 - bw / 2, 120
-  ui.rect(pass, x, y, bw, 60 + #list * 30, 0.05, 0.05, 0.08, 0.85)
-  ui.text(pass, cl.hostname ~= '' and cl.hostname or 'Mesta', x + 16, y + 12, 24, 1, 0.8, 0.3, 1)
-  ui.text(pass, string.format('%d players  |  tick %d', #list, cl.tickrate), x + bw - 16, y + 16, 16, 0.8, 0.8, 0.8, 1, 'right')
-  y = y + 50
-  for _, p in ipairs(list) do
-    local me = p.id == cl.myId
-    if me then ui.rect(pass, x + 6, y - 2, bw - 12, 28, 0.3, 0.2, 0.05, 0.6) end
-    ui.text(pass, (p.talking and '🔊 ' or '') .. p.name, x + 16, y, 20, 1, 1, 1, 1)
-    ui.text(pass, string.format('%d', p.kills or 0), x + bw - 200, y, 20, 1, 1, 1, 1, 'right')
-    ui.text(pass, string.format('%d', p.deaths or 0), x + bw - 130, y, 20, 1, 1, 1, 1, 'right')
-    ui.text(pass, string.format('%d', p.ping or 0), x + bw - 20, y, 20, 0.7, 0.9, 0.7, 1, 'right')
-    y = y + 30
   end
 end
 
@@ -304,7 +280,6 @@ function hud.draw(pass, w, h, dt)
   if shouldDraw('CHudGMod') then hook.Run('HUDPaint', pass, w, h) end
   if shouldDraw('CHudDeathNotice') then drawKillfeed(pass, w, h) end
   if shouldDraw('CHudChat') then drawChat(pass, w, h) end
-  if shouldDraw('CHudScoreboard') then drawScores(pass, w, h) end
   if shouldDraw('NetGraph') then drawNetGraph(pass, w, h) end
 
   if hud.showpos then

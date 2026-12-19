@@ -191,6 +191,7 @@ if CLIENT then
   local input = require 'client.input'
   local ui = require 'client.ui'
   local view = require 'client.view'
+  local worldui = require 'client.worldui'
 
   local state = { mode = 'spawn', prop = 2 }
   toolgun.clientState = state -- the chosen tool and prop (for addons and debugging)
@@ -209,16 +210,16 @@ if CLIENT then
     net.SendToServer()
   end, 'Undo your last spawned prop (Z)')
 
-  con.cmd('+menu', function()
+  -- the menu is a panel in the world (client/worldui.lua): hold Q on the desktop; in VR the main menu opens it
+  local screen -- created below, once the draw function exists
+  function toolgun.openMenu(at)
     if menu.open then return end
     menu.open, menu.openedAt, menu.used = true, lovr.timer.getTime(), false
-    if input.captured then lovr.system.setMouseMode('normal') end
-  end, 'Tool menu (hold Q)')
-  con.cmd('-menu', function()
-    if not menu.open then return end
-    menu.open = false
-    if input.captured then lovr.system.setMouseMode('relative') end
-  end)
+    worldui.open(screen, at)
+  end
+  function toolgun.closeMenu() worldui.close(screen) end
+  con.cmd('+menu', function() toolgun.openMenu() end, 'Tool menu (hold Q)')
+  con.cmd('-menu', function() toolgun.closeMenu() end)
 
   local function choose(b)
     menu.used = true
@@ -289,18 +290,9 @@ if CLIENT then
     if #passes > 0 then lovr.graphics.submit(passes) end
   end
 
-  -- while the menu is open the mouse moves a cursor instead of the view, clicks pick buttons and the
-  -- wheel scrolls the prop grid
-  hook.Add('InputMouseApply', 'toolgun', function() if menu.open then return true end end)
+  -- while the menu is open the wheel scrolls the prop grid (clicks come through the panel, worldui)
   hook.Add('PlayerBindPress', 'toolgun', function(cmd, key)
     if not menu.open then return end
-    if cmd == '+attack' then
-      local mx, my = lovr.system.getMousePosition()
-      for _, b in ipairs(menu.buttons) do
-        if mx >= b.x and mx <= b.x + b.w and my >= b.y and my <= b.y + b.h then choose(b) break end
-      end
-      return true
-    end
     if cmd == '+attack2' then return true end
     if cmd == 'invprev' or cmd == 'invnext' then
       menu.scroll = math.max(0, math.min(menu.maxScroll, menu.scroll + (cmd == 'invnext' and 1 or -1) * 90))
@@ -314,7 +306,7 @@ if CLIENT then
   end)
 
   local function hovering(x, y, w, h)
-    local mx, my = lovr.system.getMousePosition()
+    local mx, my = ui.mouse()
     return mx >= x and mx <= x + w and my >= y and my <= y + h
   end
 
@@ -424,6 +416,61 @@ if CLIENT then
     pass:pop('state')
   end)
 
+  -- the menu panel's contents (pixels of the panel's texture)
+  local function drawMenu(pass, w, h)
+    renderThumbs()
+    local list = {}
+    local bw, bh, gap = 220, 38, 6
+    -- a big panel: the tools on the left, the rest for the chosen tool (the prop grid)
+    local pw, ph = math.min(w - 80, 1240), math.min(h - 120, 760)
+    local x0, y0 = (w - pw) / 2 + 14, (h - ph) / 2 + 46
+    ui.rect(pass, x0 - 14, y0 - 46, pw, ph, 0.03, 0.03, 0.05, 0.85)
+    ui.text(pass, 'Tools', x0, y0 - 36, 22, 1, 0.8, 0.3, 1)
+    for i, t in ipairs(TOOLS) do
+      button(pass, list, x0, y0 + (i - 1) * (bh + gap), bw, bh, t.name, state.mode == t.id, { tool = t.id })
+    end
+    local x1 = x0 + bw + 30
+    local tool = TOOLS[toolById[state.mode]]
+    if state.mode == 'spawn' then
+      ui.text(pass, ('Props (%d)   mouse wheel scrolls'):format(#PROPS), x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
+      propGrid(pass, list, x1, y0, pw - (x1 - x0) - 40, ph - 70)
+    elseif state.mode == 'text' and textscreen and textscreen.textVar then
+      ui.text(pass, tool.name .. ' settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
+      ui.text(pass, tool.help, x1, y0 + 8, 18, 0.9, 0.9, 0.9, 1)
+      local ts = textscreen
+      ui.text(pass, 'Text: "' .. ts.textVar.value:gsub('\n', '\\n') .. '"', x1, y0 + 44, 20, 1, 1, 1, 1)
+      ui.text(pass, 'Type  !text <words>  in chat (or textscreen_text in the console) to change it.  \\n starts a new line.',
+        x1, y0 + 72, 16, 0.7, 0.7, 0.7, 1)
+      local size = ts.sizeVar:num()
+      ui.text(pass, ('Size: %.2f m'):format(size), x1, y0 + 120, 20, 1, 1, 1, 1)
+      local sizes = { 0.1, 0.15, 0.25, 0.4, 0.6, 1.0 }
+      for i, s in ipairs(sizes) do
+        button(pass, list, x1 + 160 + (i - 1) * 80, y0 + 106, 72, 32, tostring(s), math.abs(size - s) < 1e-3,
+          { action = function() ts.sizeVar:set(s) end })
+      end
+      ui.text(pass, 'Font:', x1, y0 + 172, 20, 1, 1, 1, 1)
+      for i, f in ipairs(ts.FONTS) do
+        button(pass, list, x1 + 160 + (i - 1) * 110, y0 + 158, 100, 32, f, ts.fontVar:int() == i,
+          { action = function() ts.fontVar:set(i) end })
+      end
+    else
+      ui.text(pass, tool.name .. ' settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
+      ui.text(pass, tool.help, x1, y0 + 8, 18, 0.9, 0.9, 0.9, 1)
+      ui.text(pass, 'No settings.', x1, y0 + 36, 18, 0.6, 0.6, 0.6, 1)
+    end
+    menu.buttons = list
+  end
+  screen = worldui.new('tools', { w = 1400, h = 860, cursor = true, draw = drawMenu,
+    click = function(mx, my)
+      for _, b in ipairs(menu.buttons) do
+        if mx >= b.x and mx <= b.x + b.w and my >= b.y and my <= b.y + b.h then choose(b) break end
+      end
+    end,
+    scroll = function(d) menu.scroll = math.max(0, math.min(menu.maxScroll, menu.scroll + d)) end,
+    onClose = function() menu.open = false end })
+  -- clicks beside the panel don't fire the tool gun either
+  hook.Add('Think', 'toolgun_menu', function() cl.attackBlockers.toolmenu = menu.open or nil end)
+
   hook.Add('HUDPaint', 'toolgun', function(pass, w, h)
     if cl.weapon == toolgun.id and state.mode == 'measure' and not menu.open then
       local d, horiz, up = measured()
@@ -432,53 +479,6 @@ if CLIENT then
         ui.text(pass, ('horizontal %.2f m   height %+.2f m'):format(horiz, up), w / 2, h / 2 + 60, 16, 0.9, 0.9, 0.9, 0.9,
           'center', 'top')
       end
-    end
-    if menu.open then
-      renderThumbs()
-      local list = {}
-      local bw, bh, gap = 220, 38, 6
-      -- a big panel: the tools on the left, the rest for the chosen tool (the prop grid)
-      local pw, ph = math.min(w - 80, 1240), math.min(h - 120, 760)
-      local x0, y0 = (w - pw) / 2 + 14, (h - ph) / 2 + 46
-      ui.rect(pass, x0 - 14, y0 - 46, pw, ph, 0, 0, 0, 0.6)
-      ui.text(pass, 'Tools', x0, y0 - 36, 22, 1, 0.8, 0.3, 1)
-      for i, t in ipairs(TOOLS) do
-        button(pass, list, x0, y0 + (i - 1) * (bh + gap), bw, bh, t.name, state.mode == t.id, { tool = t.id })
-      end
-      local x1 = x0 + bw + 30
-      local tool = TOOLS[toolById[state.mode]]
-      if state.mode == 'spawn' then
-        ui.text(pass, ('Props (%d)   mouse wheel scrolls'):format(#PROPS), x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
-        propGrid(pass, list, x1, y0, pw - (x1 - x0) - 40, ph - 70)
-      elseif state.mode == 'text' and textscreen and textscreen.textVar then
-        ui.text(pass, tool.name .. ' settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
-        ui.text(pass, tool.help, x1, y0 + 8, 18, 0.9, 0.9, 0.9, 1)
-        local ts = textscreen
-        ui.text(pass, 'Text: "' .. ts.textVar.value:gsub('\n', '\\n') .. '"', x1, y0 + 44, 20, 1, 1, 1, 1)
-        ui.text(pass, 'Type  !text <words>  in chat (or textscreen_text in the console) to change it.  \\n starts a new line.',
-          x1, y0 + 72, 16, 0.7, 0.7, 0.7, 1)
-        local size = ts.sizeVar:num()
-        ui.text(pass, ('Size: %.2f m'):format(size), x1, y0 + 120, 20, 1, 1, 1, 1)
-        local sizes = { 0.1, 0.15, 0.25, 0.4, 0.6, 1.0 }
-        for i, s in ipairs(sizes) do
-          button(pass, list, x1 + 160 + (i - 1) * 80, y0 + 106, 72, 32, tostring(s), math.abs(size - s) < 1e-3,
-            { action = function() ts.sizeVar:set(s) end })
-        end
-        ui.text(pass, 'Font:', x1, y0 + 172, 20, 1, 1, 1, 1)
-        for i, f in ipairs(ts.FONTS) do
-          button(pass, list, x1 + 160 + (i - 1) * 110, y0 + 158, 100, 32, f, ts.fontVar:int() == i,
-            { action = function() ts.fontVar:set(i) end })
-        end
-      else
-        ui.text(pass, tool.name .. ' settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
-        ui.text(pass, tool.help, x1, y0 + 8, 18, 0.9, 0.9, 0.9, 1)
-        ui.text(pass, 'No settings.', x1, y0 + 36, 18, 0.6, 0.6, 0.6, 1)
-      end
-      menu.buttons = list
-      -- cursor
-      local mx, my = lovr.system.getMousePosition()
-      ui.rect(pass, mx - 1, my - 8, 2, 16, 1, 1, 1, 1)
-      ui.rect(pass, mx - 8, my - 1, 16, 2, 1, 1, 1, 1)
     end
 
     if cl.weapon == toolgun.id and not cl.dead then

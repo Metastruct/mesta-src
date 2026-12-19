@@ -22,6 +22,13 @@ function ui.init()
   mono:setPixelDensity(1)
 end
 
+-- the pointer in pixels: the mouse, or while a world UI screen draws (client/worldui.lua) the spot pointed at on it
+ui.pointer = nil
+function ui.mouse()
+  if ui.pointer then return ui.pointer[1], ui.pointer[2] end
+  return lovr.system.getMousePosition()
+end
+
 function ui.font(isMono) return isMono and mono or font end
 
 function ui.begin(pass, w, h)

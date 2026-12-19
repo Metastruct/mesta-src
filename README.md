@@ -67,6 +67,7 @@ build/bin/lovr game
 | Mouse1 / Mouse2 | attack / secondary (camera: photo / hold to zoom, wheel changes zoom; the HUD and viewmodel hide while it's out) |
 | 1-6, wheel | HL2 weapon selector (1: crowbar, physics gun; 2: hands, pistol; 6: camera, tool gun) |
 | Q | hold: tool menu (pick a tool and a prop for the Tool Gun) |
+| C | main menu: pick a weapon, open the tool menu or the player list (C or Esc closes) |
 | Z | undo your last spawned prop |
 | F | flashlight |
 | R | reload |
@@ -74,7 +75,7 @@ build/bin/lovr game
 | T / Y | chat (Enter sends, Shift+Enter starts a new line) |
 | V | noclip (`sbox_noclip`) |
 | K | push to talk (`voice_openmic 1` for open mic) |
-| Tab | scoreboard |
+| Tab | hold: scoreboard |
 | F3 / F6 / F12 | third person / net_graph / screenshot |
 | Delete | kill yourself |
 | ` or F1 | console; Esc frees the mouse |
@@ -127,12 +128,17 @@ headset it falls back to a simulated one; `--vr-sim` always uses the simulator (
 
 - Left stick: walk (where you look), click to run. Right stick: snap turn.
 - Right trigger: shoot / attack. Left trigger: secondary attack. Right grip: use (E). A: jump. B: reload.
-  Y: next weapon. X: flashlight.
+  Y (or the menu button on the left controller): main menu. X: flashlight.
 - Your right hand aims: shots, use and picking things up go where its red laser points. Point the laser at the
   radio's or the weather station's panel and press the trigger (or grip) to press a button.
 - Walking around your room walks your player too; walls stop you (the view is pushed back).
 - The HUD, chat and console show only on the desktop window, not in the headset; the keyboard still works.
-- The mirror doesn't work well in VR yet.
+- The menus (main menu, tool menu, player list) are panels in the world: point with the laser, press with the
+  trigger, scroll the prop list with the right stick up/down. Y closes them.
+- The mirror reflects for each eye separately.
+
+The menus are panels floating in the world in front of you, in VR and on the desktop alike (on the desktop the
+mouse cursor points at them while they are open and the view stays still).
 
 ## Console and convars
 

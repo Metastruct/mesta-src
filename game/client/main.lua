@@ -15,6 +15,10 @@ local view = require 'client.view'
 local hud = require 'client.hud'
 local vr = require 'client.vr'
 view.vr = vr
+local worldui = require 'client.worldui'
+worldui.init(view)
+view.worldui = worldui
+require 'client.menus'
 
 local autoconnect = con.var({ name = 'cl_autoconnect', default = 1, flags = { archive = true }, help = 'Connect to cl_defaultserver on startup' })
 local defaultServer = con.var({ name = 'cl_defaultserver', default = 'localhost:' .. proto.DEFAULT_PORT, flags = { archive = true }, help = 'Server to auto-connect to' })
@@ -121,6 +125,7 @@ function lovr.keypressed(key, scancode, isrepeat)
   if isrepeat then return end
   if key == 'escape' then
     if hud.selector and hud.selector.open then hud.closeSelector() return end
+    if worldui.closeAll() then return end -- menus in the world
     input.capture(not input.captured)
     return
   end
@@ -225,6 +230,7 @@ function lovr.update(dt)
   end
 
   vr.update(dt)
+  worldui.update(dt)
   timer.update(t)
   hook.Run('Think', dt)
   cl.update(dt)

@@ -284,9 +284,11 @@ Priority: keep multiplayer solid first.
   (`pm.aimOrigin`: shots, traces, pickup, tool beams); `view.camera()` returns the hand in VR, so addons' aim rays
   follow it, and chui panels take `chui.aimRay` (the laser). Still missing:
   - other players don't see your head or hands: network head and hand poses and drive the avatar (arm IK);
-  - UI in the world: HUD, chat (and typing), console, Q tool menu, weapon selector and the use/radio panels are
-    flat-screen or crosshair based (needs the in-world UI layer, see the Q menu idea);
-  - the mirror and its probe use the first eye's view only (stereo: one reflection per eye); the camera weapon
+  - UI in the world: the main menu (`client/menus.lua`), the tool menu and the scoreboard are world panels
+    (`client/worldui.lua`: a 2D `ui` drawing rendered into a texture, placed in front of you, pointed at with the
+    mouse/crosshair or the VR laser, `ui.mouse()` gives the pointer). Still flat: HUD, chat (and typing), console,
+    the weapon selector;
+  - the mirror renders one reflection per view (a layered texture: in VR one per eye); the camera weapon
     photographs through the desktop camera;
   - comfort: smooth turning option, vignette while moving, seated mode / height calibration, crouch from head height;
   - frame rate: VR needs a steady 72-120 fps in stereo, so check the mirror, shadows and fireflies on a headset.
