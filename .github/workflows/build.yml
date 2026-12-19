@@ -1,7 +1,8 @@
 # Builds mesta (LÖVR + game) for Windows, runs the headless tests, and publishes the ready-to-run download as the
 # rolling "nightly" prerelease. To save CI minutes it runs only when started by hand (Actions > Build > Run workflow)
 # or when a push makes the old download incompatible: proto.VERSION in game/shared/proto.lua changed, or the engine
-# (engine/lovr, engine/patches) did. Game-only changes reach players through the server's file downloads anyway. The Linux jobs (server + tests, client) are switched
+# (engine/lovr, engine/patches) did. The download carries its own copy of game/, so game-only changes reach it at the
+# next build (start one by hand when players should get them). The Linux jobs (server + tests, client) are switched
 # off to save CI minutes: delete their `if: false` lines (and add them back to the nightly's `needs`) to turn them on.
 name: Build
 
