@@ -398,7 +398,8 @@ end
 
 -- The world once more into another pass, at the poses view.draw drew it with this frame (call it from
 -- PostDrawOpaque or later): sky, lamp posts, level, trees, models, props (DrawProp ones too), players (your own
--- body as well, see view.wantSelf) and DrawShadowCasters geometry. Particles, decals and effects are left out.
+-- body as well, see view.wantSelf) and DrawShadowCasters geometry, then the DrawReflectedEffects hook
+-- (pass, clip: addons' particles, e.g. the bonfire's). Decals and other effects are left out.
 -- clip = { nx, ny, nz, w }: drops what is on the far side of that plane (dot(p, n) + w < 0).
 -- mirrored = true when the view matrix is a reflection (it flips which faces are the front).
 function view.drawWorld(pass, clip, mirrored)
@@ -462,6 +463,8 @@ function view.drawWorld(pass, clip, mirrored)
   end
   hook.Run('DrawShadowCasters', pass)
   clipPlane = NOCLIP
+  -- transparent effects last; they draw with their own shaders, so they skip what is behind the clip plane themselves
+  hook.Run('DrawReflectedEffects', pass, clip)
 end
 
 local function drawHeldWeapon(pass, weaponId, m)

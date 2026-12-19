@@ -233,8 +233,12 @@ elseif CLIENT then
   end
 
   local m = lovr.math.newMat4()
-  hook.Add('PostDrawOpaque', 'bonfire', function(pass)
+  -- clip = { nx, ny, nz, w } (a mirror's plane): particles on its far side are left out
+  local function drawParticles(pass, clip)
     if #parts == 0 then return end
+    local function hidden(p)
+      return clip and p.x * clip[1] + p.y * clip[2] + p.z * clip[3] + clip[4] < 0
+    end
     pass:push('state')
     pass:setDepthWrite(false)
     pass:setFaceCull(false)
@@ -243,7 +247,8 @@ elseif CLIENT then
     pass:setBlendMode('add', 'alphamultiply')
     for _, p in ipairs(parts) do
       local k = p.age / p.life
-      if p.kind == FLAME then
+      if hidden(p) then -- behind the mirror
+      elseif p.kind == FLAME then
         local cr, cg, cb = flameColor(k)
         local s = p.size * (1 - k * 0.85)
         pass:setColor(cr, cg, cb, 0.45 * (1 - k * k))
@@ -258,7 +263,7 @@ elseif CLIENT then
     -- smoke: alpha blended, grows and fades
     pass:setBlendMode('alpha', 'alphamultiply')
     for _, p in ipairs(parts) do
-      if p.kind == SMOKE then
+      if p.kind == SMOKE and not hidden(p) then
         local k = p.age / p.life
         local s = p.size * (1 + k * 3)
         local a = 0.22 * math.min(1, k * 5) * (1 - k)
@@ -268,7 +273,9 @@ elseif CLIENT then
       end
     end
     pass:pop('state')
-  end)
+  end
+  hook.Add('PostDrawOpaque', 'bonfire', drawParticles)
+  hook.Add('DrawReflectedEffects', 'bonfire', drawParticles) -- in mirrors and the shiny probe too
 
   -- a flickering warm light per lit bonfire (the closest 2: the shader has 8 point lights in total)
   hook.Add('SetupLights', 'bonfire', function(lights)
