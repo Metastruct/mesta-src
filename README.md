@@ -127,6 +127,12 @@ moves it. A lit bonfire burns whoever stands in it (20 damage a second), lights 
 of particles: low-poly flame pieces, sparks and smoke (`cl_bonfire_particles 0` hides them), and crackles
 (`cl_bonfire_volume`).
 
+Weather station (`game/addons/weather`): a mast with spinning cups next to the camp. Walk up to it and its panel shows:
+aim at a slider, hold E and turn to drag it. Sliders for ambient light, moon/sun brightness, fog, and the moon's height and
+direction (its shadows move with it), buttons for the sky, and Reset. The weather is shared: the server keeps it in the
+replicated convars `sv_weather_ambient`, `sv_weather_light`, `sv_weather_fog`, `sv_weather_elevation` and
+`sv_weather_heading` (-1 = the sky's own), and anyone can change it for now.
+
 Radio (`game/addons/radio`): one stands near the spawn, off until someone turns it on, and it can be moved and removed
 like any prop. Walk up to it and aim at its panel (fixed to the radio's front): E presses Power, previous / next, a song,
 a song's Link (opens its page in your browser) or Spatial. Spatial on (`cl_radio_spatial 1`, default): the music comes
@@ -245,6 +251,9 @@ GMod-style libraries:
   The server sends the name table to clients when they join and whenever a name is added. Add names at load time: a name
   added later is announced reliably, so an unreliable message sent right after it can arrive first and be dropped.
   `net.WriteTable(t, true)` / `net.ReadTable(true)` send only the array part, like GMod's `sequential` flag.
+- `SkyLighting(L, skyName)` client hook: change this frame's lighting (`L.sun`, `L.sunColor`, `L.skyAmb`, `L.groundAmb`,
+  `L.fog`; a copy of the sky's preset). `DrawShadowCasters(pass)` client hook: draw your own geometry into the shadow map.
+  `cl.useBlockers[name] = true` (client): your addon takes the E key this frame (a panel under the crosshair).
 - `SetupLights` client hook: add point lights for the frame (`lights[#lights + 1] = { x, y, z, color = {r, g, b}, intensity, range }`, 8 max).
 - `PropSpawned(prop, spawnlistEntry, ply)` server hook: a map prop or a tool gun prop was spawned. Maps list fixed props in
   their level definition (`startProps = { { name = 'Radio', x, z, yaw } }`, by spawn-list name) and static models

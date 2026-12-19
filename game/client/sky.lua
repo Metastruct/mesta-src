@@ -7,7 +7,7 @@ local sky = {}
 sky.presets = {
   dusk = { sun = { -0.6, 0.12, -0.8 }, sunColor = { 1.0, 0.62, 0.42 }, skyAmb = { 0.48, 0.42, 0.58 }, groundAmb = { 0.30, 0.22, 0.22 }, fog = { 0.82, 0.52, 0.42, 0.0035 } },
   day = { sun = { 0.4, 0.8, 0.3 }, sunColor = { 1.0, 0.95, 0.85 }, skyAmb = { 0.45, 0.55, 0.72 }, groundAmb = { 0.35, 0.30, 0.25 }, fog = { 0.75, 0.84, 0.95, 0.0025 } },
-  night = { sun = { 0.3, 0.5, -0.6 }, sunColor = { 0.25, 0.30, 0.45 }, skyAmb = { 0.10, 0.12, 0.22 }, groundAmb = { 0.04, 0.04, 0.07 }, fog = { 0.03, 0.05, 0.10, 0.008 } },
+  night = { sun = { 0.3, 0.5, -0.6 }, sunColor = { 0.25, 0.30, 0.45 }, skyAmb = { 0.065, 0.08, 0.15 }, groundAmb = { 0.025, 0.025, 0.045 }, fog = { 0.03, 0.05, 0.10, 0.008 } },
   space = { sun = { 0.5, 0.3, 0.5 }, sunColor = { 1.0, 0.9, 0.85 }, skyAmb = { 0.30, 0.18, 0.40 }, groundAmb = { 0.10, 0.10, 0.22 }, fog = { 0.10, 0.03, 0.15, 0.002 } },
   synthwave = { sun = { 0.0, 0.1, -1.0 }, sunColor = { 1.0, 0.45, 0.75 }, skyAmb = { 0.45, 0.22, 0.55 }, groundAmb = { 0.10, 0.30, 0.40 }, fog = { 0.80, 0.30, 0.50, 0.004 } },
 }
@@ -52,8 +52,22 @@ function sky.name(serverSky)
   return serverSky ~= '' and serverSky or 'dusk'
 end
 
+-- the lighting for a sky: a copy of its preset that addons may change every frame (the weather station's
+-- sliders): hook.Add('SkyLighting', id, function(L, name) L.sunColor[1] = ... end)
+local frames = {}
 function sky.lighting(name)
-  return sky.presets[name] or sky.presets.dusk
+  local P = sky.presets[name] or sky.presets.dusk
+  local L = frames[name]
+  if not L then
+    L = { sun = {}, sunColor = {}, skyAmb = {}, groundAmb = {}, fog = {} }
+    frames[name] = L
+  end
+  for k, t in pairs(L) do
+    local src = P[k]
+    for i = 1, #src do t[i] = src[i] end
+  end
+  hook.Run('SkyLighting', L, name)
+  return L
 end
 
 function sky.reload(name)

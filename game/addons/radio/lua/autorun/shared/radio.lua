@@ -374,7 +374,7 @@ elseif CLIENT then
     if not panel or radio.rebuildPanel then buildPanel() end
     local pr = panelTarget()
     panelRadio = pr and pr.id
-    cl.useEnabled = nil
+    cl.useBlockers.radio = nil
     if not pr then
       if panel.visible then panel:setVisible(false) end
       return
@@ -389,7 +389,7 @@ elseif CLIENT then
     panel:update(dt)
     -- E presses the panel instead of picking things up while the crosshair is on it
     for _, w in ipairs(panel.widgets) do
-      if w.hovered then cl.useEnabled = false break end
+      if w.hovered then cl.useBlockers.radio = true break end
     end
   end)
 

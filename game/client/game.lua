@@ -22,6 +22,7 @@ local cl = {
   myId = nil,
   tickrate = 66,
   players = {},
+  useBlockers = {}, -- addon -> true: it takes the E key this frame
   props = {},
   cmdSeq = 0,
   cmds = {},
@@ -510,8 +511,10 @@ local function makeCmd()
   if input.down('+jump') then buttons = bit.bor(buttons, proto.IN_JUMP) end
   if input.down('+speed') then buttons = bit.bor(buttons, proto.IN_SPEED) end
   if input.down('+duck') then buttons = bit.bor(buttons, proto.IN_DUCK) end
-  -- cl.useEnabled = false: an addon uses the key itself this frame (the radio panel under the crosshair)
-  if input.down('+use') and cl.useEnabled ~= false then buttons = bit.bor(buttons, proto.IN_USE) end
+  -- cl.useBlockers[addon] = true: that addon uses the key itself this frame (a chui panel under the crosshair)
+  local useBlocked = cl.useEnabled == false
+  for _, b in pairs(cl.useBlockers) do if b then useBlocked = true end end
+  if input.down('+use') and not useBlocked then buttons = bit.bor(buttons, proto.IN_USE) end
   if input.down('+reload') then buttons = bit.bor(buttons, proto.IN_RELOAD) end
   if cl.attackEnabled ~= false then
     if input.down('+attack') then buttons = bit.bor(buttons, proto.IN_ATTACK) end

@@ -380,6 +380,7 @@ local function drawCasters(pass)
   for _, p in pairs(cl.players) do
     if p.shadowDrawn and p.avatar then pass:draw(p.avatar.model, p.shadowM) end
   end
+  hook.Run('DrawShadowCasters', pass) -- addons' own geometry (the weather station)
 end
 
 local function drawHeldWeapon(pass, weaponId, m)

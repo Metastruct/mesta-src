@@ -389,6 +389,7 @@ end
 
 function m.slider:update(dt, pointer, pointer_name)
   local hovered = pointer_name and true or false
+  self.hovered = hovered -- mesta: like buttons, so the game knows the pointer is on it
   local altered_next = pointer.z < self.thickness
   if hovered and altered_next then
     local aw = self.span[1] - 16 * Q -- available width
