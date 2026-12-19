@@ -25,6 +25,7 @@ level.defs = {
     -- spawn-list props the server places when the map starts (by spawn-list name; yaw: radians)
     startProps = {
       { name = 'Radio', x = 3.6, z = -5.2, yaw = -0.6 }, -- front toward the spawn
+      { name = 'Bonfire', x = 6.5, z = -1.5 }, -- the campsite's fire, unlit until someone lights it
     },
   },
 }

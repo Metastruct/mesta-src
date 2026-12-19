@@ -264,7 +264,9 @@ function hud.draw(pass, w, h, dt)
         local dx, dy, dz = util.viewDir(input.yaw, input.pitch)
         local c = cl.world:raycast(x, y, z, x + dx * 2.2, y + dy * 2.2, z + dz * 2.2, 'world prop')
         local pr = c and c:getTag() == 'prop' and c:getUserData()
-        if pr and not pr.frozen then hint = 'E pick up' end
+        -- addons name their own use (hook UseHint(prop) -> text, e.g. the bonfire's "E light")
+        if pr then hint = hook.Run('UseHint', pr) end
+        if pr and not hint and not pr.frozen then hint = 'E pick up' end
       end
       if hint then ui.text(pass, hint, w / 2, h / 2 + 24, 15, 1, 1, 1, 0.75, 'center') end
     end

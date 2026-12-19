@@ -654,6 +654,11 @@ local function runCmd(p, cmd, dt)
     pressed = bit.band(pressed, bit.bnot(proto.IN_ATTACK + proto.IN_ATTACK2 + proto.IN_USE))
   elseif bit.band(pressed, proto.IN_USE) ~= 0 then
     local pr, dist = grab.trace(p, grab.HANDS_RANGE)
+    -- addons can make E do something else with their prop (hook PlayerUse(p, prop): true = handled, no pickup)
+    if pr and hook.Run('PlayerUse', p, pr) == true then
+      pressed = bit.band(pressed, bit.bnot(proto.IN_USE))
+      pr = nil
+    end
     if pr then
       local ok, why = grab.start(p, pr, 'hands')
       if not ok and why == 'too heavy' then msgPrint(p, 'That is too heavy to carry') end

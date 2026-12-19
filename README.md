@@ -120,7 +120,11 @@ Tool Gun (slot 6, after the camera; hold Q to pick a tool): Remover (removes pro
 and then the world; right click unwelds), No Collide (click two props so they pass through each other; right click undoes),
 Measure (hold Mouse1 on one spot and drag to another: the distance, also split into horizontal and height; right click clears;
 only you see it).
-The spawn list is in `game/shared/props.lua`: crates, balls, trees, a moai, a radio tower and (from its addon) the radio.
+The spawn list is in `game/shared/props.lua`: crates, balls, trees, a moai, a radio tower and (from their addons) the radio and the bonfire.
+
+Bonfire (`game/addons/bonfire`): one stands at the campsite, unlit. E lights it and E puts it out; the physics gun
+moves it. A lit bonfire burns whoever stands in it (20 damage a second), lights its surroundings and shows fire made
+of particles: low-poly flame pieces, sparks and smoke (`cl_bonfire_particles 0` hides them).
 
 Radio (`game/addons/radio`): one stands near the spawn, off until someone turns it on, and it can be moved and removed
 like any prop. Walk up to it and aim at its panel (fixed to the radio's front): E presses Power, previous / next, a song,
@@ -242,6 +246,8 @@ GMod-style libraries:
   their level definition (`startProps = { { name = 'Radio', x, z, yaw } }`, by spawn-list name) and static models
   (`models = { { model, x, z, yaw, height, sink } }`, exact mesh collision, standing on the lowest ground under the
   footprint and `sink` m (0.3) deeper; the radio tower on dunes).
+- `PlayerUse(ply, prop)` server hook: E on a prop; return true when your addon handled it (then it isn't picked up).
+  `UseHint(prop)` client hook: return the crosshair hint for it instead of "E pick up" (the bonfire's "E light").
 - FastDL (`game/client/fastdl.lua`): `fastdl.get(path, size, callback)` downloads a game file the client needs only
   sometimes into its save folder (`download/<path>`) in a background thread, and reuses it after that. Sources in order:
   the replicated `sv_downloadurl` (space separated base URLs; default GitHub's raw files of branch `next` of this repo,
@@ -390,6 +396,8 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
 - `assets/models/radio_tower.glb`: "Radio tower" by Poly by Google, via [Poly Pizza](https://poly.pizza/m/eWEYV9ppUjv), CC BY 3.0.
 - `game/addons/radio/assets/models/radio.glb`: "Radio" by [Quaternius](https://quaternius.com/), via
   [Poly Pizza](https://poly.pizza/m/TPqvwkyWdV), CC0.
+- `game/addons/bonfire/assets/models/bonfire.glb`: "Bonfire" by [Quaternius](https://poly.pizza/u/Quaternius) (Medieval
+  Village Pack), via [Poly Pizza](https://poly.pizza/m/Azj9hJwwwG), CC0.
 - `game/addons/radio/music/`: radio songs, all CC0 via OpenGameArt (mono, loudness normalized):
   "[Chill lofi inspired](https://opengameart.org/content/chill-lofi-inspired)" and
   "[Lofi again](https://opengameart.org/content/lofi-again)" by omfgdude, and
