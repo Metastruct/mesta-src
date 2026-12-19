@@ -1,16 +1,16 @@
 -- Carrying props: hands (+use) and the physics gun addon share this. Server authoritative.
 -- A held prop stays a normal dynamic body (so it still hits walls and other props); every tick its velocity is
 -- set to move it to the hold point in front of the holder's eye, and its angular velocity to keep its rotation
--- relative to the holder's view yaw. While held its tag is 'held': player movement ignores it (nobody can
+-- relative to the holder's view (yaw and pitch: it turns as they look around). While held its tag is 'held': player movement ignores it (nobody can
 -- stand on or shove people with a carried prop) and it passes through player capsules.
 --
 --   grab.trace(p, range)               -> prop, distance, hit x, y, z   (first thing on the view ray, if a prop)
 --   grab.start(p, prop, mode, opts)    -> true | false, reason        mode 'hands' or 'physgun'; opts.point = {x,y,z}
 --   grab.stop(p, vx, vy, vz)           drop (optionally with a throw velocity)
 --   grab.freeze(prop, frozen)          physics gun freeze / unfreeze
---   grab.rotate(p, dyaw, dpitch)       turn the held prop (radians, around world up / the holder's right axis)
+--   grab.rotate(p, dyaw, dpitch)       turn the held prop (radians, around the view's up / right axis)
 --   grab.update(p, dt)                 called every tick by the server
---   p.held = { prop, mode, dist, offset (grab point in prop space), relQ (rotation relative to view yaw), weapon }
+--   p.held = { prop, mode, dist, offset (grab point in prop space), relQ (rotation relative to the view), weapon }
 local pm = require 'shared.pmove'
 local con = require 'shared.convar'
 local util = require 'shared.util'
@@ -26,11 +26,15 @@ local function qnorm(q)
 end
 local function qconj(q) return quaternion.pack(-q.x, -q.y, -q.z, q.w) end
 grab.qnorm, grab.qconj = qnorm, qconj
+-- the holder's view rotation (yaw around world up, then pitch around the view's right axis)
+local function viewQ(yaw, pitch) return quat(yaw or 0, 0, 1, 0) * quat(pitch or 0, 1, 0, 0) end
+grab.viewQ = viewQ
 
 grab.HANDS_RANGE = 2.2      -- how far +use reaches
 grab.HANDS_MAX_MASS = 35    -- kg, like GMod's hands
 grab.HANDS_BREAK = 1.5      -- hands let go when the prop is pushed this far from the hold point
 grab.PHYSGUN_RANGE = 4096
+grab.ROTATE_SPEED = 0.006 -- radians per mouse count, reload + mouse (hands and physics gun)
 
 local debug = con.var({ name = 'sv_grab_debug', default = 0, help = 'Print why carried props get dropped' })
 local function dbg(p, fmt, ...) if debug:bool() then con.printf('[grab] %s: ' .. fmt, p.name, ...) end end
@@ -64,7 +68,7 @@ function grab.target(p)
   local ox, oy, oz = eye(p)
   local dx, dy, dz = util.viewDir(p.yaw or 0, p.pitch or 0)
   local tx, ty, tz = ox + dx * h.dist, oy + dy * h.dist, oz + dz * h.dist
-  local r = quat(p.yaw or 0, 0, 1, 0) * h.relQ
+  local r = viewQ(p.yaw, p.pitch) * h.relQ
   local o = r * vec3(h.offset[1], h.offset[2], h.offset[3])
   return tx - o.x, ty - o.y, tz - o.z, r
 end
@@ -81,7 +85,7 @@ function grab.start(p, pr, mode, opts)
   if pr.frozen then grab.freeze(pr, false) end
   local x, y, z, a, ax, ay, az = c:getPose()
   local q = quat(a, ax, ay, az)
-  local relQ = qnorm(qconj(quat(p.yaw or 0, 0, 1, 0)) * q)
+  local relQ = qnorm(qconj(viewQ(p.yaw, p.pitch)) * q)
   local ox, oy, oz = eye(p)
   local h = { prop = pr, mode = mode, relQ = relQ, weapon = p.weapon }
   if mode == 'hands' then
@@ -142,8 +146,8 @@ end
 function grab.rotate(p, dyaw, dpitch)
   local h = p.held
   if not h then return end
-  -- relQ is relative to the view yaw, so a turn around world up and one around the holder's right axis
-  -- are both plain left-multiplications here
+  -- relQ is relative to the view, so turns around the view's up and right axes (what the mouse moves on
+  -- screen) are both plain left-multiplications here
   h.relQ = qnorm(quat(dyaw, 0, 1, 0) * quat(dpitch, 1, 0, 0) * h.relQ)
 end
 

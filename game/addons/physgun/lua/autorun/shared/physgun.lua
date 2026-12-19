@@ -7,7 +7,6 @@ local util = require 'shared.util'
 
 local MODEL = 'addons/physgun/assets/models/physgun.glb'
 local LENGTH = 0.28 -- meters, muzzle to back
-local ROTATE_SPEED = 0.006 -- radians per mouse count
 
 local model, center, scale
 
@@ -51,7 +50,7 @@ physgun.OnCmd = function(p, cmd, dt, pressed, sv)
     if not has(cmd.buttons, proto.IN_ATTACK) then return g.stop(p) end
     if has(pressed, proto.IN_ATTACK2) then return g.freeze(h.prop, true) end
     if has(cmd.buttons, proto.IN_RELOAD) and (cmd.mousex ~= 0 or cmd.mousey ~= 0) then
-      g.rotate(p, cmd.mousex * ROTATE_SPEED, cmd.mousey * ROTATE_SPEED)
+      g.rotate(p, cmd.mousex * g.ROTATE_SPEED, cmd.mousey * g.ROTATE_SPEED)
     end
     if cmd.wheel ~= 0 then
       h.dist = util.clamp(h.dist + cmd.wheel * math.max(0.25, h.dist * 0.1), 1, 500)

@@ -634,7 +634,8 @@ local function runCmd(p, cmd, dt)
     end
   end
 
-  -- carrying with hands (+use works with any weapon, like GMod): use or attack2 drops, attack throws
+  -- carrying with hands (+use works with any weapon, like GMod): use or attack2 drops, attack throws,
+  -- holding reload turns it with the mouse (the client keeps the view still meanwhile)
   local pressed = bit.band(cmd.buttons, bit.bnot(p.lastButtons or 0))
   p.lastButtons = cmd.buttons
   local carrying = p.held and p.held.mode == 'hands'
@@ -650,8 +651,11 @@ local function runCmd(p, cmd, dt)
     elseif bit.band(pressed, proto.IN_USE + proto.IN_ATTACK2) ~= 0 then
       grab.stop(p)
     end
+    if p.held and bit.band(cmd.buttons, proto.IN_RELOAD) ~= 0 and (cmd.mousex ~= 0 or cmd.mousey ~= 0) then
+      grab.rotate(p, cmd.mousex * grab.ROTATE_SPEED, cmd.mousey * grab.ROTATE_SPEED)
+    end
     -- these presses were for the carried prop, not for the weapon (the physics gun would grab it right back)
-    pressed = bit.band(pressed, bit.bnot(proto.IN_ATTACK + proto.IN_ATTACK2 + proto.IN_USE))
+    pressed = bit.band(pressed, bit.bnot(proto.IN_ATTACK + proto.IN_ATTACK2 + proto.IN_USE + proto.IN_RELOAD))
   elseif bit.band(pressed, proto.IN_USE) ~= 0 then
     local pr, dist = grab.trace(p, grab.HANDS_RANGE)
     -- addons can make E do something else with their prop (hook PlayerUse(p, prop): true = handled, no pickup)

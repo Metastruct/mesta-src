@@ -257,7 +257,7 @@ function hud.draw(pass, w, h, dt)
     if cl.world and cl.pred and not cl.dead then
       local hint
       if cl.held and cl.held.mode == 'hands' then
-        hint = 'LMB throw    E drop'
+        hint = 'LMB throw    E drop    R + mouse rotate'
       else
         local x, y, z = cl.localPosition()
         y = y + 1.62

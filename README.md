@@ -349,6 +349,7 @@ Priority: keep multiplayer solid first.
 - **Physics pickup**: E (any weapon) and the physics gun work and are server authoritative; the holder draws the carried prop at
   their predicted view. Not predicted yet: the pickup itself (it appears after one round trip) and throws. Props are the only
   physics objects; an entity system would let players carry more (and the physics gun grab players, like GMod).
+  A carried prop keeps its rotation relative to the view (yaw and pitch); holding R turns it with the mouse while the view stays still.
 - **Addon downloads**: the server lets clients download addon files via `sv_downloadurl`.
   Data goes over HTTP. A separate HTTP server (nginx/openresty) is fine, and it can proxy to an upstream process.
   Weapon/entity ids should then be sent by the server instead of relying on load order.
@@ -356,6 +357,17 @@ Priority: keep multiplayer solid first.
 - **LuaJIT FFI for native bindings** (Opus, CEF, etc.) instead of the Lua C API, which is slower.
 - **Voice**: Opus via FFI instead of mu-law. WebRTC transport later (ENet for now).
 - **Media player using CEF** (far future).
+- **Web radio streams** for the radio addon, e.g. `http://ice1.somafm.com/deepspaceone-128-aac` (AAC),
+  `http://88.208.218.19:9106/stream` (MP3, Shoutcast) and `http://stream.rekt.network/chillsynth.ogg` (Ogg Vorbis).
+  Endless streams don't fit lovr-http (it returns whole responses), so this needs a streaming reader: a thread with
+  LuaSocket that reads the HTTP/ICY stream, decodes it and pushes PCM into a stream Sound (`lovr.data.newSound(..., 'stream')`
+  and `Sound:append`), which a spatial Source plays like the radio's songs now. Decoders: Ogg via stb_vorbis's push API,
+  MP3 via minimp3/dr_mp3, AAC needs FDK-AAC or FFmpeg (libavcodec) through LuaJIT FFI. FFmpeg would cover all three.
+  Alternative: libmpv (what [godot_mpv](https://github.com/VersaYT/godot_mpv) wraps), which also plays h264 video and URLs
+  through yt-dlp. LÖVR renders with Vulkan, so video would use mpv's software render API into a buffer uploaded to a
+  texture each frame. mpv plays audio to the system itself, so in-world (spatial) sound would need panning and volume
+  set per frame, or getting PCM out of it. Building and shipping libmpv on Windows and Linux is the hard part.
+  Streams are synced by URL only (everyone tunes in live), so no shared playback position is needed.
 - **Dedicated server on `meta3.duckdns.org`** (see Deployment).
 - Playermodels: a proper humanoid retarget/animation set (only a procedural walk now). Toastacuga has face flexes (blink, jaw,
   visemes, expressions) that could drive lip sync from voice visemes and expressions from chat emotes.

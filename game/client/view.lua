@@ -198,7 +198,7 @@ function view.heldPose(dt)
   h.ex, h.ey, h.ez = h.ex + (h.tex - h.ex) * k, h.ey + (h.tey - h.ey) * k, h.ez + (h.tez - h.ez) * k
   local x, y, z = view.eye()
   local dx, dy, dz = util.viewDir(input.yaw, input.pitch)
-  local r = quat(input.yaw, 0, 1, 0) * h.relQ
+  local r = quat(input.yaw, 0, 1, 0) * quat(input.pitch, 1, 0, 0) * h.relQ -- server/grab.lua viewQ
   local o = r * vec3(h.ox, h.oy, h.oz)
   return x + dx * h.dist - o.x + h.ex, y + dy * h.dist - o.y + h.ey, z + dz * h.dist - o.z + h.ez, r
 end
@@ -285,6 +285,11 @@ local lastAttack = false
 local lastReload = false
 local lastShot = 0
 local nextFire = 0
+-- holding reload while carrying turns the prop: the mouse goes to it (cmd.mousex/y), the view stays still
+hook.Add('InputMouseApply', 'carry', function()
+  if cl.held and cl.held.mode == 'hands' and not cl.dead and input.down('+reload') then return true end
+end)
+
 local suppress = false -- this click throws a carried prop (same rule as the server)
 cl.events.cmd = function(cmd)
   local w = weapons.byId[cl.weapon]
@@ -293,7 +298,8 @@ cl.events.cmd = function(cmd)
   if not attack then suppress = false end
   if attack and not lastAttack and cl.held and cl.held.mode == 'hands' then suppress = true end
   local reload = bit.band(cmd.buttons, 64) ~= 0 -- IN_RELOAD
-  if w and w.clip and reload and not lastReload and not cl.dead and not cl.reloading and not reloading() then
+  local carrying = cl.held and cl.held.mode == 'hands' -- reload turns the carried prop instead
+  if w and w.clip and reload and not lastReload and not carrying and not cl.dead and not cl.reloading and not reloading() then
     startOwnReload(w)
   end
   lastReload = reload
