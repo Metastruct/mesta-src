@@ -2,13 +2,16 @@
 --   gamemenu (C on the desktop, Y or the menu button on the left VR controller): weapons, the tool menu, players,
 --   the avatar picker (every model in assets/avatars and addons' assets/avatars; sets cl_playermodel).
 --   +showscores (hold Tab): the scoreboard.
---   VR: the chat on the back of the left wrist (cl_vr_wristchat, a button in the main menu).
+--   VR: the chat on the back of the left wrist (cl_vr_wristchat, a button in the main menu), and a keyboard panel to
+--   type chat with the laser (main menu: Type chat). It types into hud.chatText like the desktop chat box, so the
+--   live chat bubbles show it.
 local ui = require 'client.ui'
 local cl = require 'client.game'
 local vr = require 'client.vr'
 local worldui = require 'client.worldui'
 local weapons = require 'shared.weapons'
 local avatar = require 'client.avatar'
+local hud = require 'client.hud'
 
 local menus = {}
 
@@ -106,11 +109,77 @@ local function drawMain(pass, w, h)
     button(pass, list, 30, y + 86, 290, 70, 'Chat on wrist', wristChat:bool(), function()
       wristChat:set(wristChat:bool() and '0' or '1')
     end)
+    local snap = con.get('cl_vr_snapturn')
+    button(pass, list, 30, y + 172, 290, 70, snap and snap:bool() and 'Turning: snap' or 'Turning: smooth', false, function()
+      if snap then snap:set(snap:bool() and '0' or '1') end
+    end)
+    button(pass, list, 650, y + 86, 250, 70, 'Type chat', false, function()
+      worldui.close(menus.main)
+      worldui.open(menus.keyboard, menus.main)
+    end)
   end
   mainButtons = list
 end
-menus.main = worldui.new('main', { w = 940, h = 560, cursor = true, draw = drawMain,
+menus.main = worldui.new('main', { w = 940, h = 600, cursor = true, draw = drawMain,
   click = function(mx, my) clickList(mainButtons, mx, my) end })
+
+---------------------------------------------------------------------------
+-- VR keyboard: point and pull the trigger on keys; Send sends the line and keeps the keyboard open
+---------------------------------------------------------------------------
+local ROWS = {
+  { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '?' },
+  { 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', 'å', '!' },
+  { 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', 'ö', 'ä', "'" },
+  { 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', ':', '/', '@' },
+}
+local UPPER = { ['å'] = 'Å', ['ö'] = 'Ö', ['ä'] = 'Ä' }
+local kbButtons, shift = {}, false
+local function typeText(s)
+  if #hud.chatText + #s <= 400 then hud.chatText = hud.chatText .. s end
+end
+local function backspace()
+  local t = hud.chatText
+  if t == '' then return end
+  local i = #t
+  while i > 1 and bit.band(t:byte(i), 0xC0) == 0x80 do i = i - 1 end -- a whole utf8 character
+  hud.chatText = t:sub(1, i - 1)
+end
+local function drawKeyboard(pass, w, h)
+  local list = {}
+  ui.rect(pass, 0, 0, w, h, 0.04, 0.04, 0.06, 0.9)
+  -- the line being typed (its end, when it doesn't fit)
+  ui.rect(pass, 20, 16, w - 40, 56, 0, 0, 0, 0.6)
+  local text = hud.chatText
+  while text ~= '' and ui.textWidth(text, 30) > w - 80 do text = text:sub(2) end
+  while text ~= '' and bit.band(text:byte(1), 0xC0) == 0x80 do text = text:sub(2) end
+  local caret = math.floor(lovr.timer.getTime() * 2) % 2 == 0 and '_' or ''
+  ui.text(pass, (text == '' and caret == '' and 'Say something' or text .. caret), 34, 28, 30, 1, 1, 1, text == '' and 0.5 or 1)
+  local kw, kh, gap = 88, 70, 8
+  local x0, y0 = (w - (12 * kw + 11 * gap)) / 2, 90
+  for r, row in ipairs(ROWS) do
+    for c, k in ipairs(row) do
+      local label = shift and (UPPER[k] or k:upper()) or k
+      button(pass, list, x0 + (c - 1) * (kw + gap), y0 + (r - 1) * (kh + gap), kw, kh, label, false, function()
+        typeText(label)
+        shift = false
+      end)
+    end
+  end
+  local y = y0 + 4 * (kh + gap)
+  button(pass, list, x0, y, 2 * kw + gap, kh, 'Shift', shift, function() shift = not shift end)
+  button(pass, list, x0 + 2 * (kw + gap), y, 6 * kw + 5 * gap, kh, 'Space', false, function() typeText(' ') end)
+  button(pass, list, x0 + 8 * (kw + gap), y, 2 * kw + gap, kh, 'Erase', false, backspace)
+  button(pass, list, x0 + 10 * (kw + gap), y, 2 * kw + gap, kh, 'Send', false, function()
+    local t = hud.chatText:gsub('^%s+', ''):gsub('%s+$', '')
+    hud.chatText = ''
+    if t ~= '' then cl.say(t) end
+  end)
+  button(pass, list, x0, y + kh + gap, 3 * kw + 2 * gap, 56, 'Close', false, function() worldui.close(menus.keyboard) end)
+  kbButtons = list
+end
+menus.keyboard = worldui.new('keyboard', { w = 1200, h = 560, cursor = true, draw = drawKeyboard,
+  click = function(mx, my) clickList(kbButtons, mx, my) end,
+  onOpen = function() hud.vrTyping = true end, onClose = function() hud.vrTyping = false end })
 
 ---------------------------------------------------------------------------
 -- avatar picker

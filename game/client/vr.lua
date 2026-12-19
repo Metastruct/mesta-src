@@ -30,6 +30,10 @@ local origin = lovr.math.newMat4()  -- tracking space -> world
 local tmp = lovr.math.newMat4()
 local hands = {} -- device -> its own world matrix (the left and right hands are used in the same frame)
 local SNAP = math.rad(30)
+local snapTurn = con.var({ name = 'cl_vr_snapturn', default = 1, flags = { archive = true },
+  help = 'VR: the right stick turns in 30 degree steps (1) or smoothly (0, cl_vr_turnspeed degrees a second)' })
+local turnSpeed = con.var({ name = 'cl_vr_turnspeed', default = 120, min = 10, max = 720, flags = { archive = true },
+  help = 'VR: smooth turning speed in degrees a second (cl_vr_snapturn 0)' })
 local DEADZONE = 0.2
 local snapArmed = true
 -- room-scale anchor (tracking space x, z of the head as of the last two usercmds)
@@ -122,6 +126,9 @@ function vr.bodyPose(fx, fy, fz)
     p[b + 1], p[b + 2], p[b + 3] = x - fx, y - fy, z - fz
     p[b + 4], p[b + 5], p[b + 6], p[b + 7] = qx, qy, qz, qw
   end
+  local h = lovr.headset
+  p[22], p[23] = h.getAxis('hand/left', 'trigger') or 0, h.getAxis('hand/left', 'grip') or 0
+  p[24], p[25] = h.getAxis('hand/right', 'trigger') or 0, h.getAxis('hand/right', 'grip') or 0
   return p
 end
 
@@ -167,7 +174,9 @@ function vr.update(dt)
   local rsx, rsy = h.getAxis('hand/right', 'thumbstick')
   rsx = rsx or 0
   vr.stickY = rsy or 0
-  if snapArmed and math.abs(rsx) > 0.6 then
+  if not snapTurn:bool() then
+    if math.abs(rsx) > DEADZONE then vr.turn = vr.turn - math.rad(turnSpeed:num()) * rsx * dt end
+  elseif snapArmed and math.abs(rsx) > 0.6 then
     vr.turn = vr.turn - SNAP * (rsx > 0 and 1 or -1)
     snapArmed = false
   elseif math.abs(rsx) < 0.3 then

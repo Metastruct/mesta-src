@@ -453,6 +453,14 @@ if CLIENT then
         button(pass, list, x1 + 160 + (i - 1) * 110, y0 + 158, 100, 32, f, ts.fontVar:int() == i,
           { action = function() ts.fontVar:set(i) end })
       end
+      if ts.attachVar then
+        ui.text(pass, 'Click does:', x1, y0 + 224, 20, 1, 1, 1, 1)
+        local attach = ts.attachVar:bool()
+        button(pass, list, x1 + 160, y0 + 210, 200, 32, 'Place text', not attach, { action = function() ts.attachVar:set(0) end })
+        button(pass, list, x1 + 370, y0 + 210, 230, 32, 'Attach to a prop', attach, { action = function() ts.attachVar:set(1) end })
+        ui.text(pass, 'Attach: click a text, then the prop it should follow (or the world to detach it). Shift+click does the same.',
+          x1, y0 + 254, 16, 0.7, 0.7, 0.7, 1)
+      end
     else
       ui.text(pass, tool.name .. ' settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
       ui.text(pass, tool.help, x1, y0 + 8, 18, 0.9, 0.9, 0.9, 1)

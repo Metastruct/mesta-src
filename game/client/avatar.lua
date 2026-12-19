@@ -30,6 +30,23 @@ local BONES = {
   lHand = { 'mixamorig:LeftHand', 'J_Bip_L_Hand', 'LeftHand', 'leftHand', 'Hand_L' },
 }
 
+-- finger joints (VR finger curl): side (L/R), finger, joint 1..3 -> candidate node names
+local FINGER_NAMES = { thumb = { 'Thumb', 'Thumb' }, index = { 'Index', 'Index' }, middle = { 'Middle', 'Middle' },
+  ring = { 'Ring', 'Ring' }, little = { 'Pinky', 'Little' } }
+local UNITY_JOINTS = { 'Proximal', 'Intermediate', 'Distal' }
+local function fingerCandidates(side, finger, j)
+  local long = side == 'L' and 'Left' or 'Right'
+  local mix, vrm = FINGER_NAMES[finger][1], FINGER_NAMES[finger][2]
+  local unity = finger == 'little' and 'Little' or (finger:sub(1, 1):upper() .. finger:sub(2))
+  return {
+    'mixamorig:' .. long .. 'Hand' .. mix .. j,           -- Mixamo
+    'J_Bip_' .. side .. '_' .. vrm .. j,                   -- VRoid
+    long .. unity .. UNITY_JOINTS[j],                       -- VRM humanoid / Unity
+    mix .. '0' .. j .. '_' .. side,                         -- VRChat FBX style (Index01_L, as in the Toastacuga)
+    unity .. '_' .. UNITY_JOINTS[j] .. '_' .. side,
+  }
+end
+
 -- folders searched for player models: the game's own, then every addon's assets/avatars
 function avatar.dirs()
   local dirs = { 'assets/avatars' }
@@ -143,6 +160,27 @@ local function load(name)
   if e.rig.head then
     local _, hy = template:getNodePosition(e.rig.head, 'root')
     e.headHeight = hy * e.scale + e.footOffset
+  end
+  -- fingers: each finger's joints and the axis it curls around (rest pose, model space): across the finger, so the
+  -- tip moves toward the palm (down: the rest hand's palm faces down)
+  e.fingers = { l = {}, r = {} }
+  for _, side in ipairs({ 'L', 'R' }) do
+    for _, finger in ipairs({ 'thumb', 'index', 'middle', 'ring', 'little' }) do
+      local joints = {}
+      for j = 1, 3 do
+        for _, c in ipairs(fingerCandidates(side, finger, j)) do
+          if names[c] then joints[#joints + 1] = c break end
+        end
+      end
+      if #joints >= 2 then
+        local dir = (vec3(template:getNodePosition(joints[2], 'root')) - vec3(template:getNodePosition(joints[1], 'root'))):normalize()
+        local axis = dir:cross(vec3(0, -1, 0))
+        if axis:length() > 1e-4 then
+          axis = axis:normalize()
+          table.insert(e.fingers[side:lower()], { finger = finger, joints = joints, axis = { axis.x, axis.y, axis.z } })
+        end
+      end
+    end
   end
   e.handRest = {}
   for _, s in ipairs({ { 'l', 'lForeArm', 'lHand', -1 }, { 'r', 'rForeArm', 'rHand', 1 } }) do
@@ -322,11 +360,22 @@ function avatar.handPose(inst, baseMat)
 end
 
 -- the model's transform for a player standing at x, y, z facing yaw
+-- (inst.size: VR players' avatars are scaled to their height, see avatar.poseVR)
 function avatar.matrix(inst, x, y, z, yaw)
   local e = inst.e
+  local k = inst.size or 1
   -- yaw 0 looks toward -Z: a model authored facing +Z (forward 1) needs a half turn
   local turn = yaw + (e.forward == 1 and math.pi or 0)
-  return mat4(x, y + (e.footOffset or 0), z):rotate(turn, 0, 1, 0):scale(e.scale)
+  return mat4(x, y + (e.footOffset or 0) * k, z):rotate(turn, 0, 1, 0):scale(e.scale * k)
+end
+
+-- how tall a VR player is: the highest the headset has been above the feet, sinking slowly (2 mm a second) so a
+-- glitch doesn't stick. The avatar is scaled so its eyes are that high (0.6x - 1.4x). Call before avatar.matrix.
+function avatar.fitHeight(inst, pose, dt)
+  local e = inst.e
+  if not e.headHeight then return end
+  inst.tallest = math.max(pose[2], (inst.tallest or pose[2]) - dt * 0.002)
+  inst.size = math.max(0.6, math.min(1.4, inst.tallest / (e.headHeight + 0.08)))
 end
 
 function avatar.draw(pass, inst, x, y, z, yaw)
@@ -385,7 +434,8 @@ function avatar.poseVR(inst, base, pose, x, y, z, yaw)
   -- where the head bone (the top of the neck) is: a little below and behind the eyes
   local pivot = vec3(x + pose[1], y + pose[2], z + pose[3]) + headQ * vec3(0, -0.08, 0.09)
   if e.headHeight then
-    inst.vrDuck = math.max(0, math.min(1, (e.headHeight - (pivot.y - y)) / 0.45))
+    local k = inst.size or 1
+    inst.vrDuck = math.max(0, math.min(1, (e.headHeight * k - (pivot.y - y)) / (0.45 * k)))
   end
   if rig.head then
     local hp = base * vec3(model:getNodePosition(rig.head, 'root'))
@@ -407,6 +457,16 @@ function avatar.poseVR(inst, base, pose, x, y, z, yaw)
       reach(model, a, fa, hand, target, vec3(s[6] * 0.4, -1, -f * 0.5))
       local rest = e.handRest[s[1]]
       if rest then setRootQ(model, hand, turnQ:conjugate() * gq * rest:conjugate() * e.rest[s[5]].wq) end
+      -- fingers: the trigger curls the index finger, the grip the other three, the thumb follows either
+      local trigger, grip = pose[s[1] == 'l' and 22 or 24] or 0, pose[s[1] == 'l' and 23 or 25] or 0
+      local handDelta = rootQ(model, hand) * e.rest[s[5]].wq:conjugate()
+      for _, fg in ipairs(e.fingers[s[1]]) do
+        local amount = fg.finger == 'index' and trigger or (fg.finger == 'thumb' and math.max(trigger, grip) * 0.5 or grip)
+        local angle = 0.15 + amount * 1.25 -- a relaxed hand is a little curled
+        local ax = handDelta * vec3(fg.axis[1], fg.axis[2], fg.axis[3])
+        local q = quat(angle, ax.x, ax.y, ax.z)
+        for _, node in ipairs(fg.joints) do setRootQ(model, node, q * rootQ(model, node)) end
+      end
     end
   end
   return base

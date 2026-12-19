@@ -169,6 +169,8 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
   Claude Code in this repo; elsewhere: `claude mcp add mesta -- python -I X:/path/to/mesta-next/tools/mcp/mesta_mcp.py`.
   Each game listens on 127.0.0.1 (from TCP 27040) with a random token that only your user account can read;
   `+debugport 0` turns it off, and deleting the addon folder removes it.
+- Machine-specific notes for agents (local LLM, MCP targets, server access) can go in `agents_local.md` in the repo
+  root; it is gitignored, so each developer keeps their own.
 
 ## Deployment (public test server)
 
@@ -283,19 +285,23 @@ Priority: keep multiplayer solid first.
   position). Aim: cmd yaw/pitch are the right hand's direction and `aimx/y/z` its offset from the eye
   (`pm.aimOrigin`: shots, traces, pickup, tool beams); `view.camera()` returns the hand in VR, so addons' aim rays
   follow it, and chui panels take `chui.aimRay` (the laser). Body: each usercmd carries the head and both grip poses
-  (`cmd.pose`, `proto.writePose`, 42 bytes, protocol 9); snapshots relay them (`PF_VR`), and `avatar.poseVR` turns the
+  and how far each trigger and grip is pulled (`cmd.pose`, `proto.writePose`, 46 bytes, protocol 10); snapshots relay
+  them (`PF_VR`), and `avatar.poseVR` turns the
   body toward the head, sets the head bone, bends the arms to the hands (two-bone IK, elbows down and back) and lowers
-  the hips when the headset is below the model's head. Your own first-person body is a second copy of the model with
+  the hips when the headset is below the model's head, and curls the fingers (trigger: index, grip: the others; the
+  curl axis is across each finger in the rest pose). `avatar.fitHeight` scales the model to the player's height (the
+  highest the headset has been, sinking 2 mm/s). Your own first-person body is a second copy of the model with
   its head scaled away (one model draws one pose per frame); the full one casts the shadow and shows in mirrors.
-  Pinned world panels (`follow`) carry the wrist chat. Still missing:
-  - finger curl from the controllers' trigger/grip, full-body tracking, height calibration;
+  Pinned world panels (`follow`) carry the wrist chat; the keyboard panel types into `hud.chatText` (and sets
+  `hud.vrTyping`, so live chat bubbles show it). Still missing:
+  - full-body tracking, finger tracking (Index knuckles' per-finger curl), eye height when seated;
   - UI in the world: the main menu (`client/menus.lua`), the tool menu and the scoreboard are world panels
     (`client/worldui.lua`: a 2D `ui` drawing rendered into a texture, placed in front of you, pointed at with the
-    mouse/crosshair or the VR laser, `ui.mouse()` gives the pointer). Still flat: HUD, chat typing, console,
+    mouse/crosshair or the VR laser, `ui.mouse()` gives the pointer). Still flat: HUD, console,
     the weapon selector;
   - the mirror renders one reflection per view (a layered texture: in VR one per eye); the camera weapon
     photographs through the desktop camera;
-  - comfort: smooth turning option, vignette while moving, seated mode;
+  - comfort: vignette while moving, seated mode;
   - frame rate: VR needs a steady 72-120 fps in stereo, so check the mirror, shadows and fireflies on a headset.
 
 Far future:

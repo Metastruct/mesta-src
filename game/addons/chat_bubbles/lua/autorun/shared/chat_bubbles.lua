@@ -117,7 +117,7 @@ elseif CLIENT then
   local sentOpen, sentText, sentAt = false, '', 0
   hook.Add('Think', 'chat_bubbles', function()
     if cl.state ~= 'connected' then sentOpen, sentText = false, '' return end
-    local open = hud.chatOpen and true or false
+    local open = (hud.chatOpen or hud.vrTyping) and true or false -- vrTyping: the VR keyboard (client/menus.lua)
     local text = (open and live:bool()) and hud.chatText:sub(1, 120) or ''
     local now = lovr.timer.getTime()
     if open ~= sentOpen or (text ~= sentText and now - sentAt >= 0.1) then

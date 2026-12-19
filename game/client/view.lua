@@ -710,6 +710,7 @@ function view.draw(pass, dt)
         local hy = math.atan2(-f.x, -f.z)
         p.bodyYaw = p.bodyYaw and util.lerpAngle(p.bodyYaw, hy, math.min(1, dt * 5)) or hy
         bodyYaw = p.bodyYaw
+        if p.avatar then avatar.fitHeight(p.avatar, pose, dt) end
       end
       do
         -- standing on a physics prop sounds like stone, otherwise the level's surface
@@ -736,6 +737,7 @@ function view.draw(pass, dt)
           p.shadowDrawn = true
           if not p.fpAvatar then p.fpAvatar = avatar.new(p.model) end
           local fp = p.fpAvatar
+          fp.size = p.avatar.size
           avatar.animate(fp, dt, speed, onground, pitch, nil, ducked, true)
           local fm = avatar.poseVR(fp, avatar.matrix(fp, x, y, z, bodyYaw), pose, x, y, z, bodyYaw)
           avatar.hideHead(fp)

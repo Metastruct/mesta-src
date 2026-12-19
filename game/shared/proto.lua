@@ -3,7 +3,7 @@ local buf = require 'lib.buf'
 
 local proto = {}
 
-proto.VERSION = 9
+proto.VERSION = 10
 proto.DEFAULT_PORT = 27016
 
 -- enet channels
@@ -71,15 +71,17 @@ proto.PROP_GHOST = 16   -- touches nothing, floats (text screens, mirrors): serv
 --   aimx, aimy, aimz (where shots and use start, relative to the eye: the hand holding the gun),
 --   pose (the head and both hands for the avatar, proto.writePose)
 
--- VR body pose: 21 numbers, the head, the left hand and the right hand, each a position relative to the player's feet
--- (world axes, meters) and a world orientation quaternion (x, y, z, w). 42 bytes.
-proto.POSE_SIZE = 21
+-- VR body pose: 25 numbers, the head, the left hand and the right hand, each a position relative to the player's feet
+-- (world axes, meters) and a world orientation quaternion (x, y, z, w), then how far the left trigger, left grip,
+-- right trigger and right grip are pulled (0..1, for the fingers). 46 bytes.
+proto.POSE_SIZE = 25
 function proto.writePose(w, pose)
   for i = 0, 2 do
     local b = i * 7
     w:fx16(pose[b + 1], 1000):fx16(pose[b + 2], 1000):fx16(pose[b + 3], 1000)
     w:fx16(pose[b + 4], 32767):fx16(pose[b + 5], 32767):fx16(pose[b + 6], 32767):fx16(pose[b + 7], 32767)
   end
+  for i = 22, 25 do w:u8(math.max(0, math.min(255, math.floor((pose[i] or 0) * 255 + .5)))) end
 end
 
 function proto.readPose(r)
@@ -89,6 +91,7 @@ function proto.readPose(r)
     pose[b + 1], pose[b + 2], pose[b + 3] = r:fx16(1000), r:fx16(1000), r:fx16(1000)
     pose[b + 4], pose[b + 5], pose[b + 6], pose[b + 7] = r:fx16(32767), r:fx16(32767), r:fx16(32767), r:fx16(32767)
   end
+  for i = 22, 25 do pose[i] = r:u8() / 255 end
   return pose
 end
 

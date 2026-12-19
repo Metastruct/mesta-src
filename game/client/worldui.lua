@@ -29,7 +29,7 @@ function worldui.new(name, opts)
   local s = {
     name = name, w = opts.w or 1400, h = opts.h or 860, draw = opts.draw, click = opts.click, cursor = opts.cursor,
     scroll = opts.scroll, -- function(pixels): the VR right stick's up/down while pointing at the panel
-    onClose = opts.onClose, open = false, pose = lovr.math.newMat4(), placed = false, width = WIDTH_VR,
+    onOpen = opts.onOpen, onClose = opts.onClose, open = false, pose = lovr.math.newMat4(), placed = false, width = WIDTH_VR,
     pinned = opts.pinned, follow = opts.follow,
   }
   worldui.screens[name] = s
@@ -52,6 +52,7 @@ function worldui.open(s, at)
   if s.open then return end
   s.open, s.placed = true, false
   if at and at.placed then s.pose:set(at.pose) s.width = at.width s.placed = true end -- open where another one was
+  if s.onOpen then s.onOpen() end
   updateMouseMode()
 end
 

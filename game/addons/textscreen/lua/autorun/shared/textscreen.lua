@@ -5,7 +5,8 @@
 --   !sign <text>   in chat: put a text right in front of you (your Text tool's size and font)
 --   Shift+click a text with the Text tool, then Shift+click a prop: the text follows that prop (parented, no
 --   weld: it doesn't change the prop's physics). Shift+click a text and then the world (or the same text) to
---   detach it. Picking the text up detaches it too.
+--   detach it. Picking the text up detaches it too. Instead of holding Shift, the tool menu's "Click does: Attach to
+--   a prop" (textscreen_attach 1) makes plain clicks do this (no Shift in VR).
 --
 -- Tool settings (client): `!text <words>` in chat or `textscreen_text <words>` sets the text ("\n" starts a new
 -- line), the tool menu sets the size (line height in meters) and the font (sans or mono).
@@ -13,7 +14,7 @@
 --
 -- Net: textscreen_set (server -> clients) u16 prop id, string text ('' = gone), float size, u8 font;
 --      textscreen_full (server -> joiner) u16 count, then textscreen_set's fields x n;
---      textscreen_settings (client -> server) string text, float size, u8 font
+--      textscreen_settings (client -> server) string text, float size, u8 font, u8 attach (1: clicks attach)
 local textscreen = {}
 _G.textscreen = textscreen
 
@@ -95,6 +96,7 @@ if SERVER then
     s.size = clampSize(net.ReadFloat())
     local f = net.ReadUInt(8)
     s.font = textscreen.FONTS[f] and f or 1
+    s.attach = net.ReadUInt(8) == 1
   end)
   hook.Add('PlayerDisconnected', 'textscreen', function(p) settings[p.id] = nil end)
 
@@ -160,7 +162,7 @@ if SERVER then
   -- Returns the new prop (for undo) or nil, error
   function textscreen.toolClick(p, hit, primary, sv, cmd)
     local s = settingsOf(p)
-    local shift = cmd and bit.band(cmd.buttons or 0, proto.IN_SPEED) ~= 0
+    local shift = (cmd and bit.band(cmd.buttons or 0, proto.IN_SPEED) ~= 0) or s.attach
     if shift and primary then
       local pick = s.parentPick
       if pick and (pick.removed or not textscreen.screens[pick.id]) then pick = nil end
@@ -237,16 +239,19 @@ elseif CLIENT then
     flags = { archive = true }, help = 'Text tool: line height in meters' })
   local fontVar = con.var({ name = 'textscreen_font', default = 1, min = 1, max = #textscreen.FONTS, flags = { archive = true },
     help = 'Text tool font: 1 sans, 2 mono' })
+  local attachVar = con.var({ name = 'textscreen_attach', default = 0, min = 0, max = 1, flags = { archive = true },
+    help = 'Text tool: 1 = a click attaches a text to a prop (like Shift+click), 0 = a click places text' })
 
   function textscreen.sendSettings()
     net.Start('textscreen_settings')
     net.WriteString(textVar.value)
     net.WriteFloat(sizeVar:num())
     net.WriteUInt(fontVar:int(), 8)
+    net.WriteUInt(attachVar:bool() and 1 or 0, 8)
     net.SendToServer()
   end
-  textscreen.textVar, textscreen.sizeVar, textscreen.fontVar = textVar, sizeVar, fontVar
-  for _, v in ipairs({ textVar, sizeVar, fontVar }) do
+  textscreen.textVar, textscreen.sizeVar, textscreen.fontVar, textscreen.attachVar = textVar, sizeVar, fontVar, attachVar
+  for _, v in ipairs({ textVar, sizeVar, fontVar, attachVar }) do
     local old = v.onchange
     v.onchange = function(...) if old then old(...) end if cl.state == 'connected' then textscreen.sendSettings() end end
   end

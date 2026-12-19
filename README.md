@@ -87,7 +87,8 @@ Tool Gun (slot 6, after the camera; hold Q to pick a tool): Remover (removes pro
 and then the world; right click unwelds), No Collide (click two props so they pass through each other; right click undoes),
 Measure (hold Mouse1 on one spot and drag to another: the distance, also split into horizontal and height; right click clears;
 only you see it), Text (click places floating text that touches nothing and the physics gun moves; right click restyles
-one; Shift+click a text and then a prop to make it follow that prop, then the world to detach it; `!text <words>` in chat
+one; Shift+click a text and then a prop to make it follow that prop, then the world to detach it, or set "Click does:
+Attach to a prop" in the menu to do it without Shift; `!text <words>` in chat
 sets the text, `\n` starts a new line; the menu sets size and font, sans or mono; `game/addons/textscreen`).
 `!sign <text>` in chat puts a text right in front of you without the tool gun.
 A mirror stands by the campfire (`game/addons/mirror`, also in the spawn list): E makes it reflect for you only (E again
@@ -126,7 +127,8 @@ Start the game with `--vr` (Windows: `mesta.bat --vr`; Linux:
 `build/bin/lovr game --vr`). It uses your OpenXR runtime (SteamVR, Oculus, Windows Mixed Reality, ...). Without a
 headset it falls back to a simulated one; `--vr-sim` always uses the simulator (the mouse turns the head).
 
-- Left stick: walk (where you look), click to run. Right stick: snap turn.
+- Left stick: walk (where you look), click to run. Right stick: snap turn (or smooth: "Turning" in the main menu,
+  `cl_vr_snapturn 0`, `cl_vr_turnspeed`).
 - Right trigger: shoot / attack. Left trigger: secondary attack. Right grip: use (E). A: jump. B: reload.
   Y (or the menu button on the left controller): main menu. X: flashlight. On Valve Index controllers, which have
   A and B on both hands: left B opens the main menu, left A is the flashlight.
@@ -134,9 +136,11 @@ headset it falls back to a simulated one; `--vr-sim` always uses the simulator (
   radio's or the weather station's panel and press the trigger (or grip) to press a button.
 - Walking around your room walks your player too; walls stop you (the view is pushed back).
 - Your avatar follows your head and hands: others (and you, in a mirror) see it look where you look and reach where
-  your hands are. In the headset you see your own body without its head.
+  your hands are, and its fingers curl as you pull the trigger (index finger) and grip (the rest). It is scaled to your
+  height (the highest your headset has been). In the headset you see your own body without its head.
 - The chat shows on the back of your left wrist: look at it like a watch ("Chat on wrist" in the main menu turns it
-  off and on, `cl_vr_wristchat`). The HUD and console show only on the desktop window; the keyboard still works.
+  off and on, `cl_vr_wristchat`). "Type chat" in the main menu opens a keyboard: point at keys and pull the trigger,
+  Send sends and keeps it open. The HUD and console show only on the desktop window; a real keyboard still works.
 - The menus (main menu, tool menu, player list) are panels in the world: point with the laser, press with the
   trigger, scroll the prop list with the right stick up/down. Y closes them.
 - The mirror reflects for each eye separately.

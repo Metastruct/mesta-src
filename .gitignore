@@ -4,3 +4,4 @@ shot.png
 __pycache__/
 game/cfg/server.cfg
 game/BUILD
+agents_local.md
