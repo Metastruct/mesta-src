@@ -30,6 +30,7 @@ local fpsMax = con.var({ name = 'fps_max', default = 300, flags = { archive = tr
 
 con.luaenv = setmetatable({ cl = cl, con = con, view = view, hud = hud }, { __index = _G })
 require 'client.admin'
+require 'client.notify'
 
 local CONFIG = 'config.cfg'
 

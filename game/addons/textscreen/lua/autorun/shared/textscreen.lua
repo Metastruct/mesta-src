@@ -5,8 +5,9 @@
 --   !sign <text>   in chat: put a text right in front of you (your Text tool's size and font)
 --   Shift+click a text with the Text tool, then Shift+click a prop: the text follows that prop (parented, no
 --   weld: it doesn't change the prop's physics). Shift+click a text and then the world (or the same text) to
---   detach it. Picking the text up detaches it too. Instead of holding Shift, the tool menu's "Click does: Attach to
---   a prop" (textscreen_attach 1) makes plain clicks do this (no Shift in VR).
+--   detach it. Picking the text up detaches it too. Shift+click a prop (not a text) puts a new text flat on the face
+--   you clicked, already following the prop. Instead of holding Shift, the tool menu's "Click does: Attach to a prop"
+--   (textscreen_attach 1) makes plain clicks do this (no Shift in VR).
 --
 -- Tool settings (client): `!text <words>` in chat or `textscreen_text <words>` sets the text ("\n" starts a new
 -- line), the tool menu sets the size (line height in meters) and the font (sans or mono).
@@ -170,6 +171,21 @@ if SERVER then
         if hit.prop and textscreen.screens[hit.prop.id] then
           s.parentPick = hit.prop
           sv.msgPrint(p, 'Now Shift+click the prop it should follow (or the world to detach it)')
+          return
+        elseif hit.prop and not hit.prop.removed then
+          -- a prop: a new text flat on the face you clicked, following the prop
+          local _, _, depth = textscreen.dims(s.text, s.size, s.font)
+          local nx, ny, nz = hit.nx or 0, hit.ny or 1, hit.nz or 0
+          local off = depth / 2 + 0.004
+          local pr, err = textscreen.spawn(p, hit.x + nx * off, hit.y + ny * off, hit.z + nz * off, p.yaw, s.text, s.size, s.font)
+          if not pr then return nil, err end
+          if p.tool and p.tool.undo then table.remove(p.tool.undo) end -- the toolgun adds it to undo itself
+          -- the text's front (+Z) along the face's normal; lying on a top face it reads from where you stand
+          local yaw = math.abs(ny) > 0.95 and (p.yaw or 0) or math.atan2(nx, nz)
+          local a, ax, ay, az = (quat(yaw, 0, 1, 0) * quat(-math.asin(math.max(-1, math.min(1, ny))), 1, 0, 0)):toangleaxis()
+          pr.collider:setOrientation(a, ax, ay, az)
+          textscreen.parent(pr, hit.prop)
+          return pr
         end
         return
       end

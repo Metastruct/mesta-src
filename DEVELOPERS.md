@@ -299,9 +299,9 @@ Priority: keep multiplayer solid first.
   `hud.vrTyping`, so live chat bubbles show it). Still missing:
   - full-body tracking, finger spread and twist (only curl is sent), eye height when seated;
   - UI in the world: the main menu (`client/menus.lua`), the tool menu and the scoreboard are world panels
-    (`client/worldui.lua`: a 2D `ui` drawing rendered into a texture, placed in front of you, pointed at with the
-    mouse/crosshair or the VR laser, `ui.mouse()` gives the pointer). Still flat: HUD, console,
-    the weapon selector;
+    (`client/worldui.lua`: a 2D `ui` drawing rendered into a texture, placed in front of you where it stays,
+    pointed at with the crosshair or the VR laser, `ui.mouse()` gives the pointer). Still flat: HUD (with the
+    notifications, `client/notify.lua`, sent by `sv.notify(p, text, kind)`), console, the weapon selector;
   - the mirror renders one reflection per view (a layered texture: in VR one per eye); the camera weapon
     photographs through the desktop camera;
   - comfort: vignette while moving, seated mode;

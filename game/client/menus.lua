@@ -14,6 +14,7 @@ local weapons = require 'shared.weapons'
 local avatar = require 'client.avatar'
 local anims = require 'client.anims'
 local hud = require 'client.hud'
+local notify = require 'client.notify'
 
 local menus = {}
 
@@ -29,7 +30,7 @@ end
 
 local function clickList(list, mx, my)
   for _, b in ipairs(list) do
-    if mx >= b.x and mx <= b.x + b.w and my >= b.y and my <= b.y + b.h then b.fn() return true end
+    if mx >= b.x and mx <= b.x + b.w and my >= b.y and my <= b.y + b.h then notify.click() b.fn() return true end
   end
 end
 

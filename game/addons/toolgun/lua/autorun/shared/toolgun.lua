@@ -82,17 +82,28 @@ if SERVER then
     t.weldFirst, t.nocollideFirst = nil, nil
   end)
 
+  -- what a prop is called in notifications ("Undone: Crate")
+  local function propName(pr)
+    if textscreen and textscreen.screens[pr.id] then
+      local text = textscreen.screens[pr.id].text:gsub('\n', ' ')
+      return 'Text "' .. (#text > 24 and text:sub(1, 22) .. '..' or text) .. '"'
+    end
+    return pr.printName or (pr.kind and (pr.kind:gsub('^%l', string.upper))) or 'Prop'
+  end
+  toolgun.propName = propName
+
   local function undo(p)
     local t = toolOf(p)
     while #t.undo > 0 do
       local pr = table.remove(t.undo)
       if not pr.removed then
+        local name = propName(pr)
         SV.removeProp(pr)
-        SV.msgPrint(p, 'Undone prop')
+        SV.notify(p, 'Undone: ' .. name, 'undo')
         return
       end
     end
-    SV.msgPrint(p, 'Nothing to undo')
+    SV.notify(p, 'Nothing to undo', 'error')
   end
   net.Receive('toolgun_undo', function(len, p) undo(p) end)
 
@@ -118,7 +129,9 @@ if SERVER then
       if hit.player then
         sv.damage(hit.player, p, 1000)
       elseif hit.prop then
+        local name = propName(hit.prop)
         sv.removeProp(hit.prop)
+        sv.notify(p, 'Removed: ' .. name, 'cleanup')
       end
 
     elseif t.mode == 'spawn' and primary then
@@ -129,12 +142,13 @@ if SERVER then
       local pr, err = sv.spawnProp(def.kind, def.size, x, y, z, { owner = p, model = model })
       -- models face the player who spawned them
       if pr and model then pr.collider:setOrientation(p.yaw or 0, 0, 1, 0) end
-      if pr then hook.Run('PropSpawned', pr, def, p) end
       if pr then
+        pr.printName = def.name
+        hook.Run('PropSpawned', pr, def, p)
         t.undo[#t.undo + 1] = pr
         if #t.undo > 50 then table.remove(t.undo, 1) end
       else
-        sv.msgPrint(p, err)
+        sv.notify(p, err, 'error')
       end
 
     elseif t.mode == 'text' and textscreen then
@@ -143,7 +157,7 @@ if SERVER then
         t.undo[#t.undo + 1] = pr
         if #t.undo > 50 then table.remove(t.undo, 1) end
       elseif err then
-        sv.msgPrint(p, err)
+        sv.notify(p, err, 'error')
       end
 
     elseif t.mode == 'weld' then
@@ -223,6 +237,7 @@ if CLIENT then
 
   local function choose(b)
     menu.used = true
+    require('client.notify').click()
     if b.action then return b.action() end -- a setting button (doesn't change the tool)
     if b.tool then state.mode = b.tool end
     if b.prop then state.prop = b.prop state.mode = 'spawn' end

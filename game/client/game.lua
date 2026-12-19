@@ -235,7 +235,12 @@ handlers[proto.S_CHAT] = function(r)
   con.printf('%s: %s', name, text)
 end
 
-handlers[proto.S_PRINT] = function(r) con.print(r:str()) end
+-- the server's messages to you: one-liners also show as a notification (client/notify.lua), longer ones (rcon
+-- output and the like) only in the console
+handlers[proto.S_PRINT] = function(r)
+  local text = r:str()
+  if #text <= 120 and not text:find('\n') then require('client.notify').add(text, 'hint') else con.print(text) end
+end
 
 -- net library (shared/net.lua)
 handlers[proto.S_NETSTRINGS] = function(r)

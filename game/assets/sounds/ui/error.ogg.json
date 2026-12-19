@@ -1,0 +1,9 @@
+{
+  "title": "error (UI sound)",
+  "author": "mesta project (synthesized by tools/gen_ui_sounds.py)",
+  "source_url": "https://github.com/Metastruct/mesta-src",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "derived_from": "tools/gen_ui_sounds.py, candidate error_low",
+  "modifications": "Generated from sine waves and noise; no recorded samples. OGG Vorbis q5."
+}

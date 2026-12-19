@@ -123,10 +123,11 @@ end
 ---------------------------------------------------------------------------
 function view.addTracer(ox, oy, oz, tx, ty, tz, hit, mine)
   table.insert(cl.effects, { kind = 'tracer', t = 0, life = 0.12, ox = ox, oy = oy, oz = oz, tx = tx, ty = ty, tz = tz })
-  if hit == 1 then view.addDecal(ox, oy, oz, tx, ty, tz) end
+  if hit == 1 then view.addDecal(ox, oy, oz, tx, ty, tz)
+  elseif hit == 3 then view.addDecal(ox, oy, oz, tx, ty, tz, 'tool') end -- the Tool Gun: a short-lived glowing mark
 end
 
--- bullet holes: a dark spot on the surface a shot hit. On a prop it is stored in the prop's own frame
+-- bullet holes: a dark spot on the surface a shot hit (style 'tool': a glowing ring that fades in a few seconds). On a prop it is stored in the prop's own frame
 -- (from its client collider, which has the newest pose) and drawn on the prop's interpolated pose.
 local r_decals = con.var({ name = 'r_decals', default = 128, min = 0, max = 1024, flags = { archive = true }, help = 'Max bullet hole decals (0 = off)' })
 local DECAL_LIFE, DECAL_FADE = 40, 5
@@ -140,7 +141,7 @@ local function facing(nx, ny, nz)
   return math.atan2(len, nz), ax / len, ay / len, 0
 end
 
-function view.addDecal(ox, oy, oz, tx, ty, tz)
+function view.addDecal(ox, oy, oz, tx, ty, tz, style)
   local max = r_decals:int()
   if max <= 0 or not cl.world then return end
   local dx, dy, dz = tx - ox, ty - oy, tz - oz
@@ -155,7 +156,8 @@ function view.addDecal(ox, oy, oz, tx, ty, tz)
   if nl < 1e-6 then return end
   nx, ny, nz = nx / nl, ny / nl, nz / nl
   if nx * dx + ny * dy + nz * dz > 0 then nx, ny, nz = -nx, -ny, -nz end -- face the shooter
-  local d = { t = 0, size = 0.028 + lovr.math.random() * 0.012, spin = lovr.math.random() * math.pi * 2 }
+  local d = { t = 0, size = 0.028 + lovr.math.random() * 0.012, spin = lovr.math.random() * math.pi * 2,
+    style = style, life = style == 'tool' and 2.5 or DECAL_LIFE, fade = style == 'tool' and 1.5 or DECAL_FADE }
   local pr = c:getUserData()
   if type(pr) == 'table' and pr.id and cl.props[pr.id] == pr then
     d.prop = pr
@@ -172,6 +174,15 @@ local function drawDecal(pass, d, a)
   local off = 0.004
   local x, y, z = d.x + d.nx * off, d.y + d.ny * off, d.z + d.nz * off
   local m = mat4(x, y, z):rotate(d.angle, d.ax, d.ay, d.az):rotate(d.spin, 0, 0, 1)
+  if d.style == 'tool' then
+    local grow = math.min(1, d.t / 0.2)
+    pass:setColor(0.35, 0.8, 1, 0.35 * a)
+    pass:circle(mat4(m):scale(0.03 + 0.05 * grow))
+    pass:setColor(0.6, 0.95, 1, 0.95 * a)
+    pass:circle(mat4(m):translate(0, 0, 0.0005):scale(0.012))
+    pass:circle(mat4(m):translate(0, 0, 0.0005):scale(0.04 + 0.08 * grow), 'line')
+    return
+  end
   pass:setColor(0.05, 0.045, 0.04, 0.55 * a)
   pass:circle(mat4(m):scale(d.size * 1.8))
   pass:setColor(0.01, 0.01, 0.01, 0.95 * a)
@@ -186,10 +197,10 @@ local function drawDecals(pass, dt)
     local d = view.decals[i]
     d.t = d.t + dt
     local pr = d.prop
-    if d.t > DECAL_LIFE or (pr and cl.props[pr.id] ~= pr) then
+    if d.t > d.life or (pr and cl.props[pr.id] ~= pr) then
       table.remove(view.decals, i)
     else
-      local a = math.min(1, (DECAL_LIFE - d.t) / DECAL_FADE)
+      local a = math.min(1, (d.life - d.t) / d.fade)
       if pr then
         if pr.rx then
           pass:push()

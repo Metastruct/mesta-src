@@ -1079,6 +1079,7 @@ con.cmd('say', function(args, rest) serverSay(con.unquote(rest)) end, 'Chat as t
 
 -- for server addons
 sv.send, sv.broadcast, sv.msgPrint, sv.chatAll = send, broadcast, msgPrint, chatAll
+sv.notify = require 'server.notify' -- sv.notify(p, text, kind): a notification at the bottom right of their HUD
 sv.damage, sv.spawnPlayer, sv.findPlayer, sv.positionAt = damage, spawnPlayer, findPlayer, positionAt
 
 con.cmd('kick', function(args)

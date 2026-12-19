@@ -1,11 +1,14 @@
 # Builds mesta (LÖVR + game) for Windows, runs the headless tests, and publishes the ready-to-run download as the
-# rolling "nightly" prerelease on pushes to the main branches. The Linux jobs (server + tests, client) are switched
+# rolling "nightly" prerelease. To save CI minutes it runs only when started by hand (Actions > Build > Run workflow)
+# or when a push makes the old download incompatible: proto.VERSION in game/shared/proto.lua changed, or the engine
+# (engine/lovr, engine/patches) did. Game-only changes reach players through the server's file downloads anyway. The Linux jobs (server + tests, client) are switched
 # off to save CI minutes: delete their `if: false` lines (and add them back to the nightly's `needs`) to turn them on.
 name: Build
 
 on:
   push:
-  pull_request:
+    branches: [next, main]
+    paths: [game/shared/proto.lua, engine/**]
   workflow_dispatch:
 
 concurrency:
@@ -17,6 +20,28 @@ permissions:
   contents: read
 
 jobs:
+  check:
+    name: Needs a new build?
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - id: check
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          build=true
+          if [ "${{ github.event_name }}" = push ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            old=$(git show "$BEFORE:game/shared/proto.lua" | grep -m1 'VERSION =' || true)
+            new=$(grep -m1 'VERSION =' game/shared/proto.lua || true)
+            if [ "$old" = "$new" ] && git diff --quiet "$BEFORE" HEAD -- engine; then build=false; fi
+            echo "protocol: '$old' -> '$new'"
+          fi
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+
   server:
     name: Linux server + tests
     if: false # off: saves CI minutes (see the top of this file)
@@ -45,6 +70,8 @@ jobs:
 
   windows:
     name: Windows client
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
@@ -121,7 +148,7 @@ jobs:
   nightly:
     name: Publish nightly
     needs: [windows]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/next' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/next' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: ubuntu-latest
     permissions:
       contents: write
