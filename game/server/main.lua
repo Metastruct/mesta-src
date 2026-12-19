@@ -627,6 +627,7 @@ local function runCmd(p, cmd, dt)
   if w then p.weapon = cmd.weapon end
   p.yaw, p.pitch = cmd.yaw, util.clamp(cmd.pitch, -1.55, 1.55)
   p.aimx, p.aimy, p.aimz = cmd.aimx, cmd.aimy, cmd.aimz -- VR: shots and use start at the hand (pm.aimOrigin)
+  p.pose = cmd.pose -- VR: head and hands, passed on to everyone for the avatar (fixed point off the wire: bounded)
   p.buttons = cmd.buttons
   p.simTime = p.simTime + dt
 
@@ -931,7 +932,7 @@ local function writeSnapshot(w, p)
     if o.ready then
       local os = o.state
       local flags = (os.onground and proto.PF_ONGROUND or 0) + (os.dead and proto.PF_DEAD or 0) + (sv.time < o.voiceUntil and proto.PF_TALKING or 0)
-        + (os.ducked and proto.PF_DUCKED or 0)
+        + (os.ducked and proto.PF_DUCKED or 0) + (o.pose and proto.PF_VR or 0)
       w:u16(o.id):f32(os.x):f32(os.y):f32(os.z)
       w:fx16(os.vx, 100):fx16(os.vy, 100):fx16(os.vz, 100)
       w:angle(o.yaw or 0):fx16(o.pitch or 0, 10000)
@@ -939,6 +940,7 @@ local function writeSnapshot(w, p)
       w:u16(o.kills):u16(o.deaths)
       w:u16(math.min(65535, math.floor((o.peer:round_trip_time() or 0))))
       w:u16(o.held and o.held.prop.id or 0):u8(o.held and o.held.mode == 'physgun' and 1 or 0)
+      if o.pose then proto.writePose(w, o.pose) end
     end
   end
   w:u16(#sv.props)

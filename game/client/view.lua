@@ -493,11 +493,14 @@ end
 local function drawVRHands(pass)
   local vr = view.vr
   pass:setColor(0.9, 0.75, 0.6)
+  -- balls for hands unless your avatar's own hands were drawn
+  local balls = not view.vrBodyDrawn
+  view.vrBodyDrawn = false
   local left = vr.handMatrix('hand/left')
-  if left then pass:sphere(mat4(left):scale(0.035)) end
+  if left and balls then pass:sphere(mat4(left):scale(0.035)) end
   local right = vr.handMatrix('hand/right')
   if not right then return end
-  pass:sphere(mat4(right):scale(0.035))
+  if balls then pass:sphere(mat4(right):scale(0.035)) end
   local w = weapons.byId[cl.weapon]
   if not cl.dead and w and w.name ~= 'hands' and not w.noviewmodel then
     pass:setColor(1, 1, 1)
@@ -697,6 +700,17 @@ function view.draw(pass, dt)
       end
       local wdef = weapons.byId[isMe and cl.weapon or (p.weapon or 1)]
       local dead = isMe and cl.dead or p.dead
+      -- VR players: the head and hands pose the avatar, and the body turns toward where the head looks
+      local pose
+      if isMe then pose = view.vr and view.vr.enabled and view.vr.bodyPose(x, y, z) or nil
+      else pose = snap and snap.pose end
+      local bodyYaw = yaw
+      if pose then
+        local f = quat.pack(pose[4], pose[5], pose[6], pose[7]) * vec3(0, 0, -1)
+        local hy = math.atan2(-f.x, -f.z)
+        p.bodyYaw = p.bodyYaw and util.lerpAngle(p.bodyYaw, hy, math.min(1, dt * 5)) or hy
+        bodyYaw = p.bodyYaw
+      end
       do
         -- standing on a physics prop sounds like stone, otherwise the level's surface
         local surface = cl.level and cl.level.def and cl.level.def.surface or 'sand'
@@ -709,11 +723,25 @@ function view.draw(pass, dt)
       local shadowOnly = not visible and isMe and (shadowSelf:bool() or view.wantSelf) and p.avatar ~= nil
       if (visible or shadowOnly) and p.avatar then
         local ducked = (isMe and cl.pred and cl.pred.ducked) or (not isMe and p.ducked)
-        avatar.animate(p.avatar, dt, speed, onground, pitch, wdef and wdef.holdtype, ducked)
+        avatar.animate(p.avatar, dt, speed, onground, pitch, wdef and wdef.holdtype, ducked, pose ~= nil and not dead)
         local talk = isMe and (voice.transmitting and voice.level or 0) or voice.speakerLevel(id)
         avatar.face(p.avatar, dt, talk, dead)
         local base
-        if shadowOnly then
+        if shadowOnly and pose and not dead then
+          -- VR, first person: the whole body for the shadow and mirrors, and in the headset the same body without
+          -- its head (a second copy of the model: one model draws with one pose per frame)
+          local m = avatar.poseVR(p.avatar, avatar.matrix(p.avatar, x, y, z, bodyYaw), pose, x, y, z, bodyYaw)
+          p.shadowM = p.shadowM or mat4()
+          p.shadowM:set(m)
+          p.shadowDrawn = true
+          if not p.fpAvatar then p.fpAvatar = avatar.new(p.model) end
+          local fp = p.fpAvatar
+          avatar.animate(fp, dt, speed, onground, pitch, nil, ducked, true)
+          local fm = avatar.poseVR(fp, avatar.matrix(fp, x, y, z, bodyYaw), pose, x, y, z, bodyYaw)
+          avatar.hideHead(fp)
+          pass:draw(fp.model, fm)
+          view.vrBodyDrawn = fp.e.rig.rHand ~= nil
+        elseif shadowOnly then
           local e = p.avatar.e
           p.shadowM = p.shadowM or mat4()
           p.shadowM:identity():translate(x, y + (e.footOffset or 0), z):rotate(yaw + (e.forward == 1 and math.pi or 0), 0, 1, 0):scale(e.scale)
@@ -727,7 +755,12 @@ function view.draw(pass, dt)
           p.shadowM:set(m)
           p.shadowDrawn = true
         else
-          base = avatar.draw(pass, p.avatar, x, y, z, yaw)
+          if pose then
+            base = avatar.poseVR(p.avatar, avatar.matrix(p.avatar, x, y, z, bodyYaw), pose, x, y, z, bodyYaw)
+            pass:draw(p.avatar.model, base)
+          else
+            base = avatar.draw(pass, p.avatar, x, y, z, yaw)
+          end
           p.shadowM = p.shadowM or mat4()
           p.shadowM:set(base)
           p.shadowDrawn = true

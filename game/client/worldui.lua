@@ -8,6 +8,9 @@
 --   local s = worldui.new('name', { w = 1400, h = 860, draw = function(pass, w, h) ... end,
 --                                   click = function(x, y) ... end, cursor = true })
 --   worldui.open(s) / worldui.close(s) / worldui.toggle(s) / worldui.closeAll()
+-- A pinned screen (pinned = true, follow = function(pose) ... return width end) is moved by follow every frame (it sets
+-- the pose matrix and returns the width in meters, or nil to hide it this frame), takes no clicks and stays open
+-- through closeAll: the VR wrist chat.
 local ui = require 'client.ui'
 local input = require 'client.input'
 local cl = require 'client.game'
@@ -27,6 +30,7 @@ function worldui.new(name, opts)
     name = name, w = opts.w or 1400, h = opts.h or 860, draw = opts.draw, click = opts.click, cursor = opts.cursor,
     scroll = opts.scroll, -- function(pixels): the VR right stick's up/down while pointing at the panel
     onClose = opts.onClose, open = false, pose = lovr.math.newMat4(), placed = false, width = WIDTH_VR,
+    pinned = opts.pinned, follow = opts.follow,
   }
   worldui.screens[name] = s
   return s
@@ -62,12 +66,12 @@ function worldui.toggle(s) if s.open then worldui.close(s) else worldui.open(s) 
 
 function worldui.closeAll()
   local any = false
-  for _, s in pairs(worldui.screens) do if s.open then worldui.close(s) any = true end end
+  for _, s in pairs(worldui.screens) do if s.open and not s.pinned then worldui.close(s) any = true end end
   return any
 end
 
 function worldui.anyOpen()
-  for _, s in pairs(worldui.screens) do if s.open then return true end end
+  for _, s in pairs(worldui.screens) do if s.open and not s.pinned then return true end end
   return false
 end
 
@@ -77,6 +81,12 @@ hook.Add('InputMouseApply', 'worldui', function() if not vrActive() and anyCurso
 -- where the panel goes: VR, once when it opens (in front of the head, upright, facing you); desktop, every frame
 -- (in front of the camera, facing it, wide enough to fill most of the view)
 local function place(s)
+  if s.follow then
+    local w = s.follow(s.pose)
+    s.placed = w ~= nil
+    if w then s.width = w end
+    return
+  end
   local c = view.cam
   if not c then return end
   local cx, cy, cz, q = c[1], c[2], c[3], quat(c.angle, c.ax, c.ay, c.az)
@@ -145,7 +155,7 @@ function worldui.update(dt)
   for _, s in pairs(worldui.screens) do
     if s.open then
       place(s)
-      if ox and s.placed then
+      if ox and s.placed and not s.pinned then
         local x, y, t = hit(s, ox, oy, oz, dx, dy, dz)
         if x and (not bestT or t < bestT) then best, bestT = s, t s.mx, s.my = x, y end
         worldui.hoverDistance = bestT

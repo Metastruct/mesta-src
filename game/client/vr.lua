@@ -8,8 +8,12 @@
 -- Aiming: the right hand points (cmd yaw/pitch = the hand's direction, cmd.aimx/y/z = the hand relative to the eye),
 -- so shots, use and pickup start at the hand; a laser shows where it points. The left stick walks where you look.
 -- The HUD, console and chat show only on the desktop window (the mirror), not in the headset.
+-- The avatar: every usercmd carries the head and both hands (cmd.pose, relative to the feet), the server passes them on
+-- in the snapshots, and client/avatar.lua poses the body from them (the body turns with the head, the arms reach the
+-- hands). Your own body is drawn in the headset without its head.
 -- Controller buttons: right trigger attack, left trigger attack2, right grip use, A jump, B reload, left stick click run,
--- Y (or the left menu button) main menu (weapons, tools, players), X flashlight. Right stick up/down scrolls a menu.
+-- Y (or the left menu button; left B on Valve Index controllers) main menu (weapons, tools, players, chat), X (left A
+-- on Index) flashlight. Right stick up/down scrolls a menu.
 local input = require 'client.input'
 local cl = require 'client.game'
 local pm = require 'shared.pmove'
@@ -57,6 +61,9 @@ local PRESSED = { -- one command per press
   { 'hand/left', 'y', 'gamemenu' },
   { 'hand/left', 'menu', 'gamemenu' },
   { 'hand/left', 'x', 'flashlight' },
+  -- Valve Index controllers have A and B on both hands (no X, Y or menu button)
+  { 'hand/left', 'b', 'gamemenu' },
+  { 'hand/left', 'a', 'flashlight' },
 }
 local was = {}
 
@@ -86,6 +93,36 @@ function vr.handMatrix(device)
   if not m then m = lovr.math.newMat4() hands[device] = m end
   m:set(origin):translate(x, y, z):rotate(angle, ax, ay, az)
   return m
+end
+
+-- a device's pose in the world: x, y, z, and the orientation quaternion's x, y, z, w (nil when it isn't tracked)
+function vr.worldPose(device)
+  local h = lovr.headset
+  if not h.isTracked(device) then return nil end
+  local x, y, z, angle, ax, ay, az = h.getPose(device)
+  local px, py, pz = lovr.math.mat4(origin):translate(x, y, z):getPosition()
+  local qx, qy, qz, qw = (quat(vr.turn, 0, 1, 0) * quat(angle, ax, ay, az)):unpack(true)
+  return px, py, pz, qx, qy, qz, qw
+end
+
+-- the head and both hands for the avatar (proto.writePose): positions relative to the feet at fx, fy, fz.
+-- An untracked hand hangs at the side.
+local poseBuf = {}
+function vr.bodyPose(fx, fy, fz)
+  local p = poseBuf
+  for i, dev in ipairs({ 'head', 'hand/left', 'hand/right' }) do
+    local b = (i - 1) * 7
+    local x, y, z, qx, qy, qz, qw = vr.worldPose(dev)
+    if not x then
+      local side = dev == 'hand/left' and -0.25 or 0.25
+      local c, s = math.cos(vr.turn + vr.headYaw), math.sin(vr.turn + vr.headYaw)
+      x, y, z = fx + c * side, fy + (dev == 'head' and 1.6 or 0.85), fz - s * side
+      qx, qy, qz, qw = quat(vr.turn + vr.headYaw, 0, 1, 0):unpack(true)
+    end
+    p[b + 1], p[b + 2], p[b + 3] = x - fx, y - fy, z - fz
+    p[b + 4], p[b + 5], p[b + 6], p[b + 7] = qx, qy, qz, qw
+  end
+  return p
 end
 
 -- where aiming starts: the right hand in the world (nil without VR or a tracked hand)
@@ -167,6 +204,8 @@ function vr.fillCmd(cmd)
   local x, y, z = vr.aimPosition()
   local s = cl.pred
   if x and s then cmd.aimx, cmd.aimy, cmd.aimz = x - s.x, y - (s.y + pm.eye(s)), z - s.z end
+  local fx, fy, fz = cl.localPosition()
+  if fx then cmd.pose = { unpack(vr.bodyPose(fx, fy, fz)) } end -- a copy: cmds are kept for resending
 end
 
 -- is this the headset's pass? (photos and screenshots render through view.draw into other passes)

@@ -1,6 +1,8 @@
 -- Player models. Any .vrm/.glb in assets/avatars or addons/<addon>/assets/avatars works. If the model has animations named
 -- idle/walk/run/jump they are used; otherwise a procedural walk cycle drives humanoid bones
 -- (Mixamo "mixamorig:*" or VRoid "J_Bip_*" naming).
+-- VR players (avatar.poseVR): the head bone turns with the headset, the arms reach the controllers (two-bone IK),
+-- the hips go down when the headset is lower than the model's head, and the body turns toward where the head looks.
 local avatar = {}
 
 avatar.cache = {}       -- name -> { data, template, rig, height, forwardSign }
@@ -135,6 +137,25 @@ local function load(name)
     local x = template:getNodePosition(e.rig.lArm, 'root')
     e.leftArmSide = x >= 0 and 1 or -1
   end
+  -- VR: the head bone's height above the feet (meters), and for each hand the controller orientation that matches
+  -- the hand's rest pose (model space): pointing (-Z) along the forearm, the palm down (OpenXR grip: +X leaves the
+  -- left palm and enters the right one)
+  if e.rig.head then
+    local _, hy = template:getNodePosition(e.rig.head, 'root')
+    e.headHeight = hy * e.scale + e.footOffset
+  end
+  e.handRest = {}
+  for _, s in ipairs({ { 'l', 'lForeArm', 'lHand', -1 }, { 'r', 'rForeArm', 'rHand', 1 } }) do
+    if e.rig[s[2]] and e.rig[s[3]] then
+      local dir = (vec3(template:getNodePosition(e.rig[s[3]], 'root')) - vec3(template:getNodePosition(e.rig[s[2]], 'root'))):normalize()
+      local q1 = quat.between(vec3(0, 0, -1), dir)
+      local x1 = q1 * vec3(1, 0, 0)
+      local want = vec3(0, s[4], 0)
+      want = (want - dir * want:dot(dir)):normalize()
+      local angle = math.atan2(x1:cross(want):dot(dir), x1:dot(want))
+      e.handRest[s[1]] = quat(angle, dir.x, dir.y, dir.z) * q1
+    end
+  end
   -- rest pose arm angle below horizontal: 0 for a T-pose, ~0.8 for an A-pose (VRChat models)
   e.armRest = 0
   if e.rig.lArm and e.rig.lForeArm then
@@ -210,7 +231,8 @@ local function rotateBone(inst, key, q)
 end
 
 -- Animate one frame. speed = horizontal speed m/s, onground, pitch (look), dt, weapon holdtype
-function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked)
+-- vr: posed by avatar.poseVR afterwards (the arms and head are left alone, the crouch comes from inst.vrDuck)
+function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr)
   local e = inst.e
   local model = inst.model
   model:resetNodeTransforms()
@@ -219,7 +241,8 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked)
   inst.blend = inst.blend + (moving - inst.blend) * math.min(dt * 10, 1)
   inst.phase = inst.phase + dt * (2.2 + speed * 0.9) * (speed > 0.2 and 1 or 0)
   inst.air = inst.air + ((onground and 0 or 1) - inst.air) * math.min(dt * 8, 1)
-  inst.duck = (inst.duck or 0) + ((ducked and 1 or 0) - (inst.duck or 0)) * math.min(dt * 12, 1)
+  local duckTarget = vr and (inst.vrDuck or 0) or (ducked and 1 or 0)
+  inst.duck = (inst.duck or 0) + (duckTarget - (inst.duck or 0)) * math.min(dt * 12, 1)
 
   if e.anims.walk and speed > 0.2 then
     model:animate(e.anims.walk, inst.phase * 0.5)
@@ -243,6 +266,15 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked)
   rotateBone(inst, 'rUpLeg', X(legSwing - 0.2 * air - 1.25 * d))
   rotateBone(inst, 'lLeg', X(math.max(0, s) * 0.9 * b + 0.9 * air + 2.0 * d))
   rotateBone(inst, 'rLeg', X(math.max(0, -s) * 0.9 * b + 0.4 * air + 2.0 * d))
+
+  if vr then
+    rotateBone(inst, 'spine', X(0.35 * d))
+    if e.rig.hips then
+      local x, y, z = model:getNodePosition(e.rig.hips)
+      model:setNodePosition(e.rig.hips, x, y - 0.45 * d / e.scale, z)
+    end
+    return
+  end
 
   -- arms: down from T-pose, swing opposite to legs
   local down = 1.25 - (e.armRest or 0) -- hang ~72 degrees below horizontal whatever the rest pose
@@ -289,13 +321,101 @@ function avatar.handPose(inst, baseMat)
   return m
 end
 
-function avatar.draw(pass, inst, x, y, z, yaw)
+-- the model's transform for a player standing at x, y, z facing yaw
+function avatar.matrix(inst, x, y, z, yaw)
   local e = inst.e
   -- yaw 0 looks toward -Z: a model authored facing +Z (forward 1) needs a half turn
   local turn = yaw + (e.forward == 1 and math.pi or 0)
-  local m = mat4(x, y + (e.footOffset or 0), z):rotate(turn, 0, 1, 0):scale(e.scale)
+  return mat4(x, y + (e.footOffset or 0), z):rotate(turn, 0, 1, 0):scale(e.scale)
+end
+
+function avatar.draw(pass, inst, x, y, z, yaw)
+  local m = avatar.matrix(inst, x, y, z, yaw)
   pass:draw(inst.model, m)
   return m
+end
+
+---------------------------------------------------------------------------
+-- VR
+---------------------------------------------------------------------------
+local function rootPos(model, node) return vec3(model:getNodePosition(node, 'root')) end
+local function rootQ(model, node) return quat(model:getNodeOrientation(node, 'root')) end
+-- give a bone an orientation in model space, whatever its parents are doing
+local function setRootQ(model, node, q)
+  local parent = rootQ(model, node) * quat(model:getNodeOrientation(node, 'parent')):conjugate()
+  local l = parent:conjugate() * q
+  model:setNodeOrientation(node, { l.x, l.y, l.z, l.w })
+end
+
+-- two-bone IK: the upper and lower arm bend (toward pole) so the hand bone lands on target (all model space)
+local function reach(model, a, b, c, target, pole)
+  local S, E0, H0 = rootPos(model, a), rootPos(model, b), rootPos(model, c)
+  local l1, l2 = (E0 - S):length(), (H0 - E0):length()
+  local d = target - S
+  if d:length() < 1e-6 or l1 < 1e-6 or l2 < 1e-6 then return end
+  local dir = d:normalize()
+  local dist = math.max(math.abs(l1 - l2) * 1.001 + 1e-6, math.min(d:length(), (l1 + l2) * 0.999))
+  local bend = pole - dir * pole:dot(dir)
+  if bend:length() < 1e-6 then return end
+  bend = bend:normalize()
+  local x = (l1 * l1 + dist * dist - l2 * l2) / (2 * dist)
+  local h = math.sqrt(math.max(0, l1 * l1 - x * x))
+  local E = S + dir * x + bend * h
+  setRootQ(model, a, quat.between((E0 - S):normalize(), (E - S):normalize()) * rootQ(model, a))
+  local E1, H1 = rootPos(model, b), rootPos(model, c)
+  local T = S + dir * dist
+  setRootQ(model, b, quat.between((H1 - E1):normalize(), (T - E1):normalize()) * rootQ(model, b))
+end
+
+local function poseQ(pose, b)
+  local qx, qy, qz, qw = pose[b + 4], pose[b + 5], pose[b + 6], pose[b + 7]
+  local n = math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
+  if n < 1e-6 then return quat.pack(0, 0, 0, 1) end
+  return quat.pack(qx / n, qy / n, qz / n, qw / n)
+end
+
+-- Pose a VR player after avatar.animate(..., true): pose = the head and hands (proto.writePose, relative to the feet
+-- at x, y, z), base = avatar.matrix at the body's yaw. Returns the model's transform to draw with (moved so the
+-- head is under the headset).
+function avatar.poseVR(inst, base, pose, x, y, z, yaw)
+  local e, model, rig = inst.e, inst.model, inst.e.rig
+  local turnQ = quat(yaw + (e.forward == 1 and math.pi or 0), 0, 1, 0)
+  local bodyQ = quat(yaw, 0, 1, 0)
+  local headQ = poseQ(pose, 0)
+  -- where the head bone (the top of the neck) is: a little below and behind the eyes
+  local pivot = vec3(x + pose[1], y + pose[2], z + pose[3]) + headQ * vec3(0, -0.08, 0.09)
+  if e.headHeight then
+    inst.vrDuck = math.max(0, math.min(1, (e.headHeight - (pivot.y - y)) / 0.45))
+  end
+  if rig.head then
+    local hp = base * vec3(model:getNodePosition(rig.head, 'root'))
+    base = mat4():translate(pivot.x - hp.x, 0, pivot.z - hp.z) * base
+    local r = e.rest.head
+    setRootQ(model, rig.head, turnQ:conjugate() * headQ * bodyQ:conjugate() * turnQ * r.wq)
+  end
+  local inv = mat4(base):invert()
+  local side, f = e.leftArmSide or 1, e.forward or 1
+  for _, s in ipairs({ { 'l', 7, 'lArm', 'lForeArm', 'lHand', side }, { 'r', 14, 'rArm', 'rForeArm', 'rHand', -side } }) do
+    local b = s[2]
+    local a, fa, hand = rig[s[3]], rig[s[4]], rig[s[5]]
+    if a and fa and hand then
+      local gq = poseQ(pose, b)
+      -- the wrist is a little behind the controller's grip
+      local wrist = vec3(x + pose[b + 1], y + pose[b + 2], z + pose[b + 3]) + gq * vec3(0, 0, 0.05)
+      local target = inv * wrist
+      -- elbows down, back and a little out
+      reach(model, a, fa, hand, target, vec3(s[6] * 0.4, -1, -f * 0.5))
+      local rest = e.handRest[s[1]]
+      if rest then setRootQ(model, hand, turnQ:conjugate() * gq * rest:conjugate() * e.rest[s[5]].wq) end
+    end
+  end
+  return base
+end
+
+-- hide the head (your own body seen from inside it in VR)
+function avatar.hideHead(inst)
+  local node = inst.e.rig.head
+  if node then inst.model:setNodeScale(node, 0.001, 0.001, 0.001) end
 end
 
 return avatar

@@ -208,7 +208,7 @@ handlers[proto.S_PLAYERINFO] = function(r)
   local p = getPlayer(id)
   local oldModel = p.model
   p.name, p.model = r:str(), r:str()
-  if oldModel ~= p.model or not p.avatar then p.avatar = avatar.new(p.model) end
+  if oldModel ~= p.model or not p.avatar then p.avatar, p.fpAvatar = avatar.new(p.model), nil end
 end
 
 handlers[proto.S_PLAYERLEAVE] = function(r)
@@ -381,6 +381,7 @@ handlers[proto.S_SNAPSHOT] = function(r)
     s.flags, s.weapon, s.health = r:u8(), r:u8(), r:u8()
     local kills, deaths, ping = r:u16(), r:u16(), r:u16()
     s.held, s.heldMode = r:u16(), r:u8()
+    if bit.band(s.flags, proto.PF_VR) ~= 0 then s.pose = proto.readPose(r) end
     local p = getPlayer(id)
     p.kills, p.deaths, p.ping, p.health = kills, deaths, ping, s.health
     p.dead = bit.band(s.flags, proto.PF_DEAD) ~= 0

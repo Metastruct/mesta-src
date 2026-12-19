@@ -3,7 +3,7 @@ local buf = require 'lib.buf'
 
 local proto = {}
 
-proto.VERSION = 8
+proto.VERSION = 9
 proto.DEFAULT_PORT = 27016
 
 -- enet channels
@@ -55,6 +55,7 @@ proto.PF_ONGROUND = 1
 proto.PF_DEAD = 2
 proto.PF_TALKING = 4
 proto.PF_DUCKED = 8
+proto.PF_VR = 16 -- a VR player: the snapshot carries the head and hand poses (proto.writePose)
 
 -- prop flags in snapshots
 proto.PROP_BALL = 1
@@ -67,7 +68,30 @@ proto.PROP_GHOST = 16   -- touches nothing, floats (text screens, mirrors): serv
 --   seq, buttons, yaw, pitch, forward(-1..1), side(-1..1), weapon, viewTick (for lag compensation),
 --   mousex, mousey (raw mouse movement this tick, like GMod's CUserCmd:GetMouseX), wheel (mouse wheel clicks),
 --   VR (only when set): roomx, roomz (meters the head walked in the room this tick, world axes) and
---   aimx, aimy, aimz (where shots and use start, relative to the eye: the hand holding the gun)
+--   aimx, aimy, aimz (where shots and use start, relative to the eye: the hand holding the gun),
+--   pose (the head and both hands for the avatar, proto.writePose)
+
+-- VR body pose: 21 numbers, the head, the left hand and the right hand, each a position relative to the player's feet
+-- (world axes, meters) and a world orientation quaternion (x, y, z, w). 42 bytes.
+proto.POSE_SIZE = 21
+function proto.writePose(w, pose)
+  for i = 0, 2 do
+    local b = i * 7
+    w:fx16(pose[b + 1], 1000):fx16(pose[b + 2], 1000):fx16(pose[b + 3], 1000)
+    w:fx16(pose[b + 4], 32767):fx16(pose[b + 5], 32767):fx16(pose[b + 6], 32767):fx16(pose[b + 7], 32767)
+  end
+end
+
+function proto.readPose(r)
+  local pose = {}
+  for i = 0, 2 do
+    local b = i * 7
+    pose[b + 1], pose[b + 2], pose[b + 3] = r:fx16(1000), r:fx16(1000), r:fx16(1000)
+    pose[b + 4], pose[b + 5], pose[b + 6], pose[b + 7] = r:fx16(32767), r:fx16(32767), r:fx16(32767), r:fx16(32767)
+  end
+  return pose
+end
+
 function proto.writeCmd(w, c)
   w:u32(c.seq)
   w:u16(c.buttons)
@@ -81,13 +105,14 @@ function proto.writeCmd(w, c)
   w:i16(math.max(-32768, math.min(32767, math.floor(c.mousey or 0))))
   w:i8(math.max(-127, math.min(127, c.wheel or 0)))
   local vr = c.roomx or c.aimx
-  w:u8(vr and 1 or 0)
+  w:u8((vr and 1 or 0) + (c.pose and 2 or 0))
   if vr then
     local function mm(v) return math.max(-32768, math.min(32767, math.floor((v or 0) * 1000 + .5))) end
     local function cm(v) return math.max(-127, math.min(127, math.floor((v or 0) * 100 + .5))) end
     w:i16(mm(c.roomx)) w:i16(mm(c.roomz))
     w:i8(cm(c.aimx)) w:i8(cm(c.aimy)) w:i8(cm(c.aimz))
   end
+  if c.pose then proto.writePose(w, c.pose) end
 end
 
 function proto.readCmd(r)
@@ -101,10 +126,12 @@ function proto.readCmd(r)
   c.weapon = r:u8()
   c.viewTick = r:f32()
   c.mousex, c.mousey, c.wheel = r:i16(), r:i16(), r:i8()
-  if bit.band(r:u8(), 1) ~= 0 then
+  local f = r:u8()
+  if bit.band(f, 1) ~= 0 then
     c.roomx, c.roomz = r:i16() / 1000, r:i16() / 1000
     c.aimx, c.aimy, c.aimz = r:i8() / 100, r:i8() / 100, r:i8() / 100
   end
+  if bit.band(f, 2) ~= 0 then c.pose = proto.readPose(r) end
   return c
 end
 

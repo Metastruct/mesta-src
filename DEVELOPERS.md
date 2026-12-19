@@ -282,15 +282,20 @@ Priority: keep multiplayer solid first.
   and the tracking space is anchored at the head as of the last two usercmds (interpolated like the predicted
   position). Aim: cmd yaw/pitch are the right hand's direction and `aimx/y/z` its offset from the eye
   (`pm.aimOrigin`: shots, traces, pickup, tool beams); `view.camera()` returns the hand in VR, so addons' aim rays
-  follow it, and chui panels take `chui.aimRay` (the laser). Still missing:
-  - other players don't see your head or hands: network head and hand poses and drive the avatar (arm IK);
+  follow it, and chui panels take `chui.aimRay` (the laser). Body: each usercmd carries the head and both grip poses
+  (`cmd.pose`, `proto.writePose`, 42 bytes, protocol 9); snapshots relay them (`PF_VR`), and `avatar.poseVR` turns the
+  body toward the head, sets the head bone, bends the arms to the hands (two-bone IK, elbows down and back) and lowers
+  the hips when the headset is below the model's head. Your own first-person body is a second copy of the model with
+  its head scaled away (one model draws one pose per frame); the full one casts the shadow and shows in mirrors.
+  Pinned world panels (`follow`) carry the wrist chat. Still missing:
+  - finger curl from the controllers' trigger/grip, full-body tracking, height calibration;
   - UI in the world: the main menu (`client/menus.lua`), the tool menu and the scoreboard are world panels
     (`client/worldui.lua`: a 2D `ui` drawing rendered into a texture, placed in front of you, pointed at with the
-    mouse/crosshair or the VR laser, `ui.mouse()` gives the pointer). Still flat: HUD, chat (and typing), console,
+    mouse/crosshair or the VR laser, `ui.mouse()` gives the pointer). Still flat: HUD, chat typing, console,
     the weapon selector;
   - the mirror renders one reflection per view (a layered texture: in VR one per eye); the camera weapon
     photographs through the desktop camera;
-  - comfort: smooth turning option, vignette while moving, seated mode / height calibration, crouch from head height;
+  - comfort: smooth turning option, vignette while moving, seated mode;
   - frame rate: VR needs a steady 72-120 fps in stereo, so check the mirror, shadows and fireflies on a headset.
 
 Far future:

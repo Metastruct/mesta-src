@@ -1,8 +1,10 @@
 -- In-world menus (client/worldui.lua panels): the main menu and the scoreboard.
 --   gamemenu (C on the desktop, Y or the menu button on the left VR controller): weapons, the tool menu, players.
 --   +showscores (hold Tab): the scoreboard.
+--   VR: the chat on the back of the left wrist (cl_vr_wristchat, a button in the main menu).
 local ui = require 'client.ui'
 local cl = require 'client.game'
+local vr = require 'client.vr'
 local worldui = require 'client.worldui'
 local weapons = require 'shared.weapons'
 
@@ -57,6 +59,8 @@ con.cmd('-showscores', function() worldui.close(menus.scores) end)
 -- main menu
 ---------------------------------------------------------------------------
 local mainButtons = {}
+local wristChat = con.var({ name = 'cl_vr_wristchat', default = 1, flags = { archive = true },
+  help = 'VR: show the chat on the back of your left wrist' })
 local function drawMain(pass, w, h)
   local list = {}
   ui.rect(pass, 0, 0, w, h, 0.04, 0.04, 0.06, 0.88)
@@ -92,6 +96,11 @@ local function drawMain(pass, w, h)
     end
   end)
   button(pass, list, 650, y, 250, 70, 'Close', false, function() worldui.closeAll() end)
+  if vr.enabled then
+    button(pass, list, 30, y + 86, 290, 70, 'Chat on wrist', wristChat:bool(), function()
+      wristChat:set(wristChat:bool() and '0' or '1')
+    end)
+  end
   mainButtons = list
 end
 menus.main = worldui.new('main', { w = 940, h = 560, cursor = true, draw = drawMain,
@@ -103,5 +112,57 @@ con.cmd('gamemenu', function()
   elseif worldui.anyOpen() then worldui.closeAll()
   else worldui.open(menus.main) end
 end, 'Open or close the main menu (weapons, tools, players)')
+
+---------------------------------------------------------------------------
+-- VR wrist chat: the newest messages on the back of the left wrist, like a watch
+---------------------------------------------------------------------------
+-- words onto lines no wider than width
+local function wrap(text, size, width)
+  local out = {}
+  for para in (text .. '\n'):gmatch('(.-)\n') do
+    local line = ''
+    for word in para:gmatch('%S+') do
+      local try = line == '' and word or (line .. ' ' .. word)
+      if line ~= '' and ui.textWidth(try, size) > width then out[#out + 1] = line line = word else line = try end
+    end
+    out[#out + 1] = line
+  end
+  return out
+end
+
+local function drawWristChat(pass, w, h)
+  ui.rect(pass, 0, 0, w, h, 0.03, 0.03, 0.05, 0.82)
+  ui.text(pass, 'Chat', 14, 8, 26, 1, 0.8, 0.3, 1)
+  local size, lineH = 30, 36
+  local y = h - 10
+  for i = #cl.chat, 1, -1 do
+    local m = cl.chat[i]
+    local prefix = m.server and '' or (m.name .. ': ')
+    local lines = wrap(prefix .. m.text, size, w - 28)
+    for j = #lines, 1, -1 do
+      y = y - lineH
+      if y < 42 then return end
+      local r, g, b = 1, 1, 1
+      if m.server then r, g, b = 0.6, 0.85, 1 end
+      ui.text(pass, lines[j], 14, y, size, r, g, b, 1)
+      if j == 1 and prefix ~= '' then ui.text(pass, m.name .. ':', 14, y, size, 1, 0.75, 0.3, 1) end
+    end
+  end
+end
+
+local WRIST_W = 0.2 -- meters
+-- on the back of the left wrist (OpenXR grip: +X leaves the left palm, -Z points out of the fist), the text running
+-- along the forearm toward the hand, its top away from you when you look at it like a watch
+menus.wristChat = worldui.new('wristchat', { w = 640, h = 380, pinned = true, draw = drawWristChat,
+  follow = function(pose)
+    if not wristChat:bool() then return nil end
+    local x, y, z, qx, qy, qz, qw = vr.worldPose('hand/left')
+    if not x then return nil end
+    local angle, ax, ay, az = quat.pack(qx, qy, qz, qw):toangleaxis()
+    pose:identity():translate(x, y, z):rotate(angle, ax, ay, az):translate(-0.05, 0, 0.13)
+      :rotate(math.pi, 0.70710678, 0, -0.70710678)
+    return WRIST_W
+  end })
+if vr.enabled then worldui.open(menus.wristChat) end
 
 return menus
