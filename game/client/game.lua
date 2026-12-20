@@ -15,6 +15,7 @@ local netdebug = require 'shared.netdebug'
 local footsteps = require 'client.footsteps'
 local avatar = require 'client.avatar'
 local props = require 'shared.props'
+local sounds = require 'client.sounds'
 
 local cl = {
   state = 'disconnected',
@@ -695,6 +696,14 @@ function LocalPlayer() return cl.players[cl.myId] end
 function cl.chatLocal(name, text)
   table.insert(cl.chat, { time = lovr.timer.getTime(), name = name, text = text, server = true })
   if #cl.chat > 50 then table.remove(cl.chat, 1) end
+end
+
+-- the one place the local weapon changes: remembers the old one and rustles
+function cl.setWeapon(id)
+  if id == cl.weapon then return end
+  cl.lastWeapon = cl.weapon
+  cl.weapon = id
+  sounds.play('rustle')
 end
 
 -- send a chat message (may contain line breaks: the chat box sends Shift+Enter lines).

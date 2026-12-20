@@ -10,9 +10,7 @@ hud.selector = { open = false, slot = 1, index = 1, time = 0 }
 local fastswitch = con.var({ name = 'hud_fastswitch', default = 0, flags = { archive = true }, help = 'Switch weapons immediately with number keys' })
 
 local function selectWeapon(id)
-  if id == cl.weapon then return end
-  cl.lastWeapon = cl.weapon
-  cl.weapon = id
+  cl.setWeapon(id)
 end
 
 local function openSelector(slot, index)

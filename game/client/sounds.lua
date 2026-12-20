@@ -24,6 +24,16 @@ function sounds.init()
   sounds.defs.hit = synth(0.08, function(t) return math.sin(t * 2 * math.pi * 1800) * math.exp(-t * 50) * 0.5 end)
   sounds.defs.hurt = synth(0.2, function(t) return math.sin(t * 2 * math.pi * (180 - t * 300)) * math.exp(-t * 12) * 0.6 end)
   sounds.defs.select = synth(0.05, function(t) return math.sin(t * 2 * math.pi * 900) * math.exp(-t * 60) * 0.3 end)
+  -- weapon change: a cloth/metal rustle, noise through a sweeping one-pole lowpass
+  do
+    local lp = 0
+    sounds.defs.rustle = synth(0.22, function(t)
+      local n = (rnd:random() * 2 - 1)
+      lp = lp + (n - lp) * (0.15 + 0.5 * math.min(1, t * 6))
+      local env = math.exp(-t * 20) * (1 - math.exp(-t * 500))
+      return (lp * 0.8 + math.sin(t * 2 * math.pi * 140) * 0.15) * env * 0.5
+    end)
+  end
   sounds.pool = {}
 end
 

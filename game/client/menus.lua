@@ -290,7 +290,7 @@ local function drawWeapons(pass, w, h)
       local by = 92 + row * (bh + 12)
       if by + bh <= h - 90 then
         button(pass, list, 30 + col * (bw + 15), by, bw, bh, wd.print or wd.name, cl.weapon == wd.id, function()
-          if cl.weapon ~= wd.id then cl.lastWeapon = cl.weapon cl.weapon = wd.id end
+          cl.setWeapon(wd.id)
           worldui.closeAll()
         end)
       end

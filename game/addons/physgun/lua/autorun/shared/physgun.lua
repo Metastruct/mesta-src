@@ -4,6 +4,7 @@
 -- Server side uses the shared carrying code in server/grab.lua (SV.grab). Model: "Ray Gun" by Quaternius (CC0).
 local proto = require 'shared.proto'
 local util = require 'shared.util'
+local pm = require 'shared.pmove'
 
 local MODEL = 'addons/physgun/assets/models/physgun.glb'
 local LENGTH = 0.28 -- meters, muzzle to back
@@ -43,9 +44,39 @@ local physgun = weapons.Register({
 ---------------------------------------------------------------------------
 local function has(buttons, b) return bit.band(buttons, b) ~= 0 end
 
+local function eyeOf(p) return pm.aimOrigin(p.state, p) end
+
+-- the player whose chest sits under the holder's aim line, if any (physgun drags players)
+local function playerUnderAim(p, range)
+  local ox, oy, oz = eyeOf(p)
+  local dx, dy, dz = util.viewDir(p.yaw or 0, p.pitch or 0)
+  local best, bestT
+  for _, o in pairs(SV.players) do
+    if o ~= p and o.state and not o.state.dead and not o.physGrab then
+      local tx, ty, tz = o.state.x, o.state.y + 0.9, o.state.z
+      local t = (tx - ox) * dx + (ty - oy) * dy + (tz - oz) * dz
+      if t > 0.5 and t < range then
+        local ex, ey, ez = tx - ox, ty - oy, tz - oz
+        local lat2 = ex * ex + ey * ey + ez * ez - t * t
+        -- generous at distance: a walking body is ~0.6 m wide, and the crosshair wobbles more far away
+        if lat2 < (0.6 + t * 0.04) ^ 2 and (not bestT or t < bestT) then best, bestT = o, t end
+      end
+    end
+  end
+  return best, bestT
+end
+
+-- let go of every player we drag (when the holder stops holding attack, dies or leaves)
+local function dropPlayerGrab(holder)
+  for _, o in pairs(SV.players) do
+    if o.physGrab and o.physGrab.by == holder then o.physGrab = nil end
+  end
+end
+
 physgun.OnCmd = function(p, cmd, dt, pressed, sv)
   local g = sv.grab
   local h = p.held
+  if not has(cmd.buttons, proto.IN_ATTACK) then dropPlayerGrab(p) end
   if h and h.mode == 'physgun' then
     if not has(cmd.buttons, proto.IN_ATTACK) then return g.stop(p) end
     if has(pressed, proto.IN_ATTACK2) then return g.freeze(h.prop, true) end
@@ -57,13 +88,38 @@ physgun.OnCmd = function(p, cmd, dt, pressed, sv)
     end
   elseif has(pressed, proto.IN_ATTACK) then
     local pr, _, hx, hy, hz = g.trace(p, g.PHYSGUN_RANGE)
-    if pr and not pr.heldBy then g.start(p, pr, 'physgun', { point = { hx, hy, hz } }) end
+    if pr and not pr.heldBy then
+      g.start(p, pr, 'physgun', { point = { hx, hy, hz } })
+    elseif not pr then
+      local victim, dist = playerUnderAim(p, g.PHYSGUN_RANGE)
+      if victim then victim.physGrab = { by = p, dist = util.clamp(dist, 1.5, 20) } end
+    end
   elseif has(pressed, proto.IN_RELOAD) then
     local pr, d = g.trace(p, g.PHYSGUN_RANGE)
     g.dbg(p, 'physgun reload: %s', pr and ('prop ' .. pr.id .. (pr.frozen and ' frozen' or '') .. string.format(' at %.1f m', d)) or 'no prop')
     if pr and pr.frozen then g.freeze(pr, false) end
   end
 end
+
+-- dragged players follow the holder's aim at the holder's distance; their own movement is overridden
+hook.Add('PlayerPostMove', 'physgun', function(p, cmd, dt)
+  for _, o in pairs(SV.players) do
+    local pg = o.physGrab
+    if pg then
+      local holder = pg.by
+      if not holder:IsValid() or holder.state.dead or o.state.dead then
+        o.physGrab = nil
+      else
+        local ox, oy, oz = eyeOf(holder)
+        local dx, dy, dz = util.viewDir(holder.yaw or 0, holder.pitch or 0)
+        o.state.x = ox + dx * pg.dist
+        o.state.y = oy + dy * pg.dist - 0.9 -- chest on the aim ray, feet hanging below it
+        o.state.z = oz + dz * pg.dist
+        o.state.vx, o.state.vy, o.state.vz = 0, 0, 0
+      end
+    end
+  end
+end)
 
 if not CLIENT then return end
 
@@ -149,6 +205,6 @@ end)
 hook.Add('HUDPaint', 'physgun', function(pass, w, h)
   if cl.weapon ~= physgun.id or cl.dead then return end
   local text = holding() and 'R + mouse: rotate    wheel: distance    right click: freeze'
-    or 'Hold left click on a prop to grab it    R: unfreeze'
+    or 'Hold left click on a prop or player to grab it    R: unfreeze'
   ui.text(pass, text, w / 2, h - 120, 16, 0.7, 0.9, 1, 0.8, 'center')
 end)

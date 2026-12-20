@@ -703,6 +703,7 @@ local function runCmd(p, cmd, dt)
   end
 
   local touched = pm.move(sv.world, s, cmd, dt)
+  hook.Run('PlayerPostMove', p, cmd, dt) -- addons move/lock the player after the server-authoritative move
   -- shove props we walked into
   for _, t in ipairs(touched) do
     local c = t[1]
