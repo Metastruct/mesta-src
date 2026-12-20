@@ -18,7 +18,7 @@ view.vr = vr
 local worldui = require 'client.worldui'
 worldui.init(view)
 view.worldui = worldui
-require 'client.menus'
+local menus = require 'client.menus'
 
 local autoconnect = con.var({ name = 'cl_autoconnect', default = 1, flags = { archive = true }, help = 'Connect to cl_defaultserver on startup' })
 local defaultServer = con.var({ name = 'cl_defaultserver', default = 'localhost:' .. proto.DEFAULT_PORT, flags = { archive = true }, help = 'Server to auto-connect to' })
@@ -114,7 +114,7 @@ function lovr.focus(focused)
   if not focused then input.capture(false) end
 end
 
-local function uiOpen() return console.open or hud.chatOpen end
+local function uiOpen() return console.open or hud.chatOpen or menus.settings.open end
 
 function lovr.keypressed(key, scancode, isrepeat)
   if key == '`' or key == 'f1' or scancode == 41 then -- 41 = the key left of 1 on most layouts
@@ -125,6 +125,7 @@ function lovr.keypressed(key, scancode, isrepeat)
   end
   if console.open then console.keypressed(key) return end
   if hud.chatOpen then hud.keypressed(key) if not hud.chatOpen then input.capture(true) end return end
+  if menus.settings.open then menus.settingsKey(key) return end
   if isrepeat then return end
   if key == 'escape' then
     if hud.selector and hud.selector.open then hud.closeSelector() return end
@@ -142,7 +143,8 @@ end
 
 function lovr.textinput(text)
   if console.open then console.textinput(text)
-  elseif hud.chatOpen then hud.textinput(text) end
+  elseif hud.chatOpen then hud.textinput(text)
+  elseif menus.settings.open then menus.textinput(text) end
 end
 
 function lovr.mousepressed(x, y, button)

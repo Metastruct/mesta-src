@@ -181,9 +181,13 @@ local function drawMain(pass, w, h)
       worldui.open(menus.keyboard, menus.main)
     end, 'menu.vr_typechat')
   end
+  button(pass, list, 30, y + 258, 290, 70, 'Settings', false, function()
+    worldui.close(menus.main)
+    worldui.open(menus.settings, menus.main)
+  end, 'menu.settings')
   mainButtons = list
 end
-menus.main = worldui.new('main', { w = 940, h = 380, draw = drawMain,
+menus.main = worldui.new('main', { w = 940, h = 450, draw = drawMain,
   click = function(mx, my) clickList(mainButtons, mx, my) end })
 
 ---------------------------------------------------------------------------
@@ -334,6 +338,194 @@ local function drawActs(pass, w, h)
 end
 menus.acts = worldui.new('acts', { w = 940, h = 560, draw = drawActs,
   click = function(mx, my) clickList(actButtons, mx, my) end })
+
+---------------------------------------------------------------------------
+-- settings: every convar, grouped by prefix, searchable, editable
+--   desktop: type to filter, click a value to edit it (numbers and strings by typing,
+--   0/1 toggles on click), up/down picks, enter commits, left/right nudges numbers,
+--   page up/down scrolls. VR: laser clicks, right stick scrolls, typing needs a keyboard.
+---------------------------------------------------------------------------
+local setQuery, setEdit, setSel, setScroll, setStatus = '', nil, 1, 0, ''
+local setStatusAt = 0
+
+local function vtype(v)
+  local s = v.value
+  if s == '0' or s == '1' or s == 'false' or s == 'true' then return 'bool' end
+  if tonumber(s) then return 'num' end
+  return 'str'
+end
+
+local function setStep(v)
+  local n = tonumber(v.value) or 0
+  if n == math.floor(n) then return 1 end
+  return 0.01
+end
+
+local function setStatus_(s)
+  setStatus, setStatusAt = s, lovr.timer.getTime()
+end
+
+-- the convars whose name or help contains the query, grouped by the prefix before the first '_'
+local function setRows()
+  local q = setQuery:lower()
+  local byGroup, groups = {}, {}
+  for name, v in pairs(con.vars) do
+    if q == '' or name:lower():find(q, 1, true) or v.help:lower():find(q, 1, true) then
+      local g = name:match('^([^_]+)_') or 'other'
+      byGroup[g] = byGroup[g] or {}
+      byGroup[g][#byGroup[g] + 1] = v
+    end
+  end
+  for g in pairs(byGroup) do groups[#groups + 1] = g end
+  table.sort(groups)
+  local rows = {}
+  for _, g in ipairs(groups) do
+    table.sort(byGroup[g], function(a, b) return a.name < b.name end)
+    for _, v in ipairs(byGroup[g]) do rows[#rows + 1] = { group = g, v = v } end
+  end
+  return rows
+end
+
+local setClicks = {}
+local function drawSettings(pass, w, h)
+  local list = {}
+  setClicks = list
+  local mx, my = ui.mouse()
+  ui.rect(pass, 0, 0, w, h, 0.04, 0.04, 0.06, 0.92)
+  ui.text(pass, 'Settings', 30, 20, 40, 1, 0.8, 0.3, 1)
+  ui.text(pass, 'type to search - click a value to edit it - enter commits - left/right nudges - page up/down scrolls - esc closes', w - 30, 32, 18, 0.6, 0.6, 0.6, 1, 'right')
+  -- search box
+  local carets = math.floor(lovr.timer.getTime() * 2) % 2 == 0 and '_' or ''
+  ui.rect(pass, 24, 76, w - 48, 48, 0, 0, 0, 0.55)
+  ui.text(pass, (setQuery == '' and 'search convars...' or setQuery .. carets), 36, 86, 26, 1, 1, 1, setQuery == '' and 0.45 or 1)
+  local rows = setRows()
+  setSel = math.max(1, math.min(setSel, #rows))
+  local rowH = 46
+  local first = math.floor(math.max(0, math.min(setScroll, math.max(0, #rows - math.floor((h - 190) / rowH)))))
+  if first ~= setScroll then setScroll = first end
+  local cy = 148
+  local lastGroup
+  for i = first + 1, #rows do
+    local r = rows[i]
+    if r.group ~= lastGroup then
+      lastGroup = r.group
+      ui.text(pass, r.group:upper(), 30, cy, 20, 0.5, 0.7, 0.5, 1)
+      cy = cy + 26
+    end
+    local ry = cy
+    cy = cy + rowH
+    if ry > h - 60 then break end
+    local hover = mx >= 24 and mx <= w - 24 and my >= ry - 4 and my <= ry + 34
+    local sel = i == setSel
+    if sel then ui.rect(pass, 24, ry - 4, w - 48, 40, 0.3, 0.24, 0.14, 0.8)
+    elseif hover then ui.rect(pass, 24, ry - 4, w - 24 - 24, 40, 0.2, 0.18, 0.12, 0.7) end
+    local v = r.v
+    local t = vtype(v)
+    ui.text(pass, v.name, 36, ry, 24, 1, 1, 1, sel and 1 or 0.85)
+    -- value on the right, per type
+    if t == 'bool' then
+      local on = v:bool()
+      ui.text(pass, on and 'on' or 'off', w - 250, ry, 24, on and 0.5 or 0.9, on and 0.9 or 0.5, 0.6, 1)
+      list[#list + 1] = { x = w - 280, y = ry - 4, w = 260, h = 40, fn = function()
+        setSel = i v:set(on and '0' or '1') setStatus_(v.name .. ' = ' .. (on and '0' or '1'))
+      end }
+    elseif t == 'num' then
+      ui.text(pass, setEdit and setEdit .. carets or v.value, w - 250, ry, 24, setEdit and 1 or 0.8, setEdit and 0.9 or 0.7, setEdit and 0.6 or 0.9, 1)
+      ui.text(pass, '-', w - 440, ry, 24, 0.7, 0.7, 0.7, 1, 'center')
+      ui.text(pass, '+', w - 140, ry, 24, 0.7, 0.7, 0.7, 1, 'center')
+      list[#list + 1] = { x = w - 280, y = ry - 4, w = 260, h = 40, fn = function()
+        setSel = i setEdit = v.value
+      end }
+      list[#list + 1] = { x = w - 470, y = ry - 4, w = 60, h = 40, fn = function()
+        setSel = i v:set(tostring(math.floor(v:num() / setStep(v) + 0.5) * setStep(v) - setStep(v)))
+      end }
+      list[#list + 1] = { x = w - 170, y = ry - 4, w = 60, h = 40, fn = function()
+        setSel = i v:set(tostring(math.floor(v:num() / setStep(v) + 0.5) * setStep(v) + setStep(v)))
+      end }
+    else
+      ui.text(pass, '"' .. v.value .. '"', w - 320, ry, 24, 0.8, 0.7, 0.9, 1)
+      list[#list + 1] = { x = w - 350, y = ry - 4, w = 330, h = 40, fn = function()
+        setSel = i setEdit = v.value
+      end }
+    end
+    if sel then
+      local info = v.name .. ' = ' .. v.value
+      if v.value ~= v.default then info = info .. '  (default ' .. v.default .. ')' end
+      if v.help ~= '' then info = info .. ' - ' .. v.help end
+      if #info > 90 then info = info:sub(1, 90) end
+      ui.text(pass, info, w - 30, h - 40, 20, 0.7, 0.7, 0.7, 1, 'right')
+    end
+  end
+  local fresh = lovr.timer.getTime() - setStatusAt < 4
+  ui.text(pass, string.format('%d convars%s', #rows, setQuery ~= '' and ' match' or ''), 30, h - 40, 20, 0.6, 0.6, 0.6, 1)
+  if fresh and setStatus ~= '' then ui.text(pass, setStatus, w / 2, h - 40, 20, 0.5, 0.9, 0.5, 1, 'center') end
+end
+
+local function settingsClick(x, y)
+  for _, b in ipairs(setClicks) do
+    if x >= b.x and x <= b.x + b.w and y >= b.y and y <= b.y + b.h then notify.click() b.fn() return end
+  end
+end
+
+local function settingsScroll(pixels)
+  setScroll = math.max(0, setScroll + pixels / 46)
+end
+
+menus.settings = worldui.new('settings', { w = 1200, h = 760, draw = drawSettings, click = settingsClick,
+  scroll = settingsScroll,
+  onClose = function() setEdit, setSel, setScroll = nil, 1, 0 end })
+
+function menus.settingsKey(key)
+  if key == 'escape' then
+    if setEdit then setEdit = nil else worldui.close(menus.settings) end
+    return
+  elseif key == 'backspace' then
+    if setEdit then setEdit = setEdit:sub(1, -2) else setQuery = setQuery:sub(1, -2) end
+    return
+  elseif key == 'return' or key == 'enter' or key == 'kpenter' then
+    if setEdit then
+      local v = nil
+      -- commit what is being edited into the row it belongs to
+      local rows = setRows()
+      local r = rows[setSel]
+      if r then v = r.v end
+      if v then
+        local n = tonumber(setEdit)
+        if vtype(v) == 'num' and not n then setStatus_('not a number: ' .. setEdit)
+        else v:set(setEdit) setStatus_(v.name .. ' = ' .. v.value) end
+      end
+      setEdit = nil
+    end
+    return
+  elseif key == 'up' then
+    setSel = math.max(1, setSel - 1)
+  elseif key == 'down' then
+    setSel = setSel + 1
+  elseif key == 'pageup' then
+    setScroll = math.max(0, setScroll - 8)
+  elseif key == 'pagedown' then
+    setScroll = setScroll + 8
+  elseif key == 'left' or key == 'right' then
+    local rows = setRows()
+    local r = rows[setSel]
+    if r and vtype(r.v) == 'num' then
+      local step = setStep(r.v)
+      local d = key == 'right' and step or -step
+      r.v:set(tostring(math.floor(r.v:num() / step + 0.5) * step + d))
+      setStatus_(r.v.name .. ' = ' .. r.v.value)
+    end
+  elseif #key == 1 then
+    setQuery = (setQuery .. key:lower()):sub(-40)
+    setSel = 1
+    setScroll = 0
+  end
+end
+
+function menus.textinput(text)
+  if setEdit then setEdit = setEdit .. text else setQuery = (setQuery .. text):sub(-40) end
+end
+
+con.cmd('settings', function() worldui.toggle(menus.settings) end, 'Browse and change convars')
 
 -- the main menu toggles; when another menu it opened is showing, the button closes that instead
 con.cmd('gamemenu', function()
