@@ -1,0 +1,122 @@
+-- Text to speech through espeak-ng: prefix a chat line with /tts (or !tts / .tts) and everyone hears
+-- it spoken. The speaker picks their voice with the tts_voice convar (espeak voice names, e.g. 'en',
+-- 'de', 'm1'); it travels with the message, so each player's voice stays their own. espeak-ng runs as
+-- a subprocess per utterance and the WAV is cached in the save folder, so a line said twice is free.
+--
+-- espeak.Say(text [, x, y, z [, ent]]) is the shared interfacing library the addon uses; other addons
+-- can call it too. espeak-ng must exist on the machine; without it the addon disables itself.
+
+local con = require 'shared.convar'
+local net = require 'shared.net'
+
+local tts = { available = nil }
+_G.espeak = tts
+
+local voiceVar = con.var({ name = 'tts_voice', default = '', flags = { archive = true },
+  help = 'espeak-ng voice for /tts chat lines (empty = espeak default)' })
+
+-- djb2, for stable cache file names
+local function hash(s)
+  local h = 5381
+  for i = 1, #s do h = (h * 33 + s:byte(i)) % 2147483648 end
+  return string.format('%08x', h)
+end
+tts.hash = hash
+
+local function shq(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
+
+-- run espeak-ng once, return the WAV bytes or nil
+local function synthesize(text, voice)
+  local ok, h = pcall(io.popen, string.format('espeak-ng -v %s --stdout %s 2>/dev/null', shq(voice or ''), shq(text)))
+  if not ok or not h then return nil end
+  local data = h:read('*a')
+  h:close()
+  if not data or data:sub(1, 4) ~= 'RIFF' then return nil end
+  return data
+end
+
+local missing = false
+local function ensureCache(text, voice)
+  -- the cache key includes the voice: the same line in two voices is two files
+  local path = 'tts_cache/' .. hash((voice or '') .. '\1' .. text) .. '.wav'
+  if lovr.filesystem.isFile(path) then return path end
+  if missing then return nil end
+  local data = synthesize(text, voice)
+  if not data then
+    missing = true
+    print('tts: espeak-ng not usable (is it installed?); /tts disabled')
+    return nil
+  end
+  lovr.filesystem.createDirectory('tts_cache')
+  if not lovr.filesystem.write(path, data) then return nil end
+  return path
+end
+
+if CLIENT then
+  local cl = require 'client.game'
+  local sounds = require 'client.sounds'
+
+  -- espeak.Say(text, x, y, z, ent): speak, spatial at the position (or at ent's position)
+  function tts.Say(text, x, y, z, ent)
+    text = tostring(text or '')
+    if text == '' then return end
+    local path = ensureCache(text, voiceVar.value)
+    if not path then return end
+    local px, py, pz = x, y, z
+    if ent then
+      local p = type(ent) == 'number' and cl.players[ent] or ent
+      if p then
+        local ex, ey, ez = cl.playerState(p)
+        if ex then px, py, pz = ex, ey + 1.2, ez end
+      end
+    end
+    if px then sounds.playFile(path, px, py, pz) else sounds.playFile(path) end
+  end
+
+  -- the speaker's voice travels with the line; /tts is not suppressed from chat, it is spoken too
+  hook.Add('ChatSend', 'tts', function(text)
+    local body = text:match('^[%!/%.]tts%s+(.+)$')
+    if not body then return end
+    net.Start('C_TTS')
+    net.WriteString(voiceVar.value or '')
+    net.WriteString(body:sub(1, 500))
+    net.SendToServer()
+  end)
+
+  net.Receive('S_TTS', function()
+    local id = net.ReadUInt(16)
+    local voice = net.ReadString()
+    local text = net.ReadString()
+    if id == cl.myId then
+      -- your own line: hear it at your ear level in front of you
+      tts.Say(text)
+    else
+      tts.Say(text, nil, nil, id)
+    end
+  end)
+end
+
+if SERVER then
+  net.AddNetworkString('C_TTS')
+  net.AddNetworkString('S_TTS')
+  local last = {}
+
+  net.Receive('C_TTS', function(len, p)
+    local voice = net.ReadString()
+    local text = net.ReadString()
+    text = text:sub(1, 500):gsub('%c', '')
+    if text == '' then return end
+    local now = lovr.timer.getTime()
+    if last[p.id] and now - last[p.id] < 1 then return end
+    last[p.id] = now
+    net.Start('S_TTS')
+    net.WriteUInt(p.id, 16)
+    net.WriteString(voice:sub(1, 40))
+    net.WriteString(text)
+    net.Broadcast()
+  end)
+
+  hook.Add('PlayerDisconnected', 'tts', function(p) last[p.id] = nil end)
+end
+
+return tts
