@@ -568,6 +568,9 @@ local function makeCmd()
   if cl.attackEnabled ~= false and not attackBlocked then
     if input.down('+attack') then buttons = bit.bor(buttons, proto.IN_ATTACK) end
     if input.down('+attack2') then buttons = bit.bor(buttons, proto.IN_ATTACK2) end
+    -- VR melee: swinging the hand hard is the stab; a held-still knife hurts nobody
+    local mw = weapons.byId[cl.weapon]
+    if mw and mw.melee and input.handSpeed() >= input.SWING_SPEED then buttons = bit.bor(buttons, proto.IN_ATTACK) end
   end
   cl.cmdSeq = cl.cmdSeq + 1
   local mx, my, wheel = input.takeMouse()

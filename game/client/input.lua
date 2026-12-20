@@ -14,6 +14,30 @@ local m_pitch = con.var({ name = 'm_pitch', default = 0.022, flags = { archive =
 local m_yaw = con.var({ name = 'm_yaw', default = 0.022, flags = { archive = true }, help = 'Mouse yaw factor' })
 input.zoom = 1 -- set by camera weapon (fov scale)
 
+-- Speed of a tracked VR hand in the world (m/s): an exponential moving average of the raw pose
+-- deltas (headset space, so walking does not count). VR melee weapons stab while the hand is
+-- swung hard and not while it is held still (knife stab semantics); 0 on desktop.
+local hsLast = {}
+function input.handSpeed(device)
+  device = device or 'hand/right'
+  local h = lovr.headset
+  local px, py, pz
+  if h and h.isTracked and h.isTracked(device) then px, py, pz = h.getPose(device) end
+  local now = lovr.timer.getTime()
+  local e = hsLast[device]
+  if not px then hsLast[device] = nil return 0 end
+  if not e then hsLast[device] = { px, py, pz, now, 0 } return 0 end
+  local dt = now - e[4]
+  local speed = e[5]
+  if dt > 0.004 then
+    local inst = math.sqrt((px - e[1]) ^ 2 + (py - e[2]) ^ 2 + (pz - e[3]) ^ 2) / dt
+    speed = inst > speed and speed + (inst - speed) * 0.6 or speed + (inst - speed) * 0.15
+    hsLast[device] = { px, py, pz, now, speed }
+  end
+  return speed
+end
+input.SWING_SPEED = 2.5 -- m/s: above this the hand is "moved hard" and a VR melee swing stabs
+
 input.defaults = {
   w = '+forward', s = '+back', a = '+moveleft', d = '+moveright',
   space = '+jump', lshift = '+speed', lctrl = '+duck', e = '+use', r = '+reload',
