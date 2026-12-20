@@ -300,7 +300,7 @@ end
 function avatar.new(name)
   local e = avatar.get(name)
   if not e then return nil end
-  return { e = e, model = e.template:clone(), phase = 0, blend = 0, air = 0,
+  return { e = e, model = e.template:clone(), phase = 0, blend = 0, air = 0, gaitT = 0, locoJog = false,
     nextBlink = lovr.timer.getTime() + 1 + math.random() * 3, blinkT = -1, mouth = 0 }
 end
 
@@ -367,6 +367,25 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr)
     model:resetNodeTransforms()
   end
 
+  -- locomotion gait: the retargeted UAL walk/jog clips (client/anims.lua) drive the legs while the
+  -- player moves along the ground; the cadence scales with speed and the clip switches to jog when
+  -- running. Procedural leg swing stays the fallback (VR, crouched, airborne, standing, no usable rig).
+  local locoLegs = false
+  if not vr and onground and speed > 0.5 and (inst.duck or 0) < 0.5 and inst.air < 0.5 then
+    inst.locoJog = (inst.locoJog and speed >= 5.0) or speed >= 6.0
+    local name = inst.locoJog and 'jog' or 'walk'
+    if anims.has(name) then
+      -- stride rate matches the pace so the feet don't slide: cycles/sec = speed / stride length, and
+      -- the clip loops once per stride (gaitT is clip-seconds, so scale by the clip's duration)
+      local dur = anims.duration(name) or 1
+      local strideLen = inst.locoJog and 2.2 or 1.5
+      inst.gaitT = inst.gaitT + dt * math.min(speed / strideLen * dur, dur * 4.5)
+      locoLegs = anims.apply(inst, name, inst.gaitT)
+    end
+  else
+    inst.locoJog = false
+  end
+
   local f = e.forward
   local X = function(a) return quat(a * f, 1, 0, 0) end
   -- flinch: every shot kicks the gun arm up and curls the spine (view.lua sets inst.flinch on the
@@ -377,30 +396,36 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr)
     if age >= 0 and age < 0.25 then flinch = 1 - age / 0.25; flinch = flinch * flinch end
   end
 
-  if e.anims.walk and speed > 0.2 then
-    model:animate(e.anims.walk, inst.phase * 0.5)
-    if flinch > 0 then
-      rotateBone(inst, 'rArm', X(0.6 * flinch))
-      rotateBone(inst, 'spine', X(-0.2 * flinch))
+  -- the model's own walk/idle clips (if it ships any) only when the UAL gait isn't driving the legs
+  if not locoLegs then
+    if e.anims.walk and speed > 0.2 then
+      model:animate(e.anims.walk, inst.phase * 0.5)
+      if flinch > 0 then
+        rotateBone(inst, 'rArm', X(0.6 * flinch))
+        rotateBone(inst, 'spine', X(-0.2 * flinch))
+      end
+      return
+    elseif e.anims.idle then
+      model:animate(e.anims.idle, lovr.timer.getTime())
     end
-    return
-  elseif e.anims.idle then
-    model:animate(e.anims.idle, lovr.timer.getTime())
   end
 
   local s = math.sin(inst.phase * 2)
   local b = inst.blend
   local side = e.leftArmSide or 1
 
-  -- legs (positive X rotation with forward sign swings the foot forward)
+  -- legs (positive X rotation with forward sign swings the foot forward); skipped when the UAL
+  -- walk/jog clip is driving them (locoLegs)
   local d = inst.duck
   local legSwing = 0.55 * b * s * (1 - 0.5 * d)
   local air = inst.air * (1 - d)
   -- crouch: thighs forward, shins back, hips down (feet stay on the ground)
-  rotateBone(inst, 'lUpLeg', X(-legSwing - 0.5 * air - 1.25 * d))
-  rotateBone(inst, 'rUpLeg', X(legSwing - 0.2 * air - 1.25 * d))
-  rotateBone(inst, 'lLeg', X(math.max(0, s) * 0.9 * b + 0.9 * air + 2.0 * d))
-  rotateBone(inst, 'rLeg', X(math.max(0, -s) * 0.9 * b + 0.4 * air + 2.0 * d))
+  if not locoLegs then
+    rotateBone(inst, 'lUpLeg', X(-legSwing - 0.5 * air - 1.25 * d))
+    rotateBone(inst, 'rUpLeg', X(legSwing - 0.2 * air - 1.25 * d))
+    rotateBone(inst, 'lLeg', X(math.max(0, s) * 0.9 * b + 0.9 * air + 2.0 * d))
+    rotateBone(inst, 'rLeg', X(math.max(0, -s) * 0.9 * b + 0.4 * air + 2.0 * d))
+  end
 
   if vr then
     rotateBone(inst, 'spine', X(0.35 * d))

@@ -76,6 +76,14 @@ function anims.has(name)
   return s and anims.ACTS[name] and s.clips[anims.ACTS[name][1]] ~= nil or false
 end
 
+-- seconds per loop of an act's clip (nil when there is none); used to scale a gait's stride rate
+function anims.duration(name)
+  local s = source()
+  local act = anims.ACTS[name]
+  local clip = s and act and s.clips[act[1]]
+  return clip and s.durations[clip] or nil
+end
+
 -- the act names, sorted
 function anims.list()
   local t = {}
