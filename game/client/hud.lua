@@ -15,7 +15,14 @@ local hud = {
   chatOpen = false, chatText = '',
   scores = false,
   fps = 0, frameTimes = {},
+  dmgDirs = {}, -- Source-style damage direction indicator: { attacker, t } per hit taken
 }
+
+-- a hit on us: remember who dealt it so the HUD can point an arc at them for a moment
+function hud.hurt(attacker)
+  table.insert(hud.dmgDirs, { attacker = attacker, t = lovr.timer.getTime() })
+  while #hud.dmgDirs > 8 do table.remove(hud.dmgDirs, 1) end
+end
 
 local net_graph = con.var({ name = 'net_graph', default = 0, min = 0, max = 3, flags = { archive = true }, help = 'Network stats: 1 text, 2 + graph, 3 + more' })
 local drawhud = con.var({ name = 'cl_drawhud', default = 1, help = 'Draw the HUD' })
@@ -265,6 +272,43 @@ function hud.draw(pass, w, h, dt)
       if hud.hitmarker and lovr.timer.getTime() - hud.hitmarker < 0.2 then
         for _, d in ipairs({ { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } }) do
           ui.line(pass, w / 2 + d[1] * 6, h / 2 + d[2] * 6, w / 2 + d[1] * 13, h / 2 + d[2] * 13, 1, 1, 1, 1)
+        end
+      end
+    end
+
+    -- Source-style damage direction indicator: an arc around the crosshair pointing at
+    -- whoever last hurt us (the angle tracks the attacker live, fades out in ~1.5s)
+    if shouldDraw('CHudDamageIndicator') and #hud.dmgDirs > 0 then
+      local now = lovr.timer.getTime()
+      local ox, _, oz = cl.localPosition()
+      local fx, fz = -math.sin(input.yaw or 0), -math.cos(input.yaw or 0)
+      local R = math.min(w, h) * 0.22
+      local SPAN, N = math.rad(70), 14
+      for i = #hud.dmgDirs, 1, -1 do
+        local e = hud.dmgDirs[i]
+        local age = now - e.t
+        if age > 1.5 then
+          table.remove(hud.dmgDirs, i)
+        else
+          local p = e.attacker and cl.players[e.attacker]
+          local ax, az
+          if p then ax, _, az = cl.playerState(p) end
+          if ax then
+            local dx, dz = ax - ox, az - oz
+            if dx * dx + dz * dz > 0.25 then
+              local th = math.atan2(fx * dz - fz * dx, fx * dx + fz * dz)
+              local a = (1 - age / 1.5) * 0.9
+              -- three thin concentric arcs fake a band of a few pixels
+              for _, rad in ipairs({ R - 3, R, R + 3 }) do
+                for k = 1, N do
+                  local f0 = th - SPAN / 2 + SPAN * (k - 1) / N
+                  local f1 = th - SPAN / 2 + SPAN * k / N
+                  ui.line(pass, w / 2 + rad * math.sin(f0), h / 2 - rad * math.cos(f0),
+                    w / 2 + rad * math.sin(f1), h / 2 - rad * math.cos(f1), 0.9, 0.16, 0.12, a)
+                end
+              end
+            end
+          end
         end
       end
     end

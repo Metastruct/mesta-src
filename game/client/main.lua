@@ -56,9 +56,9 @@ cl.events.shot = function(shooter, ...)
   if shooter == cl.myId and hit == 2 then hud.hitmarker = lovr.timer.getTime() end
 end
 local viewDamage = cl.events.damage
-cl.events.damage = function(victim, ...)
-  viewDamage(victim, ...)
-  if victim == cl.myId then hud.flash = 1 end
+cl.events.damage = function(victim, attacker, ...)
+  viewDamage(victim, attacker, ...)
+  if victim == cl.myId then hud.flash = 1; hud.hurt(attacker) end
 end
 
 ---------------------------------------------------------------------------
