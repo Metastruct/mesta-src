@@ -13,7 +13,8 @@ hook.Add('Tick', 'props_hurt', function()
     if c and not c:isDestroyed() then
       local vx, vy, vz = c:getLinearVelocity()
       local speed = math.sqrt(vx * vx + vy * vy + vz * vz)
-      if speed > SPEED and (not hurtAt[c] or now - hurtAt[c] > COOLDOWN) then
+      -- hurtless props (the snowball) deal their own damage on impact and never trip this
+      if not pr.hurtless and speed > SPEED and (not hurtAt[c] or now - hurtAt[c] > COOLDOWN) then
         local x, y, z = c:getPose()
         local reach = (pr.size or 1) * 0.5 + 0.6
         local hit = false

@@ -160,7 +160,8 @@ function view.addDecal(ox, oy, oz, tx, ty, tz, style)
   nx, ny, nz = nx / nl, ny / nl, nz / nl
   if nx * dx + ny * dy + nz * dz > 0 then nx, ny, nz = -nx, -ny, -nz end -- face the shooter
   local d = { t = 0, size = 0.028 + lovr.math.random() * 0.012, spin = lovr.math.random() * math.pi * 2,
-    style = style, life = style == 'tool' and 2.5 or DECAL_LIFE, fade = style == 'tool' and 1.5 or DECAL_FADE }
+    style = style, life = style == 'tool' and 2.5 or style == 'snow' and 6 or DECAL_LIFE,
+    fade = style == 'tool' and 1.5 or style == 'snow' and 2 or DECAL_FADE }
   local pr = c:getUserData()
   if type(pr) == 'table' and pr.id and cl.props[pr.id] == pr then
     d.prop = pr
@@ -184,6 +185,14 @@ local function drawDecal(pass, d, a)
     pass:setColor(0.6, 0.95, 1, 0.95 * a)
     pass:circle(mat4(m):translate(0, 0, 0.0005):scale(0.012))
     pass:circle(mat4(m):translate(0, 0, 0.0005):scale(0.04 + 0.08 * grow), 'line')
+    return
+  end
+  if d.style == 'snow' then
+    -- a snowball's splat: a pale patch with a brighter centre, gone in a few seconds
+    pass:setColor(0.88, 0.92, 1, 0.5 * a)
+    pass:circle(mat4(m):scale(d.size * 2.4))
+    pass:setColor(1, 1, 1, 0.9 * a)
+    pass:circle(mat4(m):translate(0, 0, 0.0005):scale(d.size * 1.3))
     return
   end
   pass:setColor(0.05, 0.045, 0.04, 0.55 * a)
@@ -538,7 +547,9 @@ function view.drawWorld(pass, clip, mirrored)
         if pr.frozen then pass:setColor(0.7, 0.85, 1.2) else pass:setColor(1, 1, 1) end
         view.drawPropModel(pass, pr.model, mat4(x, y, z, pq))
       elseif pr.kind == 'ball' then
-        pass:setColor(0.85, 0.25, 0.2)
+        -- addons may repaint the spawn-list balls (the snowball's white ones): PropBallColor -> r, g, b
+        local cr, cg, cb = hook.Run('PropBallColor', pr)
+        pass:setColor(cr or 0.85, cg or 0.25, cb or 0.2)
         pass:sphere(x, y, z, pr.size / 2, pq)
       else
         if pr.frozen then pass:setColor(0.7, 0.85, 1.2) else pass:setColor(1, 1, 1) end
@@ -756,7 +767,9 @@ function view.draw(pass, dt)
         if pr.frozen then pass:setColor(0.7, 0.85, 1.2) else pass:setColor(1, 1, 1) end
         view.drawPropModel(pass, pr.model, mat4(x, y, z, pq))
       elseif pr.kind == 'ball' then
-        pass:setColor(0.85, 0.25, 0.2)
+        -- addons may repaint the spawn-list balls (the snowball's white ones): PropBallColor -> r, g, b
+        local cr, cg, cb = hook.Run('PropBallColor', pr)
+        pass:setColor(cr or 0.85, cg or 0.25, cb or 0.2)
         pass:sphere(x, y, z, pr.size / 2, pq)
       else
         if pr.frozen then pass:setColor(0.7, 0.85, 1.2) else pass:setColor(1, 1, 1) end
