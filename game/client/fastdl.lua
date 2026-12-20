@@ -20,6 +20,9 @@ local THREAD = [[
 -- errors never leave this thread: an uncaught thread error would end the game (lovr.threaderror)
 local okThread, threadModule = pcall(require, 'lovr.thread')
 local outbox = okThread and threadModule.getChannel('fastdl_out')
+-- a thread's state starts with only the default package paths: loading lovr.filesystem registers
+-- the searchers that find plugins next to the executable (the http plugin lives there)
+pcall(require, 'lovr.filesystem')
 local okHttp, http = pcall(require, 'http')
 if not okThread then return end
 local inbox = threadModule.getChannel('fastdl_in')
