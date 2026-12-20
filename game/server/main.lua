@@ -28,6 +28,7 @@ grab.init(sv)
 sv.grab = grab
 
 local port = con.var({ name = 'sv_port', default = proto.DEFAULT_PORT, help = 'UDP port (set on the command line)' })
+local mapname = con.var({ name = 'sv_mapname', default = level.default, help = 'Map to load (a key of level.defs in shared/level.lua)' })
 local hostname = con.var({ name = 'hostname', default = 'Mesta server', flags = { replicated = true }, help = 'Server name' })
 local maxplayers = con.var({ name = 'sv_maxplayers', default = 32, help = 'Max players' })
 local snaprate = con.var({ name = 'sv_snapshotrate', default = 0, help = 'Snapshots per second (0 = every tick)' })
@@ -1234,7 +1235,7 @@ function lovr.load(args)
   if lovr.filesystem.isFile('cfg/server.cfg') then con.exec('exec server') end
   for _, line in ipairs(pending) do con.exec(line, 'server') end
 
-  sv.level = level.load(level.default)
+  sv.level = level.load(mapname.value)
   sv.world = sv.level.world
   setupWorld(sv.world)
   vars.sky:set(sv.level.def.sky or vars.sky.value)

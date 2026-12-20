@@ -37,6 +37,21 @@ level.defs = {
       { name = 'Bonfire', x = 6.5, z = -1.5 }, -- the campsite's fire, unlit until someone lights it
     },
   },
+  map2 = {
+    model = 'assets/models/map2.glb', -- tools/make_map2.py: a terraced quarry, lake in the middle
+    scale = 1,                        -- generated in metres, Y-up like glTF (one node, 'Walk')
+    collide = { Walk = true },
+    hide = {},
+    trees = { count = 40, seed = 2024, radius = 88, clear = 9, model = 'assets/models/tree.glb', scale = 0.55 },
+    -- the benches ring the lake; spawns sit on the dry beach around the waterline (r ~ 53)
+    spawns = { { 51, 0, 15 }, { 1, 0, 53 }, { -50, 0, 17 }, { -32, 0, -42 }, { 30, 0, -43 } },
+    props = { count = 12 },
+    sky = 'day',
+    surface = 'stone',
+    -- the lake IS the quarry basin. The water disc reaches past the lobed shoreline everywhere
+    -- (tools/make_map2.py keeps the terrain above -0.8 out to r=50), so the disc rim stays buried
+    water = { cx = 0, cz = 0, radius = 50, level = -0.8 },
+  },
 }
 
 level.default = 'dunes'
