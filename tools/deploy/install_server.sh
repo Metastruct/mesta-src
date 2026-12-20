@@ -72,6 +72,14 @@ server {
     location /addons/ { try_files \$uri =404; }
     location /assets/ { try_files \$uri =404; }
     location ~ /\. { deny all; }
+    # photo uploads (4.1): images up to 4 MiB; the generic location below caps everything else at 32k
+    location /api/photo {
+        proxy_pass http://127.0.0.1:27018;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header Host \$http_host;
+        proxy_read_timeout 60s;
+        client_max_body_size 8m;
+    }
     location / {
         # status page, JSON API and web console: served by the game server itself (server/http.lua)
         proxy_pass http://127.0.0.1:27018;
