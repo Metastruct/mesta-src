@@ -50,6 +50,17 @@ Back to [AGENTS.md](../AGENTS.md). The APIs (hooks, `net`, `SV.*`, timers, conva
 - Sounds: `require('client.sounds').playFile(path, x, y, z, volume, pitch)`; without a position it plays flat. Menu
   buttons click with `require('client.notify').click()`.
 
+## LuaJIT and FFI
+
+- LuaJIT 2.1: `bit` and `ffi` are available, but LÖVR sandboxes the global env: the global `ffi` is **nil** in every
+  realm (server, client, tests, debug port). Use `local ffi = require 'ffi'` — that is the convention in the addon code.
+- `ffi.C` is not disabled and needs no engine build change: declare the signatures with `ffi.cdef[[...]]` and then
+  `ffi.C.<symbol>` works (standard LuaJIT behaviour; without a cdef you get "missing declaration for symbol").
+  Verified live: `ffi.cdef[[int getpid(void);]]` + `ffi.C.getpid()` returns the pid.
+- Missing in this build: the global `traceback`, `jit.util`, `jit.newversion`. `jit.off`/`jit.on` exist.
+- The engine (`engine/lovr`) is a submodule patched by `engine/patches/`; none of the patches touch text or FFI, so
+  anything missing above is stock LÖVR/LuaJIT behaviour, not a project regression.
+
 ## Testing your change
 
 - `mesta.exe game --test all` (headless; tests live in `game/tests/`). Add a test when you add a library function.
