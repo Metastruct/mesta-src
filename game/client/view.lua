@@ -598,8 +598,8 @@ local function drawViewmodelFor(pass, cx, cy, cz, q, dt)
   -- ordinary depth testing: the gun may poke into walls, and its own parts hide each other properly
   pass:setDepthTest('gequal')
   drawHeldWeapon(pass, cl.weapon, m, cl.myId)
-  -- muzzle flash
-  if w.muzzle and view.recoil > 0.7 then
+  -- muzzle flash (a silenced gun keeps the flash inside the silencer, so hide it)
+  if w.muzzle and view.recoil > 0.7 and not (silencer and silencer.IsOn and silencer.IsOn(cl.myId)) then
     pass:setShader()
     pass:setColor(1, 0.8, 0.4, 0.9)
     pass:sphere(mat4(m):translate(w.muzzle[1], w.muzzle[2], w.muzzle[3]):scale(0.04))

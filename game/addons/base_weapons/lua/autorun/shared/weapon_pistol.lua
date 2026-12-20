@@ -8,18 +8,24 @@ local PLAIN = 'addons/base_weapons/assets/models/pistol.glb'
 local SILENCED = 'addons/base_weapons/assets/models/pistol_silenced.glb'
 local LENGTH = 0.21 -- meters, muzzle to grip; the plain variant's longest side sets the scale for both
 
-local models, grip, scale = {}, {}, nil
+local models, grip, scale, plainSpan = {}, {}, nil, nil
 
 -- loads a model once; the scale comes from the plain variant (the silencer adds real length, so both
--- variants share one scale and keep their proportions)
+-- variants share one scale and keep their proportions). The grip is the back-bottom of each variant's
+-- bounding box, but its depth uses the PLAIN variant's length for both: the silenced file is only longer
+-- at the front (the tube), so measuring the grip against its own longer box would shift the gun
+-- forward/backward every time the silencer is toggled.
 local function load(path)
   if models[path] == nil then
     local ok, mdl = pcall(lovr.graphics.newModel, path)
     models[path] = ok and mdl or false
     if mdl then
       local minx, maxx, miny, maxy, minz, maxz = mdl:getBoundingBox()
-      grip[path] = { (minx + maxx) / 2, miny + 0.3 * (maxy - miny), maxz - 0.12 * (maxz - minz) }
-      if not scale then scale = LENGTH / math.max(maxx - minx, maxy - miny, maxz - minz) end
+      if path == PLAIN then
+        plainSpan = maxz - minz
+        scale = LENGTH / math.max(maxx - minx, maxy - miny, maxz - minz)
+      end
+      grip[path] = { (minx + maxx) / 2, miny + 0.3 * (maxy - miny), maxz - 0.12 * (plainSpan or (maxz - minz)) }
     end
   end
   return models[path]

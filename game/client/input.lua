@@ -20,13 +20,14 @@ input.defaults = {
   mouse1 = '+attack', mouse2 = '+attack2',
   ['1'] = 'slot1', ['2'] = 'slot2', ['3'] = 'slot3', ['4'] = 'slot4', ['5'] = 'slot5', ['6'] = 'slot6',
   mwheelup = 'invprev', mwheeldown = 'invnext', q = '+menu',
+  mouse4 = 'lastinv', mouse5 = 'lastinv',
   t = 'messagemode', y = 'messagemode', k = '+voicerecord', tab = '+showscores', f = 'flashlight',
   f3 = 'toggle thirdperson', f6 = 'toggle net_graph 0 1 2 3', f12 = 'screenshot',
   delete = 'kill', v = 'noclip', z = 'undo', c = 'gamemenu',
 }
 
 -- bump when the defaults change: a config.cfg saved with an older version gets the new defaults
-input.BINDS_VERSION = 3
+input.BINDS_VERSION = 4
 input.loadedBindsVersion = nil
 con.cmd('binds_version', function(args) input.loadedBindsVersion = tonumber(args[1]) end, 'Set by config.cfg')
 
