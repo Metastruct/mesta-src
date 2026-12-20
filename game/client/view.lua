@@ -526,6 +526,7 @@ function view.drawWorld(pass, clip, mirrored)
   for _, p in pairs(cl.players) do
     if p.shadowDrawn and p.avatar then pass:draw(p.avatar.model, p.shadowM) end
   end
+  if ents then ents.draw(pass) end
   hook.Run('DrawShadowCasters', pass)
   clipPlane = NOCLIP
   -- transparent effects last; they draw with their own shaders, so they skip what is behind the clip plane themselves
@@ -841,6 +842,9 @@ function view.draw(pass, dt)
       end
     end
   end
+
+  -- networked entities (shared/ents.lua): each entity draws itself here
+  if ents then ents.draw(pass) end
 
   shadows.render(drawCasters)
   drawDecals(pass, dt)

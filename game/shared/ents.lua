@@ -59,8 +59,9 @@ local function newEnt(class, id, pos, ang)
   return ent
 end
 
--- server: spawn an entity of a registered class and tell every client
-function ents.Create(class, pos, ang)
+-- server: spawn an entity of a registered class and tell every client. nw (optional): a table of
+-- networked vars to set before the spawn goes out, so Initialize and the first snapshot already see them.
+function ents.Create(class, pos, ang, nw)
   assert(SERVER, 'ents.Create is server only')
   local base = ents._classes[class]
   if not base then error('ents.Create: no such entity class ' .. tostring(class), 2) end
@@ -68,6 +69,7 @@ function ents.Create(class, pos, ang)
   ents._nextId = id + 1
   local ent = newEnt(class, id, pos, ang)
   ent._nwCount = 0
+  if nw then for k, v in pairs(nw) do ent._nw[k] = v end end
   ents._byId[id] = ent
   ents._byClass[class][id] = true
   if ent.Initialize then ent:Initialize() end
@@ -154,15 +156,20 @@ function ents._broadcastSpawn(ent)
   net.Broadcast()
 end
 
--- flush dirty nw vars + position for all server entities (called from the Tick)
+-- flush dirty nw vars + position for all server entities (called from the Tick). Only opens the message
+-- when something is actually dirty: net.Start without a matching send would trip the "never sent" guard.
 function ents._sync()
-  net.Start('ents_var', true) -- unreliable: latest state wins
   local any = false
+  for _, ent in pairs(ents._byId) do
+    local dirty = ent._nwDirty
+    if (dirty and next(dirty)) or ent._posDirty or ent._angDirty then any = true break end
+  end
+  if not any then return end
+  net.Start('ents_var', true) -- unreliable: latest state wins
   for id, ent in pairs(ents._byId) do
     local dirty = ent._nwDirty
     local posDirty = ent._posDirty or ent._angDirty
     if (dirty and next(dirty)) or posDirty then
-      any = true
       net.WriteUInt(id, 16)
       if posDirty then
         net.WriteUInt(1, 8) -- flag: position follows
@@ -184,7 +191,7 @@ function ents._sync()
       end
     end
   end
-  if any then net.Broadcast() end
+  net.Broadcast()
 end
 
 ---------------------------------------------------------------------------
@@ -195,21 +202,22 @@ if not SERVER then
     local class = net.ReadString()
     local pos = net.ReadVector()
     local ang = net.ReadAngle()
+    -- read the initial nw vars first (even for an unknown class, to keep the buffer aligned), so the
+    -- entity's Initialize already sees them, like the server side
+    local nw, count = {}, net.ReadUInt(16)
+    for _ = 1, count do
+      local key = net.ReadString()
+      nw[key] = net.ReadType()
+    end
     local base = ents._classes[class]
     local ent
     if base then
       ent = newEnt(class, id, pos, ang)
+      for k, v in pairs(nw) do ent._nw[k] = v end
       ents._byId[id] = ent
       ents._byClass[class] = ents._byClass[class] or {}
       ents._byClass[class][id] = true
       if ent.Initialize then ent:Initialize() end
-    end
-    -- read the initial nw vars into the mirror (or discard if the class is unknown)
-    local count = net.ReadUInt(16)
-    for _ = 1, count do
-      local key = net.ReadString()
-      local value = net.ReadType()
-      if ent then ent._nw[key] = value end
     end
     return ent
   end
@@ -263,6 +271,21 @@ end
 function ents.Use(id, activator)
   local ent = ents._byId[id]
   if ent and ent.Use then return ent:Use(activator) end
+end
+
+-- client: draw every entity that defines Draw(pass) into a world pass (view.lua calls this). A Draw that
+-- errors is reported once per entity class, not every frame.
+local drawErrored = {}
+function ents.draw(pass)
+  for _, ent in pairs(ents._byId) do
+    if ent.Draw then
+      local ok, err = pcall(ent.Draw, ent, pass)
+      if not ok and not drawErrored[ent._class] then
+        drawErrored[ent._class] = true
+        if hook.onError then hook.onError('Draw', ent._class, err) else print('[ents] Draw error: ' .. tostring(err)) end
+      end
+    end
+  end
 end
 
 return ents
