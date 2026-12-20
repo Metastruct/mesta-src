@@ -161,14 +161,28 @@ end
 
 -- TOGGLE ---------------------------------------------------------------------
 m.toggle = {}
-m.toggle.defaults = { text = '', thickness = 0.3, state = false, callback = nil, text_scale = 0.3 }
+m.toggle.defaults = { text = '', thickness = 0.3, state = false, callback = nil, text_scale = 0.3, image = nil }
 table.insert(m.widget_types, 'toggle')
+
+-- this machine: a toggle can show a small square icon (an image file path) instead of text
+local toggleIcons = {}
+local function loadToggleIcon(path)
+  if path == nil then return nil end
+  local tex = toggleIcons[path]
+  if tex == nil then
+    local ok, t = pcall(lovr.graphics.newTexture, path)
+    tex = ok and t or false
+    toggleIcons[path] = tex
+  end
+  return tex
+end
 
 function m.toggle:init(options)
   self.interactive = true
   self.state = options.state
   self.hovered = false
   self.text = options.text
+  self.image = loadToggleIcon(options.image) -- this machine: icon in place of the text
   self.callback = options.callback
   self.thickness = options.thickness
   self.text_scale = options.text_scale
@@ -192,9 +206,22 @@ function m.toggle:draw(pass)
     self.span[1], self.span[2], Q,
     0, 0,1,0,
     button_roundness, m.segments)
-  -- text
-  pass:setColor(self.parent.palette.text)
-  pass:text(self.text, 0, 0, self.depth + Q, self.text_scale * self.span[2])
+  if self.image then
+    -- this machine: the icon, square, centred where the text would be. The negative height
+    -- un-flips the texture's V, which flips the winding: cull must be off for it to show.
+    pass:setColor(1, 1, 1, 1)
+    pass:setMaterial(self.image)
+    local h = self.span[2] * 0.62
+    pass:push()
+    pass:setFaceCull('none')
+    pass:plane(0, 0, self.depth + Q, h, -h)
+    pass:pop()
+    pass:setMaterial()
+  else
+    -- text
+    pass:setColor(self.parent.palette.text)
+    pass:text(self.text, 0, 0, self.depth + Q, self.text_scale * self.span[2])
+  end
 end
 
 

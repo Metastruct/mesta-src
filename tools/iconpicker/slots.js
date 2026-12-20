@@ -16,6 +16,9 @@ window.SLOT_GROUPS = [
   { name: 'Scoreboard (game/client/menus.lua)', slots: [
     { id: 'scoreboard.localtime', label: 'Local time header', hint: 'scoreboard column header: a clock icon instead of the words "local time"' },
   ]},
+  { name: 'Radio addon (game/addons/radio)', slots: [
+    { id: 'radio.power', label: 'Power toggle', hint: 'radio panel: the on/off toggle shows this icon instead of the words "On"' },
+  ]},
   { name: 'Tool menu (game/addons/toolgun)', slots: [
     { id: 'tool.remove',     label: 'Remover',      hint: 'toolgun menu: click removes a prop, kills players' },
     { id: 'tool.spawn',      label: 'Prop Spawner', hint: 'toolgun menu: spawns the chosen prop' },

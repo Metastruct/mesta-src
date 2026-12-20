@@ -182,6 +182,7 @@ elseif CLIENT then
   local view = require 'client.view'
   local sounds = require 'client.sounds'
   local fastdl = require 'client.fastdl'
+  local ui = require 'client.ui'
   local chui = require 'lib.thirdparty.chui.chui'
 
   local volume = con.var({ name = 'cl_radio_volume', default = 0.6, min = 0, max = 1, flags = { archive = true },
@@ -316,7 +317,10 @@ elseif CLIENT then
     panel = chui.panel({ palette = chui.palettes[10] })
     nowLabel = panel:label({ text = 'Radio', span = { 6, 0.8 }, text_scale = 2.2 })
     panel:row()
-    powerToggle = panel:toggle({ text = 'On', span = { 2, 0.9 }, text_scale = 0.75, callback = function()
+    -- the power toggle shows an icon (tools/iconpicker slot radio.power) when one is picked,
+    -- the words "On" otherwise
+    local powerIcon = ui.iconPath('radio.power')
+    powerToggle = panel:toggle({ text = powerIcon and '' or 'On', image = powerIcon, span = { 2, 0.9 }, text_scale = 0.75, callback = function()
       if panelRadio then radio.command(panelRadio, ACTION_POWER) end
     end })
     panel:button({ text = '<<', span = { 1.2, 0.9 }, text_scale = 0.75, callback = function()

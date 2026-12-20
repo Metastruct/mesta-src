@@ -13,5 +13,6 @@
   "tool.weld": "silk/icons/connect.png",
   "tool.nocollide": "silk/icons/shape_ungroup.png",
   "tool.measure": "silk/icons/text_ruler.png",
-  "tool.text": "silk/icons/text_ab.png"
+  "tool.text": "silk/icons/text_ab.png",
+  "radio.power": "silk/icons/control_power.png"
 }
