@@ -115,6 +115,15 @@ local function drawChat(pass, w, h)
           top = top + lineH
           top = top + chatimg.draw(pass, line, tx, top, a)
         end
+      elseif m.localchat then
+        ui.text(pass, m.name .. ':', x, top, size, 0.45, 0.9, 0.85, a)
+        local tx = 26 + ui.textWidth(m.name .. ':', size)
+        for _, line in ipairs(lines) do
+          chatimg.request(line)
+          ui.text(pass, line, tx, top, size, 0.8, 1, 0.95, a)
+          top = top + lineH
+          top = top + chatimg.draw(pass, line, tx, top, a)
+        end
       else
         ui.text(pass, m.name .. ':', x, top, size, 1, 0.75, 0.3, a)
         local tx = 26 + ui.textWidth(m.name .. ':', size)
@@ -138,6 +147,15 @@ local function drawChat(pass, w, h)
     end
     if #inputLines > 1 or hud.chatText == '' then
       ui.text(pass, 'Enter: send   Shift+Enter: new line', 534, boxTop + boxH - 16, 13, 0.7, 0.7, 0.7, 0.8, 'right')
+    end
+    -- typing a local-chat prefix: show who nearby would hear it (addons/localchat); the words
+    -- admin's remote-lua uses ("l", "lm") must not trigger this
+    local lc = _G.localchat
+    local word = hud.chatText:match('^[!/%.]([%a]+)%s')
+    if lc and lc.inRange and (word == 'lo' or word == 'local') then
+      local names = lc.inRange()
+      local text = 'local range hears: ' .. (#names > 0 and table.concat(names, ', ') or 'nobody nearby') .. ' (+you)'
+      ui.text(pass, text, w - 20, boxTop + boxH - 16, 14, 0.45, 0.9, 0.85, 0.9, 'right')
     end
   end
 end

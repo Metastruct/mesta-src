@@ -705,6 +705,12 @@ function cl.chatPM(name, text)
   if #cl.chat > 50 then table.remove(cl.chat, 1) end
 end
 
+-- a local-chat line heard only near the speaker (addons/localchat routes it here): drawn in teal
+function cl.chatLocalChat(name, text)
+  table.insert(cl.chat, { time = lovr.timer.getTime(), name = name, text = text, localchat = true })
+  if #cl.chat > 50 then table.remove(cl.chat, 1) end
+end
+
 -- the one place the local weapon changes: remembers the old one and rustles
 function cl.setWeapon(id)
   if id == cl.weapon then return end
