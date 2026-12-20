@@ -14,6 +14,7 @@ local voice = require 'client.voice'
 local footsteps = require 'client.footsteps'
 local shadows = require 'client.shadows'
 local worldtext = require 'client.worldtext'
+local corpses = require 'client.corpses'
 
 local view = { models = {}, bob = 0, recoil = 0, punch = 0, flash = 0 }
 
@@ -33,6 +34,7 @@ function view.init()
   view.water = ok and water or nil
   view.models.tree = lovr.graphics.newModel('assets/models/tree.glb')
   cl.events.levelLoaded = function(info)
+    corpses.clear() -- death bodies belong to the old map
     view.levelModel = lovr.graphics.newModel(info.def.model)
     view.levelTransform = level.rootTransform(info.def)
     view.treeModel = lovr.graphics.newModel(info.def.trees and info.def.trees.model or 'assets/models/tree.glb')
@@ -878,6 +880,8 @@ function view.draw(pass, dt)
       end
       local wdef = weapons.byId[isMe and cl.weapon or (p.weapon or 1)]
       local dead = isMe and cl.dead or p.dead
+      -- track deaths client-side so the body lingers as a corpse after respawn (client/corpses)
+      corpses.note(id, dead, x, y, z, yaw, p.model)
       -- VR players: the head and hands pose the avatar, and the body turns toward where the head looks
       local pose
       if isMe then pose = view.vr and view.vr.enabled and view.vr.bodyPose(x, y, z) or nil
@@ -929,13 +933,16 @@ function view.draw(pass, dt)
           p.shadowM:identity():translate(x, y + (e.footOffset or 0), z):rotate(yaw + (e.forward == 1 and math.pi or 0), 0, 1, 0):scale(e.scale)
           p.shadowDrawn = true
         elseif dead then
-          -- lying down
-          base = mat4(x, y + 0.15, z):rotate(yaw, 0, 1, 0):rotate(-math.pi / 2, 1, 0, 0):translate(0, -0.9, 0)
-          local m = mat4(base):rotate(p.avatar.e.forward == 1 and math.pi or 0, 0, 1, 0):scale(p.avatar.e.scale)
-          pass:draw(p.avatar.model, m)
-          p.shadowM = p.shadowM or mat4()
-          p.shadowM:set(m)
-          p.shadowDrawn = true
+          -- lying down. With corpses on (the default) client/corpses draws and lingers this body
+          -- instead; here we only draw it ourselves when corpses are disabled (cl_corpse_time 0).
+          if not corpses.enabled() then
+            base = mat4(x, y + 0.15, z):rotate(yaw, 0, 1, 0):rotate(-math.pi / 2, 1, 0, 0):translate(0, -0.9, 0)
+            local m = mat4(base):rotate(p.avatar.e.forward == 1 and math.pi or 0, 0, 1, 0):scale(p.avatar.e.scale)
+            pass:draw(p.avatar.model, m)
+            p.shadowM = p.shadowM or mat4()
+            p.shadowM:set(m)
+            p.shadowDrawn = true
+          end
         else
           if pose then
             base = avatar.poseVR(p.avatar, avatar.matrix(p.avatar, x, y, z, bodyYaw), pose, x, y, z, bodyYaw)
@@ -970,6 +977,9 @@ function view.draw(pass, dt)
       end
     end
   end
+
+  -- lingering corpses (client/corpses): death bodies that stay for cl_corpse_time after respawn
+  corpses.draw(pass)
 
   -- networked entities (shared/ents.lua): each entity draws itself here
   if ents then ents.draw(pass) end
