@@ -8,6 +8,7 @@ local level = require 'shared.level'
 local vars = require 'shared.vars'
 local util = require 'shared.util'
 local weapons = require 'shared.weapons'
+local emoji = require 'shared.emoji'
 local input = require 'client.input'
 local voice = require 'client.voice'
 local net = require 'shared.net'
@@ -711,6 +712,7 @@ end
 function cl.say(text)
   if text == '' then return end
   if cl.state ~= 'connected' then return con.print('not connected') end
+  text = emoji.expand(text) -- :shortcode: becomes the code point on send; the wire stays plain text
   if hook.Run('ChatSend', text) == true then return end
   send(W:reset():u8(proto.C_CHAT):str(text):tostring())
 end

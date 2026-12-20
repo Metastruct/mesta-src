@@ -1,7 +1,9 @@
 -- Minimal 2D drawing helpers in window pixels, origin top-left, y down.
 local ui = { w = 1, h = 1 }
+local emoji = require 'shared.emoji'
 
 local font, mono
+local emojiFont
 
 local function loadMono()
   for _, p in ipairs({ 'C:/Windows/Fonts/consola.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf', '/usr/share/fonts/TTF/DejaVuSansMono.ttf', '/System/Library/Fonts/Menlo.ttc' }) do
@@ -15,11 +17,26 @@ local function loadMono()
   end
 end
 
+-- monochrome emoji outlines (Noto Sans Symbols2, OFL): the engine's default font has no emoji
+-- glyphs, so emoji code points would vanish; this bundled font draws them
+local function loadEmojiFont()
+  local path = 'assets/fonts/NotoSansSymbols2-Regular.ttf'
+  local ok, data = pcall(lovr.filesystem.read, path)
+  if not ok or not data then return nil end
+  local ok2, fnt = pcall(lovr.graphics.newFont, lovr.data.newBlob(data, path), 32)
+  if ok2 and fnt then
+    fnt:setPixelDensity(1)
+    return fnt
+  end
+  return nil
+end
+
 function ui.init()
   font = lovr.graphics.getDefaultFont()
   font:setPixelDensity(1)
   mono = loadMono() or font
   mono:setPixelDensity(1)
+  emojiFont = loadEmojiFont()
 end
 
 -- the pointer in pixels: the mouse, or while a world UI screen draws (client/worldui.lua) the spot pointed at on it
@@ -54,7 +71,14 @@ end
 
 function ui.textWidth(s, size, isMono)
   local f = isMono and mono or font
-  return f:getWidth(s) * size / f:getHeight()
+  local runs = emoji.runs(s)
+  if #runs == 1 and not runs[1].emoji then return f:getWidth(s) * size / f:getHeight() end
+  local total = 0
+  for _, run in ipairs(runs) do
+    local rf = run.emoji and emojiFont or f
+    total = total + rf:getWidth(run.text) * size / rf:getHeight()
+  end
+  return total
 end
 
 -- an image file drawn as a rectangle (top-left origin, like ui.rect). Cached; a missing file
@@ -89,14 +113,40 @@ end
 -- valign: 'top' | 'middle' | 'bottom' relative to y
 function ui.text(pass, s, x, y, size, r, g, b, a, halign, valign, isMono)
   local f = isMono and mono or font
-  pass:setFont(f)
-  local scale = size / f:getHeight()
-  if (a or 1) > 0.2 then
-    pass:setColor(0, 0, 0, (a or 1) * 0.7)
-    pass:text(s, x + 1.5, y + 1.5, 0, scale, 0, 0, 1, 0, 0, halign or 'left', valign or 'top')
+  local runs = emoji.runs(s)
+  if #runs == 1 and not runs[1].emoji then
+    pass:setFont(f)
+    local scale = size / f:getHeight()
+    if (a or 1) > 0.2 then
+      pass:setColor(0, 0, 0, (a or 1) * 0.7)
+      pass:text(s, x + 1.5, y + 1.5, 0, scale, 0, 0, 1, 0, 0, halign or 'left', valign or 'top')
+    end
+    pass:setColor(r, g, b, a or 1)
+    pass:text(s, x, y, 0, scale, 0, 0, 1, 0, 0, halign or 'left', valign or 'top')
+    return
   end
-  pass:setColor(r, g, b, a or 1)
-  pass:text(s, x, y, 0, scale, 0, 0, 1, 0, 0, halign or 'left', valign or 'top')
+  -- a mix of emoji and text: draw each run with its font, left to right, halign over the whole string
+  local total = 0
+  for _, run in ipairs(runs) do
+    run.font = run.emoji and emojiFont or f
+    run.scale = size / run.font:getHeight()
+    run.w = run.font:getWidth(run.text) * run.scale
+    total = total + run.w
+  end
+  local x0 = x
+  if halign == 'center' then x0 = x - total / 2 elseif halign == 'right' then x0 = x - total end
+  for _, run in ipairs(runs) do
+    pass:setFont(run.font)
+    if (a or 1) > 0.2 then
+      pass:setColor(0, 0, 0, (a or 1) * 0.7)
+      pass:text(run.text, x0 + 1.5, y + 1.5, 0, run.scale, 0, 0, 1, 0, 0, 'left', valign or 'top')
+    end
+    pass:setColor(r, g, b, a or 1)
+    pass:text(run.text, x0, y, 0, run.scale, 0, 0, 1, 0, 0, 'left', valign or 'top')
+    x0 = x0 + run.w
+  end
 end
+
+function ui.emojiFont() return emojiFont end
 
 return ui

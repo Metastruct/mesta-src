@@ -1,0 +1,7 @@
+{
+  "title": "Noto Sans Symbols 2 (monochrome symbol and emoji outline font)",
+  "author": "Noto Project Authors (Google)",
+  "source_url": "https://github.com/notofonts/symbols",
+  "license": "SIL Open Font License 1.1 (full text in OFL.txt next to this file)",
+  "notes": "Bundled so chat emoji draw as glyphs: the engine's default font has no emoji code points, so they vanish there. ui.lua loads this font and draws emoji code-point runs with it (game/shared/emoji.lua maps :shortcode: names to code points on send)."
+}
