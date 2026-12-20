@@ -1,0 +1,11 @@
+{
+  "title": "tool.pen (generated)",
+  "author": "mesta project (generated with Python/Pillow for this project)",
+  "source_url": "https://github.com/Metastruct/mesta-src",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "files": [
+    "tool.pen.png"
+  ],
+  "notes": "16x16 menu icon drawn programmatically in the style of the bundled FamFamFam Silk icons (a diagonal pen with a red nib), so the tool menu row matches its neighbours."
+}
