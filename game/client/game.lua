@@ -143,6 +143,13 @@ cl.setInfo = setInfo
 nameVar.onchange = function(v) setInfo('name', v.value) end
 modelVar.onchange = function(v) setInfo('model', v.value) end
 
+-- this machine's UTC offset in minutes (positive = east of UTC): the scoreboard shows every
+-- player's local time, and a player's own clock is the only honest source for their offset
+local function tzOffsetMinutes()
+  local now = os.time()
+  return math.floor(os.difftime(now, os.time(os.date('!*t', now))) / 60 + 0.5)
+end
+
 ---------------------------------------------------------------------------
 -- players / snapshots
 ---------------------------------------------------------------------------
@@ -190,6 +197,7 @@ handlers[proto.S_WELCOME] = function(r)
   cl.loadLevel(levelName)
   cl.state = 'connected'
   cl.connectedAt = lovr.timer.getTime()
+  setInfo('tz', tostring(tzOffsetMinutes())) -- for the scoreboard's local time column
   cl.estTick = tick
   cl.cmdSeq, cl.cmds = 0, {}
   con.printf('Connected to "%s" (map %s, tickrate %d, you are #%d)', cl.hostname, levelName, cl.tickrate, cl.myId)
@@ -208,6 +216,16 @@ handlers[proto.S_PLAYERINFO] = function(r)
   local p = getPlayer(id)
   local oldModel = p.model
   p.name, p.model = r:str(), r:str()
+  -- trailing fields (country, UTC offset in minutes): newer servers only, guarded so an old
+  -- server's shorter message still parses (see docs/agents-development.md: no proto bump needed)
+  if r:remaining() >= 2 then
+    local c = r:str()
+    p.country = c ~= '' and c or nil
+  end
+  if r:remaining() >= 2 then
+    local tz = r:i16()
+    p.tzOff = tz > -32768 and tz or nil
+  end
   if oldModel ~= p.model or not p.avatar then p.avatar, p.fpAvatar = avatar.new(p.model), nil end
 end
 

@@ -1,0 +1,17 @@
+{
+  "menu.weapons": "silk/icons/cut.png",
+  "menu.tools": "silk/icons/box.png",
+  "menu.players": "silk/icons/group.png",
+  "menu.avatar": "silk/icons/user_edit.png",
+  "menu.close": "silk/icons/stop.png",
+  "menu.vr_wristchat": "silk/icons/text_tab.png",
+  "menu.vr_turning": "silk/icons/arrow_rotate_anticlockwise.png",
+  "menu.vr_typechat": "silk/icons/text_tab.png",
+  "scoreboard.localtime": "silk/icons/time_go.png",
+  "tool.remove": "silk/icons/delete.png",
+  "tool.spawn": "silk/icons/brick_add.png",
+  "tool.weld": "silk/icons/connect.png",
+  "tool.nocollide": "silk/icons/shape_ungroup.png",
+  "tool.measure": "silk/icons/text_ruler.png",
+  "tool.text": "silk/icons/text_ab.png"
+}

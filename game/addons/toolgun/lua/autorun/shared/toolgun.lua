@@ -325,11 +325,13 @@ if CLIENT then
     return mx >= x and mx <= x + w and my >= y and my <= y + h
   end
 
-  local function button(pass, list, x, y, w, h, label, selected, data)
+  local function button(pass, list, x, y, w, h, label, selected, data, iconSlot)
     local hover = hovering(x, y, w, h)
     ui.rect(pass, x, y, w, h, selected and 0.55 or (hover and 0.25 or 0.08), selected and 0.38 or (hover and 0.2 or 0.08),
       selected and 0.08 or (hover and 0.12 or 0.1), 0.85)
-    ui.text(pass, label, x + 12, y + h / 2, 20, 1, selected and 0.95 or 0.85, selected and 0.6 or 0.8, 1, 'left', 'middle')
+    local icon = iconSlot and ui.iconPath(iconSlot)
+    if icon then ui.image(pass, icon, x + 10, y + (h - 22) / 2, 22, 22) end
+    ui.text(pass, label, x + 12 + (icon and 26 or 0), y + h / 2, 20, 1, selected and 0.95 or 0.85, selected and 0.6 or 0.8, 1, 'left', 'middle')
     data.x, data.y, data.w, data.h = x, y, w, h
     list[#list + 1] = data
   end
@@ -442,7 +444,7 @@ if CLIENT then
     ui.rect(pass, x0 - 14, y0 - 46, pw, ph, 0.03, 0.03, 0.05, 0.85)
     ui.text(pass, 'Tools', x0, y0 - 36, 22, 1, 0.8, 0.3, 1)
     for i, t in ipairs(TOOLS) do
-      button(pass, list, x0, y0 + (i - 1) * (bh + gap), bw, bh, t.name, state.mode == t.id, { tool = t.id })
+      button(pass, list, x0, y0 + (i - 1) * (bh + gap), bw, bh, t.name, state.mode == t.id, { tool = t.id }, 'tool.' .. t.id)
     end
     local x1 = x0 + bw + 30
     local tool = TOOLS[toolById[state.mode]]

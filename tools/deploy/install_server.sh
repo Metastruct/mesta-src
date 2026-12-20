@@ -85,4 +85,56 @@ NGINX
   ln -sf /etc/nginx/sites-available/mesta /etc/nginx/sites-enabled/mesta
   nginx -t && systemctl reload nginx
 fi
+
+# Player geolocation (game/server/geoip.lua): nginx's geoip2 module resolves the player IPs the game server
+# sends it (?ip=... on a localhost-only endpoint), from the GeoLite2 databases geoipupdate keeps in
+# /var/lib/GeoIP. Needs libnginx-mod-http-geoip2, geoipupdate and /etc/GeoIP.conf (MaxMind account; the
+# credentials are never in git). Skipped with a warning when any of that is missing.
+# Keep in sync with tools/deploy/nginx-mesta-geoip.conf (the readable copy).
+if command -v nginx >/dev/null; then
+  if [ ! -f /usr/lib/nginx/modules/ngx_http_geoip2_module.so ]; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y libnginx-mod-http-geoip2 geoipupdate >/dev/null 2>&1 || \
+      echo "WARNING: could not install libnginx-mod-http-geoip2/geoipupdate"
+  fi
+  if [ -f /var/lib/GeoIP/GeoLite2-Country.mmdb ] && [ -f /var/lib/GeoIP/GeoLite2-ASN.mmdb ] && \
+     [ -f /usr/lib/nginx/modules/ngx_http_geoip2_module.so ]; then
+    cat > /etc/nginx/conf.d/mesta-geoip.conf <<'NGINXGEO'
+# Player geolocation for the mesta game server (written by install_server.sh): the game server sends the
+# player IPs it sees (scoreboard countries, join log) as ?ip=... to this private endpoint, and the geoip2
+# module answers from the local GeoLite2 databases that geoipupdate keeps in /var/lib/GeoIP (MaxMind
+# account in /etc/GeoIP.conf, root only; credentials never in git). Localhost only, so nobody off the
+# machine can use it as a GeoIP service.
+# The geoip2 variables read $arg_ip (the query parameter), not $remote_addr: the game server connects from
+# 127.0.0.1, so $remote_addr would resolve the same address for every player. The answer rides in response
+# headers, parsed by game/server/geoip.lua.
+# Keep in sync with tools/deploy/install_server.sh (it writes its own copy to /etc/nginx/conf.d/).
+geoip2 /var/lib/GeoIP/GeoLite2-Country.mmdb {
+    auto_reload 6h;
+    $mesta_geo_country source=$arg_ip country iso_code;
+    $mesta_geo_country_name source=$arg_ip country names en;
+}
+geoip2 /var/lib/GeoIP/GeoLite2-ASN.mmdb {
+    auto_reload 6h;
+    $mesta_geo_asn source=$arg_ip autonomous_system_number;
+    $mesta_geo_asn_org source=$arg_ip autonomous_system_organization;
+}
+server {
+    listen 127.0.0.1:27017;
+    location = /geo {
+        add_header X-Geo-Country $mesta_geo_country always;
+        add_header X-Geo-Country-Name $mesta_geo_country_name always;
+        add_header X-Geo-Asn $mesta_geo_asn always;
+        add_header X-Geo-Asn-Org $mesta_geo_asn_org always;
+        add_header Cache-Control no-store always;
+        return 204;
+    }
+}
+NGINXGEO
+    grep -q '^sv_geoip_url' "$cfg" || echo 'sv_geoip_url http://127.0.0.1:27017/geo' | as_user tee -a "$cfg" >/dev/null
+    nginx -t && systemctl reload nginx
+  else
+    echo "WARNING: player geolocation stays off: needs /var/lib/GeoIP/GeoLite2-{Country,ASN}.mmdb (geoipupdate + /etc/GeoIP.conf) and nginx's geoip2 module"
+    rm -f /etc/nginx/conf.d/mesta-geoip.conf
+  fi
+fi
 systemctl --user -M "$user@" --no-pager status mesta.service | head -5

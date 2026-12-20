@@ -1,0 +1,11 @@
+{
+  "title": "FamFamFam Silk (extended)",
+  "author": "Mark James (FamFamFam) and Damien Guard",
+  "source_url": "http://www.famfamfam.com/lab/icons/silk/",
+  "license": "CC-BY-2.5",
+  "license_url": "https://creativecommons.org/licenses/by/2.5/",
+  "files": [
+    "menu.close.png"
+  ],
+  "notes": "Menu icon picked with tools/iconpicker for the slot \"menu.close\"."
+}

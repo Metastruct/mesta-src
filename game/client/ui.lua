@@ -57,6 +57,35 @@ function ui.textWidth(s, size, isMono)
   return f:getWidth(s) * size / f:getHeight()
 end
 
+-- an image file drawn as a rectangle (top-left origin, like ui.rect). Cached; a missing file
+-- draws nothing, so icons are optional: drop assets/icons/<slot>.png in and they appear.
+local textures = {}
+function ui.image(pass, path, x, y, w, h)
+  local tex = textures[path]
+  if tex == nil then
+    local ok, t = pcall(lovr.graphics.newTexture, path)
+    tex = ok and t or false
+    textures[path] = tex
+  end
+  if not tex then return end
+  pass:setColor(1, 1, 1, 1)
+  pass:setMaterial(tex)
+  pass:plane(x + w / 2, y + h / 2, 0, w, -h)
+  pass:setMaterial()
+end
+
+-- path of the icon for a menu slot (assets/icons/<slot>.png, exported by tools/iconpicker), or nil
+local iconPaths = {}
+function ui.iconPath(slot)
+  local p = iconPaths[slot]
+  if p == nil then
+    local path = 'assets/icons/' .. slot .. '.png'
+    p = lovr.filesystem.isFile(path) and path or false
+    iconPaths[slot] = p
+  end
+  return p
+end
+
 -- valign: 'top' | 'middle' | 'bottom' relative to y
 function ui.text(pass, s, x, y, size, r, g, b, a, halign, valign, isMono)
   local f = isMono and mono or font

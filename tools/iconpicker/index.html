@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mesta icon picker</title>
+<style>
+  :root {
+    --bg: #14151a; --panel: #1d1f27; --panel2: #23252f; --line: #33364a;
+    --text: #d8dce8; --dim: #8b90a3; --accent: #f0a830; --ok: #6fbf5a;
+    --zoom: 2;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header {
+    padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--line);
+    display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center;
+  }
+  header h1 { font-size: 17px; margin: 0 14px 0 0; color: var(--accent); white-space: nowrap; }
+  header h1 small { color: var(--dim); font-weight: normal; font-size: 12px; }
+  .searchbox { flex: 1 1 320px; display: flex; align-items: center; gap: 8px; }
+  #search {
+    flex: 1; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 8px 12px; font-size: 15px; outline: none;
+  }
+  #search:focus { border-color: var(--accent); }
+  .hint { color: var(--dim); font-size: 12px; }
+  .controls { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .controls label { display: flex; align-items: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+  .controls input[type=checkbox] { accent-color: var(--accent); }
+  .controls .setcount { color: var(--dim); font-size: 12px; }
+  button {
+    background: var(--panel2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 12px; font-size: 13px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); color: #fff; }
+  button.primary { background: #3a2f1a; border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  #main { flex: 1; display: flex; min-height: 0; }
+  #slots {
+    width: 300px; min-width: 300px; overflow-y: auto; background: var(--panel);
+    border-right: 1px solid var(--line); padding: 8px;
+  }
+  .group { margin: 6px 0 2px; padding: 6px 8px 2px; color: var(--dim); font-size: 12px;
+    text-transform: uppercase; letter-spacing: .06em; }
+  .slot {
+    display: flex; align-items: center; gap: 9px; padding: 7px 8px; margin: 3px 0;
+    border: 1px solid transparent; border-radius: 7px; cursor: pointer; user-select: none;
+  }
+  .slot:hover { background: var(--panel2); }
+  .slot.active { border-color: var(--accent); background: #2a2417; }
+  .slot .thumb {
+    width: 34px; height: 34px; flex: 0 0 34px; display: flex; align-items: center; justify-content: center;
+    background: #0e0f13; border-radius: 5px; border: 1px solid var(--line);
+  }
+  .slot .thumb img { image-rendering: pixelated; }
+  .slot .thumb .none { color: #4a4e60; font-size: 16px; }
+  .slot .info { flex: 1; min-width: 0; }
+  .slot .label { font-weight: 600; }
+  .slot .path { color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot .clear { color: var(--dim); padding: 2px 6px; font-size: 15px; border-radius: 4px; }
+  .slot .clear:hover { color: #ff8080; background: #3a2020; }
+  #browser { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #toolbar { padding: 8px 12px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    background: var(--panel); border-bottom: 1px solid var(--line); }
+  #count { color: var(--dim); font-size: 12px; }
+  #grid {
+    flex: 1; overflow-y: auto; padding: 12px;
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px; align-content: start;
+  }
+  .cell {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 8px 4px 6px; text-align: center; cursor: pointer; user-select: none;
+    display: flex; flex-direction: column; align-items: center; gap: 5px; min-height: 84px;
+    justify-content: center;
+  }
+  .cell:hover { border-color: var(--accent); }
+  .cell.picked { border-color: var(--ok); background: #1c2418; }
+  .cell img { image-rendering: pixelated; width: calc(var(--nw) * var(--zoom) * 1px); }
+  .cell .nm { font-size: 11px; color: var(--dim); max-width: 100%; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; }
+  .cell.picked .nm { color: var(--ok); }
+  footer {
+    padding: 8px 14px; background: var(--panel); border-top: 1px solid var(--line);
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  }
+  #status { flex: 1; color: var(--dim); font-size: 12px; min-width: 200px; }
+  #status.err { color: #ff9090; }
+  .legend { color: var(--dim); font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>mesta icon picker <small>search, click an icon to give it to the selected menu entry</small></h1>
+  <div class="searchbox">
+    <input id="search" type="search" placeholder="Search icons&hellip;  (words match file names, e.g. &quot;application add&quot;, &quot;flag de&quot;, &quot;delete&quot;)" autocomplete="off">
+    <span class="hint">Enter: give the first result to the selected entry &middot; /: focus</span>
+  </div>
+  <div class="controls" id="setfilters"></div>
+  <div class="controls">
+    <label>zoom <input id="zoom" type="range" min="1" max="5" step="1" value="2" style="width:90px;accent-color:var(--accent)"> <span id="zoomval" class="setcount">2&times;</span></label>
+  </div>
+</header>
+<div id="main">
+  <nav id="slots"></nav>
+  <section id="browser">
+    <div id="toolbar">
+      <span id="count"></span>
+      <span class="hint" id="activehint">No menu entry selected: click one on the left first.</span>
+      <span style="flex:1"></span>
+      <span class="legend" id="licenselegend"></span>
+    </div>
+    <div id="grid"></div>
+  </section>
+</div>
+<footer>
+  <span id="status">Ready.</span>
+  <button class="primary" id="dl">&#11015; Download selection.json</button>
+  <button id="copy">Copy JSON</button>
+  <button id="import">Import JSON&hellip;</button>
+  <input type="file" id="importfile" accept=".json,application/json" style="display:none">
+  <button id="clearall">Clear all</button>
+</footer>
+<script src="slots.js"></script>
+<script src="icons-data.js"></script>
+<script>
+'use strict';
+var LS_KEY = 'mesta-icon-picker-v1';
+var selection = {};          // slot id -> icon path (relative to icons/)
+var activeSlot = null;       // slot id the grid assigns to
+var query = '';
+var setFilter = {};          // set id -> bool
+var ICON_BY_ID = {};
+
+window.ICON_DATA.forEach(function (e) { ICON_BY_ID[e.id] = e; });
+window.ICON_SETS.forEach(function (s) { setFilter[s.id] = true; });
+
+try {
+  var saved = localStorage.getItem(LS_KEY);
+  if (saved) selection = JSON.parse(saved) || {};
+} catch (e) { /* file:// or private mode: selections only live in this page */ }
+
+function save() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(selection)); } catch (e) {}
+  renderSlots();
+  renderToolbar();
+}
+
+function status(msg, isErr) {
+  var el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = isErr ? 'err' : '';
+}
+
+/* ---------- slot list (left) ---------- */
+function renderSlots() {
+  var nav = document.getElementById('slots');
+  nav.innerHTML = '';
+  window.SLOT_GROUPS.forEach(function (g) {
+    var h = document.createElement('div');
+    h.className = 'group';
+    h.textContent = g.name;
+    nav.appendChild(h);
+    g.slots.forEach(function (s) {
+      var path = selection[s.id];
+      var row = document.createElement('div');
+      row.className = 'slot' + (activeSlot === s.id ? ' active' : '');
+      row.title = s.hint || '';
+      var thumb = document.createElement('div');
+      thumb.className = 'thumb';
+      if (path) {
+        var img = document.createElement('img');
+        img.src = 'icons/' + path;
+        var e = ICON_BY_ID[path.replace(/\.[^.]*$/, '')];
+        var nw = e ? e.w : 16;
+        img.style.width = Math.min(34, nw) + 'px';
+        thumb.appendChild(img);
+      } else {
+        var none = document.createElement('span');
+        none.className = 'none';
+        none.textContent = '?';
+        thumb.appendChild(none);
+      }
+      var info = document.createElement('div');
+      info.className = 'info';
+      var label = document.createElement('div');
+      label.className = 'label';
+      label.textContent = s.label;
+      info.appendChild(label);
+      if (path) {
+        var p = document.createElement('div');
+        p.className = 'path';
+        p.textContent = path;
+        p.title = path;
+        info.appendChild(p);
+      }
+      row.appendChild(thumb);
+      row.appendChild(info);
+      if (path) {
+        var clear = document.createElement('span');
+        clear.className = 'clear';
+        clear.textContent = '\u00d7';
+        clear.title = 'Clear this entry';
+        clear.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          delete selection[s.id];
+          save();
+          renderGrid();
+          status('Cleared ' + s.id);
+        });
+        row.appendChild(clear);
+      }
+      row.addEventListener('click', function () {
+        activeSlot = s.id;
+        renderSlots();
+        renderToolbar();
+        document.getElementById('search').focus();
+      });
+      nav.appendChild(row);
+    });
+  });
+}
+
+function renderToolbar() {
+  var active = null;
+  window.SLOT_GROUPS.forEach(function (g) { g.slots.forEach(function (s) { if (s.id === activeSlot) active = s; }); });
+  var hint = document.getElementById('activehint');
+  if (active) {
+    hint.innerHTML = 'Clicking an icon gives it to: <b style="color:var(--accent)">' +
+      active.label.replace(/</g, '&lt;') + '</b> <span class="hint">(' + active.id + ')</span>';
+  } else {
+    hint.textContent = 'No menu entry selected: click one on the left first.';
+  }
+  var n = 0, total = 0;
+  window.ICON_SETS.forEach(function (s) {
+    total += s.count;
+    if (setFilter[s.id]) n += s.count;
+  });
+  document.getElementById('count').textContent = '';
+  document.getElementById('licenselegend').textContent =
+    window.ICON_SETS.map(function (s) { return s.id + ': ' + s.license; }).join('  |  ');
+  return { shown: n, total: total };
+}
+
+/* ---------- set filter checkboxes ---------- */
+function renderSetFilters() {
+  var box = document.getElementById('setfilters');
+  box.innerHTML = '';
+  window.ICON_SETS.forEach(function (s) {
+    var label = document.createElement('label');
+    label.title = s.license;
+    var cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !!setFilter[s.id];
+    cb.addEventListener('change', function () {
+      setFilter[s.id] = cb.checked;
+      renderGrid();
+    });
+    label.appendChild(cb);
+    label.appendChild(document.createTextNode(s.id));
+    var cnt = document.createElement('span');
+    cnt.className = 'setcount';
+    cnt.textContent = '(' + s.count + ')';
+    label.appendChild(cnt);
+    box.appendChild(label);
+  });
+}
+
+/* ---------- icon grid ---------- */
+var MAX_CELLS = 900;
+function matches(e, words) {
+  if (!words.length) return true;
+  var hay = e.path.toLowerCase() + ' ' + e.tags.join(' ');
+  for (var i = 0; i < words.length; i++) if (hay.indexOf(words[i]) < 0) return false;
+  return true;
+}
+function score(e, words) {
+  // name starts with the query: best; then more query words in the name; then shorter path
+  var name = e.name.toLowerCase();
+  var s = 0;
+  if (words.length) {
+    if (words.every(function (w) { return name.indexOf(w) === 0; })) s -= 1000;
+    else if (name.indexOf(words[0]) === 0) s -= 100;
+    words.forEach(function (w) { if (name.indexOf(w) >= 0) s -= 10; });
+  }
+  return s + e.path.length;
+}
+
+function pickedSlotsFor(path) {
+  var out = [];
+  for (var k in selection) if (selection[k] === path) out.push(k);
+  return out;
+}
+
+function renderGrid() {
+  var grid = document.getElementById('grid');
+  var words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  var list = window.ICON_DATA.filter(function (e) {
+    return setFilter[e.set] && matches(e, words);
+  });
+  if (words.length) list.sort(function (a, b) { return score(a, words) - score(b, words); });
+  var shown = Math.min(list.length, MAX_CELLS);
+  document.getElementById('count').textContent =
+    'showing ' + shown + ' of ' + list.length + ' icons' +
+    (list.length > MAX_CELLS ? ' (narrow the search for the rest)' : '');
+  grid.innerHTML = '';
+  var frag = document.createDocumentFragment();
+  for (var i = 0; i < shown; i++) {
+    var e = list[i];
+    var cell = document.createElement('div');
+    var picked = pickedSlotsFor(e.path);
+    cell.className = 'cell' + (picked.length ? ' picked' : '');
+    cell.title = e.path + (picked.length ? '\nused by: ' + picked.join(', ') : '');
+    var img = document.createElement('img');
+    img.src = 'icons/' + e.path;
+    img.loading = 'lazy';
+    img.style.setProperty('--nw', e.w || 16);
+    img.alt = e.name;
+    cell.appendChild(img);
+    var nm = document.createElement('div');
+    nm.className = 'nm';
+    nm.textContent = e.name;
+    cell.appendChild(nm);
+    cell.addEventListener('click', (function (entry) {
+      return function () { assign(entry); };
+    })(e));
+    frag.appendChild(cell);
+  }
+  grid.appendChild(frag);
+}
+
+function assign(entry) {
+  if (!activeSlot) {
+    status('No menu entry selected yet: click one on the left, then click an icon.', true);
+    return;
+  }
+  if (selection[activeSlot] === entry.path) {
+    delete selection[activeSlot];
+    status('Cleared ' + activeSlot);
+  } else {
+    selection[activeSlot] = entry.path;
+    status(activeSlot + ' = ' + entry.path);
+  }
+  save();
+  renderGrid();
+}
+
+/* ---------- export / import ---------- */
+function selectionJson() {
+  // stable order: the slot order from slots.js, then anything extra
+  var out = {};
+  window.SLOT_GROUPS.forEach(function (g) {
+    g.slots.forEach(function (s) { if (selection[s.id]) out[s.id] = selection[s.id]; });
+  });
+  for (var k in selection) if (!(k in out)) out[k] = selection[k];
+  return JSON.stringify(out, null, 2);
+}
+
+document.getElementById('dl').addEventListener('click', function () {
+  var blob = new Blob([selectionJson() + '\n'], { type: 'application/json' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'selection.json';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  status('Downloaded selection.json (' + Object.keys(selection).length + ' entries). Give it to the AI agent, or save it as tools/iconpicker/selection.json.');
+});
+
+document.getElementById('copy').addEventListener('click', function () {
+  var text = selectionJson();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () {
+      status('Copied the selection JSON to the clipboard (' + Object.keys(selection).length + ' entries).');
+    }, function () { fallbackCopy(text); });
+  } else fallbackCopy(text);
+});
+function fallbackCopy(text) {
+  var ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); status('Copied the selection JSON (' + Object.keys(selection).length + ' entries).'); }
+  catch (e) { status('Copy failed: ' + e, true); }
+  ta.remove();
+}
+
+document.getElementById('import').addEventListener('click', function () {
+  document.getElementById('importfile').click();
+});
+document.getElementById('importfile').addEventListener('change', function () {
+  var f = this.files[0];
+  if (!f) return;
+  var reader = new FileReader();
+  reader.onload = function () {
+    try {
+      var obj = JSON.parse(reader.result);
+      if (typeof obj !== 'object' || !obj) throw new Error('not a JSON object');
+      var n = 0;
+      for (var k in obj) {
+        if (typeof obj[k] === 'string') { selection[k] = obj[k]; n++; }
+      }
+      save();
+      renderGrid();
+      status('Imported ' + n + ' entries from ' + f.name + '.');
+    } catch (e) {
+      status('Import failed: ' + e, true);
+    }
+  };
+  reader.readAsText(f);
+  this.value = '';
+});
+
+document.getElementById('clearall').addEventListener('click', function () {
+  selection = {};
+  save();
+  renderGrid();
+  status('Cleared all selections.');
+});
+
+/* ---------- search ---------- */
+var searchTimer = null;
+document.getElementById('search').addEventListener('input', function () {
+  var v = this.value;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(function () { query = v.trim(); renderGrid(); }, 120);
+});
+document.getElementById('search').addEventListener('keydown', function (ev) {
+  if (ev.key === 'Enter') {
+    var words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    var list = window.ICON_DATA.filter(function (e) { return setFilter[e.set] && matches(e, words); });
+    if (words.length) list.sort(function (a, b) { return score(a, words) - score(b, words); });
+    if (list.length) assign(list[0]);
+  } else if (ev.key === 'Escape') {
+    this.value = ''; query = ''; renderGrid(); this.blur();
+  }
+});
+document.addEventListener('keydown', function (ev) {
+  if (ev.key === '/' && document.activeElement !== document.getElementById('search') &&
+      !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) {
+    ev.preventDefault();
+    document.getElementById('search').focus();
+  }
+});
+
+/* ---------- zoom ---------- */
+document.getElementById('zoom').addEventListener('input', function () {
+  document.documentElement.style.setProperty('--zoom', this.value);
+  document.getElementById('zoomval').textContent = this.value + '\u00d7';
+});
+
+renderSetFilters();
+renderSlots();
+renderToolbar();
+renderGrid();
+status(window.ICON_DATA.length + ' icons loaded. Click a menu entry on the left, search, then click icons to pick them.');
+</script>
+</body>
+</html>

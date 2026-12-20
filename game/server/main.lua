@@ -13,6 +13,7 @@ local util = require 'shared.util'
 local grab = require 'server.grab'
 local props = require 'shared.props'
 local http = require 'server.http' -- at load time, so server.cfg can set its sv_http_* convars
+local geoip = require 'server.geoip' -- at load time, so server.cfg can set sv_geoip_url
 
 local sv = {
   players = {},      -- by id
@@ -354,7 +355,11 @@ end
 -- players
 ---------------------------------------------------------------------------
 local function playerInfoMsg(p)
-  return W:reset():u8(proto.S_PLAYERINFO):u16(p.id):str(p.name):str(p.model):tostring()
+  -- trailing country (ISO alpha-2, '' when unknown) and UTC offset in minutes (-32768 = unknown):
+  -- the scoreboard's flag and local time columns. Old clients stop reading after the model and
+  -- never see them; a new client on an old server guards on remaining() (no proto bump needed).
+  return W:reset():u8(proto.S_PLAYERINFO):u16(p.id):str(p.name):str(p.model)
+    :str(p.geo and p.geo.country or ''):i16(p.tzOff or -32768):tostring()
 end
 
 -- a player by id, else by name: exact, then case-insensitive, then the start of a name, then anywhere in it
@@ -414,7 +419,12 @@ local function onConnect(peer)
   }
   setmetatable(p, PLAYER)
   sv.players[id] = p
-  con.printf('client %d connecting from %s', id, tostring(peer))
+  -- the join line waits for the country/ASN lookup: instant on localhost, plain when the service is off
+  geoip.lookup(ip, function(info)
+    p.geo = info
+    con.printf('client %d connecting from %s%s', id, tostring(peer), geoip.suffix(info))
+    if p.ready then broadcast(playerInfoMsg(p)) end -- so everyone's scoreboard gets the flag
+  end)
 end
 
 local function onDisconnect(peer)
@@ -852,6 +862,10 @@ handlers[proto.C_SETINFO] = function(p, r)
     if old ~= p.name then chatAll(0, old .. ' is now known as ' .. p.name) end
   elseif key == 'model' then
     p.model = sanitizeModel(value)
+  elseif key == 'tz' then
+    -- the player's UTC offset in minutes (their local time on the scoreboard); garbage or absent = unknown
+    local n = tonumber(value)
+    p.tzOff = n and math.max(-12 * 60, math.min(14 * 60, math.floor(n + 0.5))) or nil
   elseif key == 'cmd' then
     -- client-issued server commands (kill, noclip)
     if value == 'kill' then damage(p, p, 1000)
@@ -1234,6 +1248,7 @@ function lovr.run()
       event = sv.host:service(0)
     end
     http.poll()
+    geoip.poll()
 
     now = timer.getTime()
     if now >= nextTick then

@@ -18,13 +18,16 @@ local notify = require 'client.notify'
 
 local menus = {}
 
--- a button: drawn, and remembered in list for clicks
-local function button(pass, list, x, y, w, h, label, selected, fn)
+-- a button: drawn, and remembered in list for clicks. iconSlot (optional) names an icon in
+-- assets/icons/<slot>.png (picked with tools/iconpicker); it is drawn at the left when present.
+local function button(pass, list, x, y, w, h, label, selected, fn, iconSlot)
   local mx, my = ui.mouse()
   local hover = mx >= x and mx <= x + w and my >= y and my <= y + h
   ui.rect(pass, x, y, w, h, selected and 0.55 or (hover and 0.3 or 0.1), selected and 0.38 or (hover and 0.24 or 0.1),
     selected and 0.08 or (hover and 0.14 or 0.12), 0.95)
-  ui.text(pass, label, x + w / 2, y + h / 2, 26, 1, selected and 0.95 or 0.9, selected and 0.6 or 0.85, 1, 'center', 'middle')
+  local icon = iconSlot and ui.iconPath(iconSlot)
+  if icon then ui.image(pass, icon, x + 12, y + (h - 26) / 2, 26, 26) end
+  ui.text(pass, label, x + w / 2 + (icon and 13 or 0), y + h / 2, 26, 1, selected and 0.95 or 0.9, selected and 0.6 or 0.85, 1, 'center', 'middle')
   list[#list + 1] = { x = x, y = y, w = w, h = h, fn = fn }
 end
 
@@ -38,18 +41,26 @@ end
 -- scoreboard
 ---------------------------------------------------------------------------
 local scoreButtons = {}
+-- a player's local wall-clock time from the UTC offset (minutes) their client told the server
+local function localTimeStr(tzMin)
+  if not tzMin then return '' end
+  local d = os.date('!*t', os.time() + tzMin * 60)
+  return string.format('%02d:%02d', d.hour, d.min)
+end
 local function drawScores(pass, w, h)
   local rows = {}
   local mx, my = ui.mouse()
   local list = {}
   for _, p in pairs(cl.players) do list[#list + 1] = p end
-  table.sort(list, function(a, b) return (a.kills or 0) > (b.kills or 0) end)
+  table.sort(list, function(a, b) return (a.id or 0) < (b.id or 0) end)
   ui.rect(pass, 0, 0, w, h, 0.05, 0.05, 0.08, 0.88)
   ui.text(pass, cl.hostname ~= '' and cl.hostname or 'Mesta', 24, 18, 36, 1, 0.8, 0.3, 1)
   ui.text(pass, string.format('%d players  |  tick %d', #list, cl.tickrate or 0), w - 24, 26, 22, 0.8, 0.8, 0.8, 1, 'right')
   local y = 80
-  ui.text(pass, 'kills', w - 300, y, 20, 0.6, 0.6, 0.6, 1, 'right')
-  ui.text(pass, 'deaths', w - 190, y, 20, 0.6, 0.6, 0.6, 1, 'right')
+  -- the "local time" header is a clock icon when one is picked (tools/iconpicker slot), else the words
+  local clock = ui.iconPath('scoreboard.localtime')
+  if clock then ui.image(pass, clock, w - 212, y - 1, 22, 22)
+  else ui.text(pass, 'local time', w - 190, y, 20, 0.6, 0.6, 0.6, 1, 'right') end
   ui.text(pass, 'ping', w - 30, y, 20, 0.6, 0.6, 0.6, 1, 'right')
   y = y + 34
   for _, p in ipairs(list) do
@@ -61,9 +72,11 @@ local function drawScores(pass, w, h)
       local id = p.id
       rows[#rows + 1] = { x = 10, y = y - 4, w = w - 20, h = 40, fn = function() menus.openPlayer(id, menus.scores) end }
     end
-    ui.text(pass, (p.talking and '🔊 ' or '') .. p.name, 24, y, 30, 1, 1, 1, 1)
-    ui.text(pass, string.format('%d', p.kills or 0), w - 300, y, 30, 1, 1, 1, 1, 'right')
-    ui.text(pass, string.format('%d', p.deaths or 0), w - 190, y, 30, 1, 1, 1, 1, 'right')
+    -- the country flag (assets/flags/<cc>.png, FamFamFam) when the server knows where they are
+    local flag = p.country and p.country ~= '' and ('assets/flags/' .. p.country:lower() .. '.png') or nil
+    if flag then ui.image(pass, flag, 24, y + 5, 32, 22) end
+    ui.text(pass, (p.talking and '🔊 ' or '') .. p.name, flag and 68 or 24, y, 30, 1, 1, 1, 1)
+    ui.text(pass, localTimeStr(p.tzOff), w - 190, y, 30, 1, 1, 1, 1, 'right')
     ui.text(pass, string.format('%d', p.ping or 0), w - 30, y, 30, 0.7, 0.9, 0.7, 1, 'right')
     y = y + 44
   end
@@ -132,41 +145,41 @@ local function drawMain(pass, w, h)
   button(pass, list, 30, y, 290, 70, 'Weapons', false, function()
     worldui.close(menus.main)
     worldui.open(menus.weapons, menus.main)
-  end)
+  end, 'menu.weapons')
   button(pass, list, 340, y, 290, 70, 'Tools & props', false, function()
     local tg = weapons.byName.toolgun -- its addon adds openMenu
     if tg and tg.openMenu then
       worldui.close(menus.main)
       tg.openMenu(menus.main)
     end
-  end)
+  end, 'menu.tools')
   button(pass, list, 650, y + 172, 250, 70, 'Players', menus.scores.open, function()
     if menus.scores.open then worldui.close(menus.scores) else
       worldui.close(menus.main)
       worldui.open(menus.scores, menus.main)
     end
-  end)
-  button(pass, list, 650, y, 250, 70, 'Close', false, function() worldui.closeAll() end)
+  end, 'menu.players')
+  button(pass, list, 650, y, 250, 70, 'Close', false, function() worldui.closeAll() end, 'menu.close')
   button(pass, list, 340, y + 86, 290, 70, 'Avatar', false, function()
     worldui.close(menus.main)
     worldui.open(menus.avatars, menus.main)
-  end)
+  end, 'menu.avatar')
   button(pass, list, 340, y + 172, 290, 70, 'Acts', false, function()
     worldui.close(menus.main)
     worldui.open(menus.acts, menus.main)
-  end)
+  end, 'menu.acts')
   if vr.enabled then
     button(pass, list, 30, y + 86, 290, 70, 'Chat on wrist', wristChat:bool(), function()
       wristChat:set(wristChat:bool() and '0' or '1')
-    end)
+    end, 'menu.vr_wristchat')
     local snap = con.get('cl_vr_snapturn')
     button(pass, list, 30, y + 172, 290, 70, snap and snap:bool() and 'Turning: snap' or 'Turning: smooth', false, function()
       if snap then snap:set(snap:bool() and '0' or '1') end
-    end)
+    end, 'menu.vr_turning')
     button(pass, list, 650, y + 86, 250, 70, 'Type chat', false, function()
       worldui.close(menus.main)
       worldui.open(menus.keyboard, menus.main)
-    end)
+    end, 'menu.vr_typechat')
   end
   mainButtons = list
 end
