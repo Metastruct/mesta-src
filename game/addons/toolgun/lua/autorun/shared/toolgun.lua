@@ -21,6 +21,8 @@ local TOOLS = {
   { id = 'spawn', name = 'Prop Spawner', help = 'Click: spawn the chosen prop.  Z: undo.' },
   { id = 'pen', name = '3D Pen', help = 'Hold Mouse1: draw a stroke of welded beads.  Right click: clear the stroke.  Z: undo.' },
   { id = 'weld', name = 'Weld', help = 'Click two props (or a prop, then the world).  Right click: unweld.' },
+  { id = 'rope', name = 'Rope', help = 'Click two props: they dangle on a rope (max length = their spacing).  Right click: cut.' },
+  { id = 'hinge', name = 'Hinge', help = 'Click two props: they hinge about the line between them.  Right click: cut.' },
   { id = 'nocollide', name = 'No Collide', help = 'Click two props: they pass through each other.  Right click: collide again.' },
   { id = 'measure', name = 'Measure', help = 'Hold Mouse1 on one spot, drag to another: the distance.  Right click: clear.' },
   { id = 'text', name = 'Text', help = 'Click: place text.  Right click a text: restyle it.  Shift+click a text, then a prop: it follows the prop.  !text <words>: set the text.' },
@@ -80,7 +82,7 @@ if SERVER then
     local t = toolOf(p)
     if toolById[mode] then t.mode = mode end
     if PROPS[prop] then t.prop = prop end
-    t.weldFirst, t.nocollideFirst = nil, nil
+    t.weldFirst, t.nocollideFirst, t.constFirst = nil, nil, nil
     if mode == 'pen' then
       local sp, sz = net.ReadFloat(), net.ReadFloat()
       -- the global util here is net.lua's bare table (no clamp), so clamp by hand
@@ -97,6 +99,38 @@ if SERVER then
     end
     return pr.printName or (pr.kind and (pr.kind:gsub('^%l', string.upper))) or 'Prop'
   end
+
+  -- rope / hinge constraints between two props. Stored on both props so removing either cuts them
+  -- (a joint also dies with its colliders; isDestroyed guards the dangling side of the pair)
+  local function makeConstraint(kind, a, b)
+    local ca, cb = a.collider, b.collider
+    local j
+    if kind == 'rope' then
+      j = lovr.physics.newDistanceJoint(ca, cb)
+      local ax, ay, az = ca:getPosition()
+      local bx, by, bz = cb:getPosition()
+      local d = math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2 + (az - bz) ^ 2)
+      j:setLimits(0, math.max(0.1, d)) -- a rope: slack allowed, but never longer than it started
+    else
+      j = lovr.physics.newHingeJoint(ca, cb)
+    end
+    a.joints = a.joints or {} a.joints[#a.joints + 1] = j
+    b.joints = b.joints or {} b.joints[#b.joints + 1] = j
+    return j
+  end
+
+  local function cutConstraints(pr)
+    local n = 0
+    for _, j in ipairs(pr.joints or {}) do
+      if not j:isDestroyed() then j:destroy() n = n + 1 end
+    end
+    pr.joints = {}
+    return n
+  end
+
+  hook.Add('PropRemoved', 'toolgun', function(pr)
+    if pr.joints then cutConstraints(pr) end
+  end)
   toolgun.propName = propName
 
   local function undo(p)
@@ -256,6 +290,23 @@ if SERVER then
         if a == b then return sv.msgPrint(p, 'Pick a different prop') end
         local ok, err = pcall(sv.weld, a, b)
         sv.msgPrint(p, ok and (b and 'Welded' or 'Welded to the world') or ('Weld failed: ' .. tostring(err)))
+      end
+
+    elseif t.mode == 'rope' or t.mode == 'hinge' then
+      if secondary then
+        if hit.prop then sv.msgPrint(p, ('Cut %d constraint(s)'):format(cutConstraints(hit.prop))) end
+        t.constFirst = nil
+      elseif not t.constFirst or t.constFirst.removed then
+        if hit.prop then
+          t.constFirst = hit.prop
+          sv.msgPrint(p, 'Now click the second prop to tie it on')
+        end
+      else
+        local a, b = t.constFirst, hit.prop
+        t.constFirst = nil
+        if a == b then return sv.msgPrint(p, 'Pick a different prop') end
+        local ok, err = pcall(makeConstraint, t.mode, a, b)
+        sv.msgPrint(p, ok and ('Tied with a ' .. t.mode) or ('Constraint failed: ' .. tostring(err)))
       end
 
     elseif t.mode == 'nocollide' then
