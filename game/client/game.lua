@@ -288,7 +288,7 @@ net.transport = {
 
 handlers[proto.S_VOICE] = function(r)
   local id, seq = r:u16(), r:u16()
-  voice.receive(id, r:rest())
+  voice.receive(id, r:rest(), seq) -- seq's high bit marks Opus packets (client/voice.lua)
 end
 
 handlers[proto.S_EVENT] = function(r)

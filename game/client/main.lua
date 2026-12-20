@@ -66,7 +66,6 @@ function lovr.load(args)
   ui.init()
   sounds.init()
   footsteps.init()
-  voice.init()
   view.init()
 
   local build = lovr.filesystem.read('BUILD') -- written by CI builds
@@ -95,6 +94,9 @@ function lovr.load(args)
       i = i + 1
     end
   end
+
+  -- after the command line and autoexec have had their say on the convars (voice_opus, voice_openmic...)
+  voice.init()
 
   if connectTo then cl.connect(connectTo)
   elseif autoconnect:bool() then cl.connect(defaultServer.value) end

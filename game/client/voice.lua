@@ -1,6 +1,9 @@
--- Voice chat: microphone -> 16kHz mono -> 8-bit mu-law (16 KB/s) -> server relay -> spatial playback.
+-- Voice chat: microphone -> 16kHz mono -> Opus (libopus via FFI) -> server relay -> spatial playback.
+-- Opus gives ~8x less bandwidth than mu-law (voice_bitrate 16000 -> 40-byte packets per 20 ms,
+-- vs 320 bytes of mu-law per frame). Clients without libopus fall back to mu-law; the codec is
+-- tagged per packet in the seq field's high bit (see below), so mixed clients still work:
+-- an Opus sender is simply silent for a mu-law-only receiver.
 -- Push to talk with +voicerecord (K). voice_loopback 1 plays your own mic back.
--- TODO: Opus via FFI for ~10x less bandwidth.
 local ffi = require 'ffi'
 local con = require 'shared.convar'
 local proto = require 'shared.proto'
@@ -16,11 +19,15 @@ local loopback = con.var({ name = 'voice_loopback', default = 0, help = 'Hear yo
 local gate = con.var({ name = 'voice_threshold', default = 0, flags = { archive = true }, help = 'Noise gate level 0..1 (0 = off)' })
 local voiceSpatial = con.var({ name = 'voice_spatial', default = 1, flags = { archive = true }, help = 'Positional voice' })
 local openmic = con.var({ name = 'voice_openmic', default = 0, flags = { archive = true }, help = 'Transmit without holding the key (use with voice_threshold)' })
+local useOpus = con.var({ name = 'voice_opus', default = 1, flags = { archive = true }, help = 'Encode voice with Opus (needs libopus; falls back to mu-law)' })
+local opusBitrate = con.var({ name = 'voice_bitrate', default = 16000, help = 'Opus voice bitrate in bits/s (CBR; 16000-48000 is plenty for voice, the server relays packets up to 640 bytes)' })
 
 voice.transmitting = false
 voice.level = 0
 voice.speakers = {}  -- id -> { stream, source, buffered, lastTime }
 voice.seq = 0
+voice.opus = nil     -- lib.opus module, when the codec is available
+voice.opusEncoder = nil
 
 -- mu-law tables
 local decodeTable = ffi.new('int16_t[256]')
@@ -47,7 +54,7 @@ end
 
 local pcm = ffi.new('int16_t[?]', RATE)   -- capture accumulator
 local pcmCount = 0
-local encoded = ffi.new('uint8_t[?]', FRAME)
+local encoded = ffi.new('uint8_t[?]', 4096) -- mu-law frame (FRAME bytes) or Opus packet
 local captureBlob, capturePtr
 local decodeBlob, decodePtr
 
@@ -61,6 +68,23 @@ function voice.init()
   else
     local started = lovr.audio.start('capture')
     if not started then con.print('voice: could not start microphone (permission?)') voice.captureStream = nil end
+  end
+  -- Opus when libopus is available (voice_opus 1): ~8x less bandwidth than mu-law. Without it,
+  -- or when the encoder refuses, everything stays mu-law (the old behaviour).
+  voice.opus, voice.opusEncoder = nil, nil
+  if useOpus:bool() then
+    local ok, lib = pcall(require, 'lib.opus')
+    if ok and lib then
+      local enc, err = lib.encoderCreate(RATE, 1, lib.APPLICATION_VOIP, opusBitrate:num())
+      if enc then
+        voice.opus, voice.opusEncoder = lib, enc
+        con.print(string.format('voice: Opus encoder ready (%d bps, %d-byte packets per 20 ms)', opusBitrate:num(), opusBitrate:num() / 400))
+      else
+        con.print('voice: Opus encoder failed (' .. lib.strError(err) .. '), using mu-law')
+      end
+    else
+      con.print('voice: libopus not available, using mu-law')
+    end
   end
   captureBlob = lovr.data.newBlob(RATE * 2, 'voice capture')
   capturePtr = ffi.cast('int16_t*', captureBlob:getPointer())
@@ -80,12 +104,12 @@ local function speaker(id)
   return s
 end
 
-local function playFrame(id, data, n)
+-- decodePtr holds one decoded frame (n samples); push it to the speaker's stream
+local function emit(id, n)
   local s = speaker(id)
   local peak = 0
   for i = 0, n - 1 do
-    local v = decodeTable[data[i]]
-    decodePtr[i] = v
+    local v = decodePtr[i]
     if v > peak then peak = v elseif -v > peak then peak = -v end
   end
   -- loudness of the latest frame (0..1), drives the avatar's mouth
@@ -98,16 +122,44 @@ local function playFrame(id, data, n)
   end
 end
 
--- called from net when a voice packet arrives
-function voice.receive(id, payload)
+-- called from net when a voice packet arrives; seq's high bit (32768) marks Opus packets,
+-- so a mu-law-only client can tell an Opus sender apart and stay silent for them
+function voice.receive(id, payload, seq)
   if not enable:bool() or not lovr.audio then return end
-  local n = math.min(#payload, FRAME)
-  playFrame(id, ffi.cast('const uint8_t*', payload), n)
+  if seq and bit.band(seq, 32768) ~= 0 then
+    if not voice.opus then
+      if not voice.warnedOpus then
+        voice.warnedOpus = true
+        con.print('voice: someone is speaking Opus, but this client has no libopus (mu-law only)')
+      end
+      return
+    end
+    local s = speaker(id)
+    if not s.decoder then
+      local dec, err = voice.opus.decoderCreate(RATE, 1)
+      if not dec then
+        con.print('voice: Opus decoder failed (' .. voice.opus.strError(err) .. ')')
+        return
+      end
+      s.decoder = dec
+    end
+    local n = voice.opus.decode(s.decoder, ffi.cast('const uint8_t*', payload), #payload, decodePtr, FRAME, false)
+    if n > 0 then emit(id, n) end
+    -- n <= 0: corrupt or unsupported packet; skip it (the decoder copes with gaps)
+  else
+    local n = math.min(#payload, FRAME)
+    local data = ffi.cast('const uint8_t*', payload)
+    for i = 0, n - 1 do decodePtr[i] = decodeTable[data[i]] end
+    if n > 0 then emit(id, n) end
+  end
 end
 
 function voice.removeSpeaker(id)
   local s = voice.speakers[id]
-  if s then s.source:stop() voice.speakers[id] = nil end
+  if s then
+    if s.decoder then voice.opus.decoderDestroy(s.decoder) s.decoder = nil end
+    s.source:stop() voice.speakers[id] = nil
+  end
 end
 
 -- 0..1 mouth openness for a remote speaker (decays when the stream stops)
@@ -158,12 +210,28 @@ function voice.update(dt, pushToTalk, sendFn)
   end
   local offset = 0
   while pcmCount - offset >= FRAME do
-    for i = 0, FRAME - 1 do encoded[i] = encodeSample(pcm[offset + i]) end
+    local payload
+    if voice.opusEncoder then
+      local n = voice.opus.encode(voice.opusEncoder, pcm + offset, FRAME, encoded, 4096)
+      if n > 0 then
+        payload = ffi.string(encoded, n)
+        voice.seq = (voice.seq + 1) % 32768
+        local wireSeq = voice.seq + 32768 -- high bit: Opus packet (client/voice.lua header)
+        if sendFn then sendFn(wireSeq, payload) end
+        if loopback:bool() then voice.receive(0, payload, wireSeq) end
+      elseif n < 0 and not voice.opusErrWarned then
+        voice.opusErrWarned = true
+        con.print('voice: Opus encode failed (' .. voice.opus.strError(n) .. '), switching to mu-law')
+        voice.opusEncoder = nil
+      end
+    else
+      for i = 0, FRAME - 1 do encoded[i] = encodeSample(pcm[offset + i]) end
+      payload = ffi.string(encoded, FRAME)
+      voice.seq = (voice.seq + 1) % 65536
+      if sendFn then sendFn(voice.seq, payload) end
+      if loopback:bool() then voice.receive(0, payload) end
+    end
     offset = offset + FRAME
-    voice.seq = (voice.seq + 1) % 65536
-    local payload = ffi.string(encoded, FRAME)
-    if sendFn then sendFn(voice.seq, payload) end
-    if loopback:bool() then voice.receive(0, payload) end
   end
   if offset > 0 then
     ffi.copy(pcm, pcm + offset, (pcmCount - offset) * 2)

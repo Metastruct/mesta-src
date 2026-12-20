@@ -1,4 +1,4 @@
--- Headless self tests:  lovr game --test all|buf|json|assets|level|move|net|socket
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus
 local tests = {}
 
 function tests.level()
@@ -51,6 +51,54 @@ function tests.move()
   cmd.forward, cmd.side = 1, 0.5
   for i = 1, n do cmd.yaw = i * 0.01 pm.move(info.world, s, cmd, dt) end
   print(string.format('%d moves in %.1fms (%.1fus/move), final (%.1f %.1f %.1f)', n, (lovr.timer.getTime() - t1) * 1000, (lovr.timer.getTime() - t1) / n * 1e6, s.x, s.y, s.z))
+end
+
+function tests.opus()
+  -- lib/opus.lua: FFI bindings for the system libopus (voice chat codec). Skips when the
+  -- library is missing (voice chat then uses mu-law); on machines with libopus this checks the
+  -- whole codec path: encode a tone, decode it, correlate, and conceal a lost packet.
+  local opus = require 'lib.opus'
+  if not opus then
+    print('opus skipped: libopus is not available (voice falls back to mu-law)')
+    return
+  end
+  local ffi = require 'ffi'
+  local fs, frame = 16000, 320
+  local enc = opus.encoderCreate(fs, 1, opus.APPLICATION_VOIP, 16000)
+  assert(enc ~= nil, 'encoderCreate failed')
+  local dec = opus.decoderCreate(fs, 1)
+  assert(dec ~= nil, 'decoderCreate failed')
+  -- 440 Hz sine, one second: 50 frames in, 50 frames out
+  local src = ffi.new('int16_t[?]', frame * 50)
+  for i = 0, frame * 50 - 1 do src[i] = math.floor(math.sin(i / fs * 2 * math.pi * 440) * 12000 + 0.5) end
+  local packet = ffi.new('uint8_t[?]', 4096)
+  local decoded = ffi.new('int16_t[?]', frame * 50)
+  local bytes = 0
+  for f = 0, 49 do
+    local n = opus.encode(enc, src + f * frame, frame, packet, 4096)
+    assert(n > 0, 'encode failed: ' .. opus.strError(n))
+    local d = opus.decode(dec, packet, n, decoded + f * frame, frame, false)
+    assert(d == frame, 'decode returned ' .. tostring(d) .. ', expected ' .. frame)
+    bytes = bytes + n
+  end
+  -- the codec adds algorithmic delay: correlate at the lag that fits best
+  local best, bestLag = -2, 0
+  for lag = 0, 640 do
+    local cross, inE, outE = 0, 0, 0
+    for i = lag, frame * 50 - 1 do
+      local a, b = src[i], decoded[i - lag]
+      cross = cross + a * b inE = inE + a * a outE = outE + b * b
+    end
+    local corr = cross / math.sqrt(inE * outE + 1e-9)
+    if corr > best then best, bestLag = corr, lag end
+  end
+  print(string.format('opus: 50 frames, %d B average packet, correlation %.3f at lag %d samples', bytes / 50, best, bestLag))
+  assert(best > 0.7, 'decoded tone correlates too little: ' .. best)
+  -- packet loss concealment: decoding NULL data yields a full frame
+  local plc = opus.decode(dec, nil, 0, decoded, frame, false)
+  assert(plc == frame, 'PLC returned ' .. tostring(plc))
+  opus.encoderDestroy(enc) opus.decoderDestroy(dec)
+  print('opus ok')
 end
 
 function tests.buf()
@@ -351,6 +399,7 @@ return function(which)
       tests.level()
       tests.move()
       tests.physics()
+      tests.opus()
       tests.net()
       tests.socket()
     else
