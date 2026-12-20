@@ -699,6 +699,12 @@ function cl.chatLocal(name, text)
   if #cl.chat > 50 then table.remove(cl.chat, 1) end
 end
 
+-- a private message from one player (addons/pm routes it here): drawn in magenta, never bubbled
+function cl.chatPM(name, text)
+  table.insert(cl.chat, { time = lovr.timer.getTime(), name = name, text = text, pm = true })
+  if #cl.chat > 50 then table.remove(cl.chat, 1) end
+end
+
 -- the one place the local weapon changes: remembers the old one and rustles
 function cl.setWeapon(id)
   if id == cl.weapon then return end

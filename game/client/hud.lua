@@ -106,6 +106,15 @@ local function drawChat(pass, w, h)
           top = top + lineH
           top = top + chatimg.draw(pass, line, x, top, a)
         end
+      elseif m.pm then
+        ui.text(pass, m.name .. ':', x, top, size, 1, 0.45, 0.85, a)
+        local tx = 26 + ui.textWidth(m.name .. ':', size)
+        for _, line in ipairs(lines) do
+          chatimg.request(line)
+          ui.text(pass, line, tx, top, size, 1, 0.85, 0.95, a)
+          top = top + lineH
+          top = top + chatimg.draw(pass, line, tx, top, a)
+        end
       else
         ui.text(pass, m.name .. ':', x, top, size, 1, 0.75, 0.3, a)
         local tx = 26 + ui.textWidth(m.name .. ':', size)
