@@ -53,3 +53,25 @@ lists its files in `"files"`. UTF-8 without a BOM. An example:
 - Sounds and music: OGG Vorbis (`ffmpeg -c:a libvorbis -q:a 5`), silence trimmed and loudness evened out. UI sounds
   are mono and short.
 - Big files players need only sometimes (music) are fetched on demand with FastDL (`client/fastdl.lua`).
+
+## Quake 1 assets: LibreQuake (audited 2026-12-20)
+
+[lavenderdotpet/LibreQuake](https://github.com/lavenderdotpet/LibreQuake) is a free-content Quake 1 repack; its
+`lq1/` tree holds 85 ID2 `.mdl` models (view/world weapons, projectiles, monsters, pickups), 234 weapon/enemy `.wav`
+sounds (11025 Hz 8-bit mono) and Quake map sources. Licence verdict: **all models, textures and sounds are BSD-3**
+(permissive; attribution required - satisfy it with the credits `.json` plus the BSD-3 notice in the README's asset
+credits); only the QuakeC source, `progs.dat` and `pop.lmp` are GPL2 - keep those out of the game. There are no
+per-asset licence files; `docs/README-IMPORTANT-LICENCE-INFO` and `docs/CREDITS` in the repo are the authority.
+
+If we import converted models, the ID2 MDL layout (verified byte-exact against `armorshard.mdl`, little-endian):
+
+- 84-byte header `mdl_t`: ident `"IDPO"`, version 6, `scale[3]` float, `scale_origin[3]` float, bounding radius,
+  eye position, then ints: numskins, skinwidth, skinheight, numverts, numtris, numframes, synctype, flags, and a float.
+- Then in file order: per skin an int type (0 = single) followed by `skinwidth*skinheight` palette-index bytes;
+  `numverts` stverts `{int onseam, int s, int t}` (12 B each); `numtris` triangles `{int facesfront, int v0, v1, v2}`
+  (16 B each); per frame an int type, then `daliasframe_t {bboxmin[4], bboxmax[4], char name[16]}` followed by
+  `numverts` vertices `{byte v[3], byte lightnormalindex}` (4 B each).
+- World position of a vertex: `v[i] * scale[i] + scale_origin[i]` (see id-Software/Quake `QW/client/gl_rmain.c`).
+  Skins index the 256-colour palette in `lq1/gfx/palette.lmp`; model textures live in `lq1/gfx.wad` (WAD2).
+  A converter would be `tools/mdl2glb.py` + a WAD2 reader; the game wants `.glb` (see Formats above).
+
