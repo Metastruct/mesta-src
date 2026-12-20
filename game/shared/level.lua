@@ -1,5 +1,7 @@
 -- Level description + physics world construction, shared by server and client so that
 -- prediction collides against exactly the same geometry.
+local pm = require 'shared.pmove'
+
 local level = {}
 
 level.defs = {
@@ -18,6 +20,10 @@ level.defs = {
       { x = 20, z = -14, height = 2.4, color = { 1.0, 0.75, 0.45 }, intensity = 5, range = 8 }, -- inside the hut
     },
     surface = 'sand',             -- footstep sound set (assets/sounds/footsteps)
+    -- the lake: a disc of water at height `level` (tools/carve_lake.py digs the bowl under it;
+    -- cx/cz/radius must match that tool). Submerged bodies get buoyancy (pmove swims, the server
+    -- floats props); the client draws the surface (client/view.lua). nil = no water on this map
+    water = { cx = -24, cz = 0, radius = 12, level = -0.8 },
     -- static models standing on the ground (exact mesh collision). height: meters tall; yaw: radians;
     -- sink: meters below the lowest ground under the footprint (default 0.3)
     models = {
@@ -118,6 +124,10 @@ function level.load(name)
 
   local info = { name = name, def = def, world = world, data = data, ground = ground, trees = {}, spawns = {}, propSpawns = {} }
 
+  -- the lake (if any): swimming reads pm.water, the client draws the surface from it
+  info.water = def.water
+  pm.water = def.water
+
   -- spawns snapped onto the ground
   for i, sp in ipairs(def.spawns) do
     local y = groundAt(world, sp[1], sp[3]) or 0
@@ -143,7 +153,8 @@ function level.load(name)
       local z = (rng:random() * 2 - 1) * t.radius
       local yaw = rng:random() * math.pi * 2
       local s = t.scale * (0.7 + rng:random() * 0.6)
-      if x * x + z * z > t.clear * t.clear then
+      if x * x + z * z > t.clear * t.clear and not (def.water
+          and (x - def.water.cx) ^ 2 + (z - def.water.cz) ^ 2 < (def.water.radius + 3) ^ 2) then
         local y = groundAt(world, x, z)
         if y then
           info.trees[#info.trees + 1] = { x, y, z, yaw, s }

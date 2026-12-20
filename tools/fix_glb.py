@@ -66,8 +66,8 @@ def append_accessor(js, binc, values, ctype):
     return len(js['accessors']) - 1
 
 
-def main(src, dst):
-    js, binc = read_glb(src)
+def fix_meshes(js, binc):
+    """Add smooth normals and expand COLOR_0 to RGBA in place (used by main and tools/carve_lake.py)."""
     for mesh in js['meshes']:
         for prim in mesh['primitives']:
             attrs = prim['attributes']
@@ -96,6 +96,11 @@ def main(src, dst):
                     length = math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2) or 1.0
                     out.append((n[0] / length, n[1] / length, n[2] / length))
                 attrs['NORMAL'] = append_accessor(js, binc, out, 'VEC3')
+
+
+def main(src, dst):
+    js, binc = read_glb(src)
+    fix_meshes(js, binc)
     js['buffers'][0]['byteLength'] = len(binc)
     write_glb(dst, js, binc)
     print('wrote', dst)

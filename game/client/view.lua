@@ -27,6 +27,9 @@ view.showpos = showpos
 
 function view.init()
   view.lit = lovr.graphics.newShader('unlit', lovr.filesystem.read('shaders/lit.glsl'), { label = 'lit' })
+  -- the lake surface (shaders/water.glsl); if it fails to compile the game runs without water
+  local ok, water = pcall(lovr.graphics.newShader, 'unlit', lovr.filesystem.read('shaders/water.glsl'), { label = 'water' })
+  view.water = ok and water or nil
   view.models.tree = lovr.graphics.newModel('assets/models/tree.glb')
   cl.events.levelLoaded = function(info)
     view.levelModel = lovr.graphics.newModel(info.def.model)
@@ -436,6 +439,29 @@ local function setLighting(pass, skyName)
   shadows.send(pass)
 end
 
+-- The lake surface: a thin cylinder at the water level, waves in the fragment shader
+-- (shaders/water.glsl). Drawn after the world's opaque geometry so what is under the surface
+-- (props, players, the lake bed) still shows through the alpha.
+function view.drawWater(pass, skyName)
+  local w = pm.water
+  if not w or not view.water then return end
+  local L = sky.lighting(skyName)
+  pass:push('state')
+  pass:setShader(view.water)
+  pass:send('waterColor', { 0.10, 0.32, 0.44, 0.62 })
+  pass:send('sunDir', { L.sun[1], L.sun[2], L.sun[3], 0 })
+  pass:send('sunColor', { L.sunColor[1], L.sunColor[2], L.sunColor[3], 0 })
+  pass:send('skyAmbient', { L.skyAmb[1], L.skyAmb[2], L.skyAmb[3], 0 })
+  pass:send('groundAmbient', { L.groundAmb[1], L.groundAmb[2], L.groundAmb[3], 0 })
+  pass:send('fogColor', { L.fog[1], L.fog[2], L.fog[3], L.fog[4] * r_fog:num() })
+  pass:send('waveParams', { 3.0, 0.55, 0.5, 0.8 }) -- x = wavelength scale, y = time, z = steepness, w = glint
+  pass:setColor(1, 1, 1, 1)
+  pass:setBlendMode('alpha', 'alphamultiply')
+  pass:setFaceCull('none') -- seen from above and below the surface
+  pass:cylinder(w.cx, w.level, w.cz, w.radius, 0.02, math.pi / 2, 1, 0, 0)
+  pass:pop('state')
+end
+
 -- what casts sun/moon shadows (client/shadows.lua): the level, trees, static models, lamp posts, props and
 -- the players drawn this frame, at the poses view.draw just drew them with
 local function drawCasters(pass)
@@ -527,6 +553,7 @@ function view.drawWorld(pass, clip, mirrored)
     if p.shadowDrawn and p.avatar then pass:draw(p.avatar.model, p.shadowM) end
   end
   if ents then ents.draw(pass) end
+  view.drawWater(pass, skyName)
   hook.Run('DrawShadowCasters', pass)
   clipPlane = NOCLIP
   -- transparent effects last; they draw with their own shaders, so they skip what is behind the clip plane themselves
@@ -650,6 +677,19 @@ function view.draw(pass, dt)
   local qx, qy, qz, qw = q:unpack()
   view.cam = { cx, cy, cz, qx = qx, qy = qy, qz = qz, qw = qw, yaw = camYaw, vfov = vfov, aspect = w / h }
   lovr.audio.setPose(cx, cy, cz, q)
+
+  -- underwater? (the lake): the screen gets a blue tint while the camera is below the surface,
+  -- denser the deeper it is (the tint is drawn after the opaque world, see below)
+  view.underwater = false
+  view.underwaterAlpha = 0
+  local wdef = pm.water
+  if wdef then
+    local dx, dz = cx - wdef.cx, cz - wdef.cz
+    if dx * dx + dz * dz < wdef.radius * wdef.radius and cy < wdef.level then
+      view.underwater = true
+      view.underwaterAlpha = math.min(0.55, (wdef.level - cy) * 0.6)
+    end
+  end
 
   sky.draw(pass, skyName)
 
@@ -845,10 +885,22 @@ function view.draw(pass, dt)
 
   -- networked entities (shared/ents.lua): each entity draws itself here
   if ents then ents.draw(pass) end
+  view.drawWater(pass, skyName)
 
   shadows.render(drawCasters)
   drawDecals(pass, dt)
   hook.Run('PostDrawOpaque', pass)
+  -- underwater: a blue tint over everything while the camera is below the lake's surface
+  if view.underwater then
+    pass:push('state')
+    pass:setShader()
+    pass:setBlendMode('alpha', 'alphamultiply')
+    pass:setDepthTest('none')
+    pass:setDepthWrite(false)
+    pass:setColor(0.03, 0.10, 0.18, view.underwaterAlpha)
+    pass:fill()
+    pass:pop('state')
+  end
   -- effects
   pass:setShader()
   for i = #cl.effects, 1, -1 do

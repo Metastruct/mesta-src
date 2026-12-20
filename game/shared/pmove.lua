@@ -17,6 +17,13 @@ pm.STEP = 0.4
 pm.SKIN = 0.005
 pm.FILTER = 'world prop'
 
+-- Water: the lake is a disc (pm.water, set by level.load from the level def; nil on waterless maps).
+-- A body in the water gets buoyancy (pm.SWIM.buoy > 1 floats you), jump swims up, duck sinks, and
+-- movement is slower and dragged. It is pure math on the shared state, so server and client
+-- prediction agree. Tunables here are not replicated: both sides run the same constants.
+pm.water = nil
+pm.SWIM = { buoy = 1.3, drag = 2.0, up = 3.0, down = 2.2, speed = 0.5 }
+
 -- tunables (overridden from replicated convars)
 pm.params = {
   gravity = 16,
@@ -305,6 +312,18 @@ function pm.move(world, s, cmd, dt, p)
   duck(world, s, bit.band(cmd.buttons, proto.IN_DUCK) ~= 0)
   unstick(world, s)
   categorize(world, s)
+  -- water: the fraction of the body under the lake's surface (0 dry, 1 fully under). Feet are s.y
+  local sub = 0
+  local w = pm.water
+  if w and not s.dead and not s.noclip then
+    local dx, dz = s.x - w.cx, s.z - w.cz
+    if dx * dx + dz * dz < w.radius * w.radius then
+      local h = pm.height(s)
+      if s.y + h <= w.level then sub = 1
+      elseif s.y < w.level then sub = (w.level - s.y) / h
+      end
+    end
+  end
   if cmd.roomx then roomMove(world, s, cmd.roomx, cmd.roomz, dt, touched) end
 
   -- wish direction
@@ -316,9 +335,11 @@ function pm.move(world, s, cmd, dt, p)
   local running = bit.band(cmd.buttons, proto.IN_SPEED) ~= 0
   local wishspeed = (running and p.runspeed or p.speed) * math.min(wl, 1)
   if s.ducked then wishspeed = wishspeed * pm.DUCK_SPEED end
+  if sub > 0 then wishspeed = wishspeed * (1 - pm.SWIM.speed * sub) end
   if wl > 1e-6 then wx, wz = wx / wl, wz / wl end
 
   local jump = bit.band(cmd.buttons, proto.IN_JUMP) ~= 0
+  local duckHeld = bit.band(cmd.buttons, proto.IN_DUCK) ~= 0
 
   if s.onground then
     if jump and not s.jumpheld then
@@ -353,9 +374,24 @@ function pm.move(world, s, cmd, dt, p)
       if out < 1.5 then s.vx, s.vz = s.vx + s.edgeX * (1.5 - out), s.vz + s.edgeZ * (1.5 - out) end
     end
     airAccelerate(s, wx, wz, wishspeed, p.airaccel, dt, p.airspeedcap)
-    s.vy = s.vy - p.gravity * dt * 0.5
+    -- vertical acceleration: gravity in air; in water, buoyancy minus gravity, jump swims up,
+    -- duck sinks, and water drag settles you into a bobbing float at the surface
+    local ay = -p.gravity
+    if sub > 0 then
+      ay = p.gravity * (pm.SWIM.buoy * sub - 1)
+      if jump then s.vy = pm.SWIM.up
+      elseif duckHeld then s.vy = -pm.SWIM.down
+      end
+    end
+    s.vy = s.vy + ay * dt * 0.5
+    if sub > 0 then
+      s.vy = s.vy / (1 + pm.SWIM.drag * dt)
+      local kh = 1 / (1 + pm.SWIM.drag * 0.5 * dt)
+      s.vx, s.vz = s.vx * kh, s.vz * kh
+    end
     slideMove(world, s, dt, touched)
-    s.vy = s.vy - p.gravity * dt * 0.5
+    s.vy = s.vy + ay * dt * 0.5
+    if sub > 0 then s.vy = s.vy / (1 + pm.SWIM.drag * dt) end
   end
 
   -- clamp

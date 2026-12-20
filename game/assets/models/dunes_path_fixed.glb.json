@@ -5,5 +5,5 @@
   "license": "CC-BY-3.0",
   "license_url": "https://creativecommons.org/licenses/by/3.0/",
   "derived_from": "dunes_path.glb",
-  "modifications": "Generated smooth normals and converted vertex colors to RGBA with tools/fix_glb.py"
+  "modifications": "Generated smooth normals and converted vertex colors to RGBA with tools/fix_glb.py; carved the lake bowl (cosine dip, r=12m depth=6.5m at (-24,0)) with tools/carve_lake.py"
 }

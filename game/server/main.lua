@@ -1092,6 +1092,35 @@ local function simulate(dt)
       if not ok then ErrorNoHalt('grab: ' .. tostring(err)) pcall(grab.stop, p) p.held = nil end
     end
   end
+  -- water: buoyancy + drag for props in the lake (pm.water, set by the level def). Forces go on
+  -- before the world steps; a prop's submerged fraction comes from its vertical half-extent.
+  local w = pm.water
+  if w then
+    for _, pr in ipairs(sv.props) do
+      if not pr.frozen and not pr.heldBy and not pr.ghost then
+        local c = pr.collider
+        local x, y, z = c:getPosition()
+        local dx, dz = x - w.cx, z - w.cz
+        local inWater = dx * dx + dz * dz < w.radius * w.radius
+        if inWater then
+          local m = c:getMass()
+          local halfH = (pr.model and pr.model.half[2] or pr.size / 2)
+          local sub = (w.level - (y - halfH)) / (2 * halfH)
+          sub = sub < 0 and 0 or (sub > 1 and 1 or sub)
+          if sub > 0 then
+            -- buoyancy lifts (1.35x weight when fully submerged, so props rise and bob), water
+            -- drag settles them; gravity itself is the world's (-16), this force is on top of it
+            local vx, vy, vz = c:getLinearVelocity()
+            c:applyForce(-m * 1.5 * vx, m * 16 * 1.35 * sub - m * 1.5 * vy, -m * 1.5 * vz)
+          end
+        end
+        if pr.waterDamp ~= inWater then
+          pr.waterDamp = inWater
+          c:setAngularDamping(inWater and 1.5 or 0.1)
+        end
+      end
+    end
+  end
   sv.world:update(dt)
 
   for i = #sv.props, 1, -1 do
