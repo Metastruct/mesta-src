@@ -58,7 +58,8 @@ end
 local function jsonResponse(code, t) return response(code, 'application/json; charset=utf-8', json.encode(t)) end
 
 local FILE_TYPES = { ogg = 'audio/ogg', wav = 'audio/wav', mp3 = 'audio/mpeg', glb = 'model/gltf-binary',
-  png = 'image/png', jpg = 'image/jpeg', json = 'application/json', txt = 'text/plain; charset=utf-8' }
+  png = 'image/png', jpg = 'image/jpeg', json = 'application/json', txt = 'text/plain; charset=utf-8',
+  lua = 'text/plain; charset=utf-8' }
 
 -- a file under addons/ or assets/ of the game folder (never the save folder, no dot files, known types only)
 local function staticFile(path)

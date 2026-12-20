@@ -29,6 +29,33 @@ weapons.byName = {}
 weapons.slots = {}
 weapons.SLOT_COUNT = 6
 
+-- Server-driven wire ids: the server sends its weapon list on connect (S_WEAPONLIST), in its
+-- own weapon id order. The client then maps names -> server ids, so usercmds and snapshots
+-- carry ids the server understands no matter which addons the client has locally. Without a
+-- list (old server) the local ids go over the wire as before.
+weapons.serverNames = nil -- { [1] = name, ... } in server id order, or nil
+local serverIdByName = {}
+function weapons.SetServerList(names)
+  weapons.serverNames = names
+  for k in pairs(serverIdByName) do serverIdByName[k] = nil end
+  for i, name in ipairs(names) do serverIdByName[name] = i end
+end
+-- local (client-side registry) id -> the id the server expects for it (0 = server has no such weapon)
+function weapons.wireId(localId)
+  local w = weapons.byId[localId]
+  if not w then return localId end
+  if not weapons.serverNames then return localId end
+  return serverIdByName[w.name] or 0
+end
+-- id as it came from the server -> local id (0 when the client does not have that weapon)
+function weapons.wireToLocal(wireId)
+  if not weapons.serverNames then return wireId end
+  local name = weapons.serverNames[wireId]
+  if not name then return 0 end
+  local w = weapons.byName[name]
+  return w and w.id or 0
+end
+
 local function rebuildSlots()
   for k in pairs(weapons.slots) do weapons.slots[k] = nil end
   for _, w in ipairs(weapons.list) do

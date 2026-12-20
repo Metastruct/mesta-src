@@ -492,6 +492,21 @@ local function onHello(p, r)
     for _, id in ipairs(ids) do w:u16(id):str(net.names[id]) end
     send(p, w:tostring())
   end
+  -- weapon id table: the server's own ids, in id order; clients map their local weapon ids to
+  -- these by name, so everyone's usercmds and snapshots carry ids the server understands
+  do
+    local w = W:reset():u8(proto.S_WEAPONLIST):u16(#weapons.list)
+    for i = 1, #weapons.list do w:str(weapons.list[i].name) end
+    send(p, w:tostring())
+  end
+  -- addon file manifest: everything under the server's addons/, so clients can download the files
+  -- they are missing (client/addondl.lua + client/fastdl.lua)
+  do
+    local manifest = require('lib.addons').manifest()
+    local w = W:reset():u8(proto.S_ADDONMANIFEST):u16(#manifest)
+    for _, e in ipairs(manifest) do w:str(e.path):u32(e.size) end
+    send(p, w:tostring())
+  end
   p.ready = true
   broadcast(playerInfoMsg(p))
   con.printf('%s (%d) joined', p.name, p.id)

@@ -33,6 +33,8 @@ proto.S_CONVAR = 108
 proto.S_PRINT = 109
 proto.S_NET = 110        -- net library message
 proto.S_NETSTRINGS = 111 -- u16 count, then (u16 id, str name): network string table entries
+proto.S_WEAPONLIST = 112 -- u16 count, then count x str weapon names, in server weapon id order (ids are 1-based)
+proto.S_ADDONMANIFEST = 113 -- u16 count, then count x (str path, u32 size): the server's addon files, for clients to download
 
 -- events
 proto.EV_SHOT = 1       -- shooter, from, to, hit kind

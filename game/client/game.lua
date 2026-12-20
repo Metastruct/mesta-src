@@ -267,6 +267,15 @@ handlers[proto.S_NETSTRINGS] = function(r)
     net.SetNetworkString(id, r:str())
   end
 end
+-- server's weapon id table: names in server id order. After this, wire ids (usercmds, snapshots,
+-- events) are the server's; weapons.wireId/wireToLocal translate at the boundaries (shared/weapons.lua)
+handlers[proto.S_WEAPONLIST] = function(r)
+  local names = {}
+  for i = 1, r:u16() do names[i] = r:str() end
+  weapons.SetServerList(names)
+end
+-- the server's addon files: download whatever the client is missing (client/addondl.lua)
+handlers[proto.S_ADDONMANIFEST] = function(r) require('client.addondl').process(r) end
 handlers[proto.S_NET] = function(r) net.Incoming(r:rest(), nil) end
 net.transport = {
   header = proto.C_NET,
@@ -301,7 +310,7 @@ handlers[proto.S_EVENT] = function(r)
     if cl.events.death then cl.events.death(victim, attacker) end
   elseif kind == proto.EV_RELOAD then
     local id, wid = r:u16(), r:u8()
-    if cl.events.reload then cl.events.reload(id, wid) end
+    if cl.events.reload then cl.events.reload(id, weapons.wireToLocal(wid)) end
   elseif kind == proto.EV_SPAWN then
     local id = r:u16()
     local p = cl.players[id]
@@ -410,7 +419,7 @@ handlers[proto.S_SNAPSHOT] = function(r)
     p.dead = bit.band(s.flags, proto.PF_DEAD) ~= 0
     p.talking = bit.band(s.flags, proto.PF_TALKING) ~= 0
     p.ducked = bit.band(s.flags, proto.PF_DUCKED) ~= 0
-    p.weapon = s.weapon
+    p.weapon = weapons.wireToLocal(s.weapon)
     p.heldProp = s.held ~= 0 and s.held or nil
     p.heldMode = s.heldMode == 1 and 'physgun' or 'hands'
     pushSnap(p.snaps, s)
@@ -562,7 +571,7 @@ local function makeCmd()
   local mx, my, wheel = input.takeMouse()
   local cmd = {
     seq = cl.cmdSeq, buttons = buttons, yaw = input.yaw, pitch = input.pitch,
-    forward = fwd, side = side, weapon = cl.weapon, viewTick = cl.renderTick,
+    forward = fwd, side = side, weapon = weapons.wireId(cl.weapon), viewTick = cl.renderTick,
     mousex = mx, mousey = my, wheel = wheel,
   }
   if cl.fillCmd then cl.fillCmd(cmd) end -- VR: room-scale walking and the hand's aim (client/vr.lua)
@@ -571,6 +580,7 @@ end
 
 function cl.update(dt)
   cl.poll()
+  require('client.addondl').update() -- collect finished addon downloads (server-driven addon sync)
 
   -- updaterate estimate from snapshot arrivals
   local st = cl.stats.snapTimes
