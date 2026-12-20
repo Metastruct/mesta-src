@@ -471,6 +471,76 @@ function view.drawWater(pass, skyName)
   pass:pop('state')
 end
 
+-- Water drip: when a player surfaces from the lake, drops fall off their body for a few seconds.
+-- Every observer computes this locally for every player they see (themselves included) - no wire
+-- traffic: "in the water" means horizontally inside the water disc with the feet below the level,
+-- and the true->false transition (surfacing) is what starts the dripping.
+local DRIP_TIME = 3 -- seconds of dripping after surfacing
+local DRIP_RATE = 14 -- drops per second per dripping player
+local dripUntil = {} -- player id -> time the dripping stops
+local dripAcc = {}   -- player id -> fractional drops owed
+local wasUnder = {}  -- player id -> was in the water last Think
+local dripParts = {} -- { x, y, z, vx, vy, vz, age, life }
+
+hook.Add('Think', 'waterdrip', function()
+  local w = pm.water
+  if not w then return end
+  local now = lovr.timer.getTime()
+  local dt = lovr.timer.getDelta()
+  for id in pairs(cl.players) do
+    local s = cl.players[id].snaps
+    local st = s and #s > 0 and s[#s] or nil
+    local under = false
+    if st then
+      local dx, dz = st.x - w.cx, st.z - w.cz
+      under = dx * dx + dz * dz < w.radius * w.radius and st.y < w.level
+    end
+    if wasUnder[id] and not under then dripUntil[id] = now + DRIP_TIME end
+    wasUnder[id] = under
+    local untilT = dripUntil[id]
+    if untilT then
+      if now > untilT then
+        dripUntil[id], dripAcc[id] = nil, nil
+      elseif st then
+        dripAcc[id] = (dripAcc[id] or 0) + dt * DRIP_RATE
+        while dripAcc[id] >= 1 and #dripParts < 400 do
+          dripAcc[id] = dripAcc[id] - 1
+          dripParts[#dripParts + 1] = {
+            x = st.x + (lovr.math.random() - 0.5) * 0.4, y = st.y + 0.4 + lovr.math.random() * 1.2,
+            z = st.z + (lovr.math.random() - 0.5) * 0.4,
+            vx = (lovr.math.random() - 0.5) * 0.6, vy = -0.2 - lovr.math.random() * 0.4,
+            vz = (lovr.math.random() - 0.5) * 0.6,
+            age = 0, life = 0.5 + lovr.math.random() * 0.4,
+          }
+        end
+      end
+    end
+  end
+  for i = #dripParts, 1, -1 do
+    local p = dripParts[i]
+    p.age = p.age + dt
+    if p.age > p.life then
+      table.remove(dripParts, i)
+    else
+      p.vy = p.vy - 6 * dt
+      p.x, p.y, p.z = p.x + p.vx * dt, p.y + p.vy * dt, p.z + p.vz * dt
+    end
+  end
+end)
+
+local function drawDrips(pass)
+  if #dripParts == 0 then return end
+  pass:setShader()
+  for i = 1, #dripParts do
+    local p = dripParts[i]
+    local a = 1 - p.age / p.life
+    pass:setColor(0.72, 0.84, 0.94, 0.8 * a)
+    pass:sphere(mat4(p.x, p.y, p.z):scale(0.02 + 0.015 * a), 6, 4)
+  end
+end
+hook.Add('PostDrawOpaque', 'waterdrip', drawDrips)
+hook.Add('DrawReflectedEffects', 'waterdrip', drawDrips) -- in mirrors and the shiny probe too
+
 -- what casts sun/moon shadows (client/shadows.lua): the level, trees, static models, lamp posts, props and
 -- the players drawn this frame, at the poses view.draw just drew them with
 local function drawCasters(pass)
