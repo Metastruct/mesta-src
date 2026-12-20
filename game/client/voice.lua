@@ -1,16 +1,16 @@
--- Voice chat: microphone -> 16kHz mono -> Opus (libopus via FFI) -> server relay -> spatial playback.
+-- Voice chat: microphone -> Opus (libopus via FFI) -> server relay -> spatial playback.
+-- 16 kHz, mono by default; voice_stereo 1 captures and encodes 2 channels (e.g. loopback music).
 -- Opus gives ~8x less bandwidth than mu-law (voice_bitrate 16000 -> 40-byte packets per 20 ms,
 -- vs 320 bytes of mu-law per frame). Clients without libopus fall back to mu-law; the codec is
--- tagged per packet in the seq field's high bit (see below), so mixed clients still work:
+-- tagged per packet in the seq field's high bits (see below), so mixed clients still work:
 -- an Opus sender is simply silent for a mu-law-only receiver.
 -- Push to talk with +voicerecord (K). voice_loopback 1 plays your own mic back.
 --
--- Stereo voice was investigated 2026-12-20 and is NOT enabled: the capture path passes the stream's
--- channel count straight to the audio backend (engine audio.c sets config.capture.channels from the
--- stream), so a 2-channel capture stream would capture stereo with no engine change; libopus encodes
--- stereo natively (the encoderCreate channels argument below is 1). The server relays voice packets up
--- to 640 bytes, so stereo Opus at the same bitrate fits. Making it a feature needs a protocol decision
--- (channel tagging in the voice message) and most mics are mono anyway.
+-- Wire tagging (no proto.VERSION change: the message bytes are unchanged, only seq's meaning):
+-- seq bit 15 (32768) marks Opus, bit 14 (16384) marks stereo; a mu-law sender keeps seq below
+-- 32768 so its packets are never mistaken for Opus. Receivers create a decoder matching the
+-- sender's channel count, so a stereo talker is played back stereo spatially; an old client
+-- without the stereo tag decodes it with a mono decoder (libopus down-mixes), so it still hears.
 local ffi = require 'ffi'
 local con = require 'shared.convar'
 local proto = require 'shared.proto'
@@ -27,13 +27,14 @@ local gate = con.var({ name = 'voice_threshold', default = 0, flags = { archive 
 local voiceSpatial = con.var({ name = 'voice_spatial', default = 1, flags = { archive = true }, help = 'Positional voice' })
 local openmic = con.var({ name = 'voice_openmic', default = 0, flags = { archive = true }, help = 'Transmit without holding the key (use with voice_threshold)' })
 local useOpus = con.var({ name = 'voice_opus', default = 1, flags = { archive = true }, help = 'Encode voice with Opus (needs libopus; falls back to mu-law)' })
+local stereoVar = con.var({ name = 'voice_stereo', default = 0, flags = { archive = true }, help = 'Capture/encode voice in stereo (2 channels; e.g. loopback music). 0 = mono. Receivers with libopus play it back stereo; takes effect on restart' })
 local effectVar = con.var({ name = 'voice_effect', default = 0, flags = { archive = true }, help = 'Mic effect: 0 off, 1 muffled, 2 underwater, 3 echo (see client/voicedsp.lua)' })
 local voicedsp = require 'client.voicedsp'
 local opusBitrate = con.var({ name = 'voice_bitrate', default = 16000, help = 'Opus voice bitrate in bits/s (CBR; 16000-48000 is plenty for voice, the server relays packets up to 640 bytes)' })
 
 voice.transmitting = false
 voice.level = 0
-voice.speakers = {}  -- id -> { stream, source, buffered, lastTime }
+voice.speakers = {}  -- id -> { stream, source, channels, decoder, level, lastTime }
 voice.seq = 0
 voice.opus = nil     -- lib.opus module, when the codec is available
 voice.opusEncoder = nil
@@ -69,25 +70,40 @@ local decodeBlob, decodePtr
 
 function voice.init()
   if not lovr.audio then return end
-  voice.captureStream = lovr.data.newAudioStream(RATE, 'i16', 1, RATE)
-  local ok, err = pcall(lovr.audio.setDevice, 'capture', nil, voice.captureStream)
-  if not ok or err == false then
+  -- channel count: stereo when asked for (voice_stereo), else mono. A mono capture device given a
+  -- 2-channel stream is up-mixed by the backend, so requesting stereo is safe; if opening it fails
+  -- outright we fall back to mono so a mono mic still works.
+  local wantCh = stereoVar:bool() and 2 or 1
+  voice.channels = 1
+  local function openCapture(ch)
+    voice.captureStream = lovr.data.newAudioStream(RATE, 'i16', ch, RATE)
+    local ok, err = pcall(lovr.audio.setDevice, 'capture', nil, voice.captureStream)
+    if not ok or err == false then return false, err end
+    if not lovr.audio.start('capture') then return false, 'could not start microphone (permission?)' end
+    return true
+  end
+  local ok, err = openCapture(wantCh)
+  if not ok and wantCh == 2 then
+    con.print('voice: stereo capture unavailable (' .. tostring(err) .. '), using mono')
+    ok, err = openCapture(1)
+  end
+  if not ok then
     con.print('voice: no capture device (' .. tostring(err) .. ')')
     voice.captureStream = nil
   else
-    local started = lovr.audio.start('capture')
-    if not started then con.print('voice: could not start microphone (permission?)') voice.captureStream = nil end
+    voice.channels = wantCh
   end
   -- Opus when libopus is available (voice_opus 1): ~8x less bandwidth than mu-law. Without it,
-  -- or when the encoder refuses, everything stays mu-law (the old behaviour).
+  -- or when the encoder refuses, everything stays mu-law (the old behaviour). The encoder matches
+  -- the capture channel count, so stereo voice is stereo Opus end to end.
   voice.opus, voice.opusEncoder = nil, nil
   if useOpus:bool() then
     local ok, lib = pcall(require, 'lib.opus')
     if ok and lib then
-      local enc, err = lib.encoderCreate(RATE, 1, lib.APPLICATION_VOIP, opusBitrate:num())
+      local enc, err = lib.encoderCreate(RATE, voice.channels, lib.APPLICATION_VOIP, opusBitrate:num())
       if enc then
         voice.opus, voice.opusEncoder = lib, enc
-        con.print(string.format('voice: Opus encoder ready (%d bps, %d-byte packets per 20 ms)', opusBitrate:num(), opusBitrate:num() / 400))
+        con.print(string.format('voice: Opus encoder ready (%d bps, %d channels, %d-byte packets per 20 ms)', opusBitrate:num(), voice.channels, opusBitrate:num() / 400))
       else
         con.print('voice: Opus encoder failed (' .. lib.strError(err) .. '), using mu-law')
       end
@@ -95,29 +111,38 @@ function voice.init()
       con.print('voice: libopus not available, using mu-law')
     end
   end
-  captureBlob = lovr.data.newBlob(RATE * 2, 'voice capture')
+  -- capture accumulator and decode buffer hold rate*channels samples (1 second / one 20 ms frame)
+  pcm = ffi.new('int16_t[?]', RATE * voice.channels)
+  captureBlob = lovr.data.newBlob(RATE * voice.channels * 2, 'voice capture')
   capturePtr = ffi.cast('int16_t*', captureBlob:getPointer())
-  decodeBlob = lovr.data.newBlob(FRAME * 2, 'voice decode')
+  decodeBlob = lovr.data.newBlob(FRAME * voice.channels * 2, 'voice decode')
   decodePtr = ffi.cast('int16_t*', decodeBlob:getPointer())
 end
 
-local function speaker(id)
+local function speaker(id, channels)
   local s = voice.speakers[id]
-  if not s then
-    local stream = lovr.data.newAudioStream(RATE, 'i16', 1, RATE)
-    local source = lovr.audio.newSource(stream, { spatial = voiceSpatial:bool() })
-    if voiceSpatial:bool() then require('client.sounds').spatialize(source, 4, 0.1) end
-    s = { stream = stream, source = source, lastTime = 0, playing = false }
-    voice.speakers[id] = s
+  -- a sender is mono or stereo for the whole session, so this normally creates once; a channel
+  -- change (or first sight) builds the stream/source at that channel count
+  if s and (channels == nil or s.channels == channels) then return s end
+  if s then
+    if s.decoder then voice.opus.decoderDestroy(s.decoder) s.decoder = nil end
+    s.source:stop()
   end
+  local ch = channels or (s and s.channels) or 1
+  local stream = lovr.data.newAudioStream(RATE, 'i16', ch, RATE)
+  local source = lovr.audio.newSource(stream, { spatial = voiceSpatial:bool() })
+  if voiceSpatial:bool() then require('client.sounds').spatialize(source, 4, 0.1) end
+  s = { stream = stream, source = source, channels = ch, lastTime = 0, playing = false }
+  voice.speakers[id] = s
   return s
 end
 
--- decodePtr holds one decoded frame (n samples); push it to the speaker's stream
+-- decodePtr holds one decoded frame (n samples per channel); push it to the speaker's stream
 local function emit(id, n)
   local s = speaker(id)
+  local total = n * s.channels
   local peak = 0
-  for i = 0, n - 1 do
+  for i = 0, total - 1 do
     local v = decodePtr[i]
     if v > peak then peak = v elseif -v > peak then peak = -v end
   end
@@ -131,8 +156,10 @@ local function emit(id, n)
   end
 end
 
--- called from net when a voice packet arrives; seq's high bit (32768) marks Opus packets,
--- so a mu-law-only client can tell an Opus sender apart and stay silent for them
+-- called from net when a voice packet arrives; seq's high bits carry the codec/channel tags:
+-- bit 15 (32768) marks Opus, bit 14 (16384) marks stereo. A mu-law-only client stays silent for
+-- an Opus sender; everyone with libopus decodes at the sender's channel count (libopus down-mixes
+-- if a decoder is created with fewer channels, so old clients still hear stereo talkers).
 function voice.receive(id, payload, seq)
   if not enable:bool() or not lovr.audio then return end
   if seq and bit.band(seq, 32768) ~= 0 then
@@ -143,9 +170,10 @@ function voice.receive(id, payload, seq)
       end
       return
     end
-    local s = speaker(id)
+    local ch = bit.band(seq, 16384) ~= 0 and 2 or 1
+    local s = speaker(id, ch)
     if not s.decoder then
-      local dec, err = voice.opus.decoderCreate(RATE, 1)
+      local dec, err = voice.opus.decoderCreate(RATE, ch)
       if not dec then
         con.print('voice: Opus decoder failed (' .. voice.opus.strError(err) .. ')')
         return
@@ -156,6 +184,7 @@ function voice.receive(id, payload, seq)
     if n > 0 then emit(id, n) end
     -- n <= 0: corrupt or unsupported packet; skip it (the decoder copes with gaps)
   else
+    local s = speaker(id, 1)
     local n = math.min(#payload, FRAME)
     local data = ffi.cast('const uint8_t*', payload)
     for i = 0, n - 1 do decodePtr[i] = decodeTable[data[i]] end
@@ -196,10 +225,12 @@ end
 -- returns list of encoded frames to send (strings)
 function voice.update(dt, pushToTalk, sendFn)
   if not voice.captureStream then return end
+  local ch = voice.channels -- 1 mono, 2 stereo
   local avail = voice.captureStream:getReadCapacity()
   if avail <= 0 then return end
-  local n = voice.captureStream:read(math.min(avail, RATE), captureBlob)
-  if n > 0 then voicedsp.process(capturePtr, n, effectVar:num()) end -- todos:audiodsp
+  local frames = voice.captureStream:read(math.min(avail, RATE), captureBlob)
+  local n = frames * ch -- samples in the capture blob (interleaved when stereo)
+  if n > 0 then voicedsp.process(capturePtr, n, effectVar:num(), RATE, ch) end -- todos:audiodsp
   local wantTx = enable:bool() and (pushToTalk or openmic:bool())
 
   -- level meter
@@ -215,33 +246,47 @@ function voice.update(dt, pushToTalk, sendFn)
   if gate:num() > 0 and voice.level < gate:num() then pcmCount = 0 voice.transmitting = false return end
   voice.transmitting = true
 
+  local pcmSize = RATE * ch
   for i = 0, n - 1 do
-    if pcmCount < RATE then pcm[pcmCount] = capturePtr[i] pcmCount = pcmCount + 1 end
+    if pcmCount < pcmSize then pcm[pcmCount] = capturePtr[i] pcmCount = pcmCount + 1 end
   end
+  -- one Opus frame is FRAME samples per channel; interleaved that is FRAME*ch samples
+  local frameSamples = FRAME * ch
   local offset = 0
-  while pcmCount - offset >= FRAME do
+  while pcmCount - offset >= frameSamples do
     local payload
     if voice.opusEncoder then
-      local n = voice.opus.encode(voice.opusEncoder, pcm + offset, FRAME, encoded, 4096)
-      if n > 0 then
-        payload = ffi.string(encoded, n)
-        voice.seq = (voice.seq + 1) % 32768
-        local wireSeq = voice.seq + 32768 -- high bit: Opus packet (client/voice.lua header)
+      local enc = voice.opus.encode(voice.opusEncoder, pcm + offset, FRAME, encoded, 4096)
+      if enc > 0 then
+        payload = ffi.string(encoded, enc)
+        -- seq's bit 15 marks Opus, bit 14 marks stereo (client/voice.receive). The sequence number
+        -- itself is unused by receivers, so it only needs to live below the flag bits.
+        voice.seq = (voice.seq + 1) % 16384
+        local wireSeq = voice.seq + 32768 + (ch == 2 and 16384 or 0)
         if sendFn then sendFn(wireSeq, payload) end
         if loopback:bool() then voice.receive(0, payload, wireSeq) end
-      elseif n < 0 and not voice.opusErrWarned then
+      elseif enc < 0 and not voice.opusErrWarned then
         voice.opusErrWarned = true
-        con.print('voice: Opus encode failed (' .. voice.opus.strError(n) .. '), switching to mu-law')
+        con.print('voice: Opus encode failed (' .. voice.opus.strError(enc) .. '), switching to mu-law')
         voice.opusEncoder = nil
       end
     else
-      for i = 0, FRAME - 1 do encoded[i] = encodeSample(pcm[offset + i]) end
+      -- mu-law is mono: fold a stereo capture down to one channel so it is not garbled
+      if ch == 2 then
+        for i = 0, FRAME - 1 do
+          local l, r = pcm[offset + i * 2], pcm[offset + i * 2 + 1]
+          encoded[i] = encodeSample((l + r) * 0.5)
+        end
+      else
+        for i = 0, FRAME - 1 do encoded[i] = encodeSample(pcm[offset + i]) end
+      end
       payload = ffi.string(encoded, FRAME)
-      voice.seq = (voice.seq + 1) % 65536
+      -- mu-law packets carry no flags: keep seq below 32768 so bit 15 (the Opus tag) stays clear
+      voice.seq = (voice.seq + 1) % 32768
       if sendFn then sendFn(voice.seq, payload) end
       if loopback:bool() then voice.receive(0, payload) end
     end
-    offset = offset + FRAME
+    offset = offset + frameSamples
   end
   if offset > 0 then
     ffi.copy(pcm, pcm + offset, (pcmCount - offset) * 2)
