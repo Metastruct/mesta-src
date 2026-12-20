@@ -1,5 +1,6 @@
 -- Photos: floating images in the world, like GMod's PhoSpawna/DT image spawns.
 --   !photo <url>   in chat: hang the image at <url> right in front of you (http/https only)
+--   !photodownload <url> / !uploadphoto <path> / !photo: see the upload section below (4.1)
 -- Every photo is a ghost prop (server sv.setGhost): it touches nothing and floats, but the physics gun
 -- moves it, E carries it, the Remover tool removes it and Z undoes it - the same life cycle as the
 -- textscreen addon. Each client fetches the image itself (the http plugin, on a background thread so a
@@ -354,6 +355,19 @@ end
     return true
   end
 
+  -- the download button behind a photo: !photodownload <url> saves the picture under
+  -- download/photos/ in the save folder (the fetch thread caches it anyway once it is shown)
+  function photos.downloadFile(arg)
+    local url = cleanURL(arg)
+    if not url then con.print('photodownload: give an http(s) url') return false end
+    request(url)
+    local ext = url:match('%.([%a%w]+)$') or 'img'
+    if #ext > 5 then ext = 'img' end
+    con.print(('photodownload: %s -> %s/download/photos/%s.%s'):format(url,
+      lovr.filesystem.getSaveDirectory(), hash(url), ext:lower()))
+    return true
+  end
+
   net.Receive('photo_token', function()
     local endpoint = net.ReadString()
     local jwt = net.ReadString()
@@ -411,6 +425,18 @@ end
     photos.uploadFile(rest)
     return true
   end)
+
+  -- !photodownload <url>: the download button behind a photo, saved under download/photos/
+  hook.Add('ChatSend', 'photos_download', function(text)
+    local cmd, rest = text:match('^[!/%.](%a+)%s+(.*)$')
+    if cmd ~= 'photodownload' then return end
+    photos.downloadFile(rest)
+    return true
+  end)
+  con.cmd('photodownload', function(args, rest)
+    if rest == '' then con.print('usage: photodownload <url>') return end
+    photos.downloadFile(rest)
+  end, 'photodownload <url>: save the photo at <url> locally (download/photos/)')
 
   -- the camera weapon saves its photo to screenshots/ (main.lua fires PhotoCaptured); upload it
   hook.Add('PhotoCaptured', 'photos_upload', function(path, prefix)
