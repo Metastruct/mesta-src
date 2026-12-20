@@ -17,6 +17,7 @@ fonts in `game/assets`) are credited one by one in the `.json` file next to each
 | [lovr-http](https://github.com/bjornbytes/lovr-http) | HTTP(S) requests (`http.dll`; uses the system libcurl on Linux, WinINet on Windows) | MIT |
 | [lua-enet](https://github.com/leafo/lua-enet) and [ENet](http://enet.bespin.org) | networking (`enet.dll`) | MIT |
 | [luajitsocket](https://github.com/CapsAdmin/luajitsocket) | `require 'socket'` (`game/lib/thirdparty/ljsocket`) | MIT |
+| [selenite](https://github.com/blueshank-gh/selenite) | optional async HTTP/WS/TCP runtime (`build/bin/selenite.so`, built by `tools/build_selenite.sh`; the game falls back to the blocking http plugin without it). Tested at `bf68ba1`; upstream is early development and promises breaking changes | Apache-2.0 |
 | [Varela Round](https://fonts.google.com/specimen/Varela+Round) | LÖVR's default font (embedded) | SIL Open Font License 1.1 |
 | Microsoft Visual C++ runtime | `vcruntime140*.dll`, `msvcp140.dll` in the Windows zip | Microsoft Visual Studio redistributable files |
 

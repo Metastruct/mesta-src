@@ -9,8 +9,10 @@
 -- Sources, tried in order: the server's sv_downloadurl (replicated; space separated base URLs ending in /,
 -- default GitHub's raw file server for branch next of this repo), then the server machine itself: nginx on TCP 27016
 -- (tools/deploy/install_server.sh) and the game server's own web port 27018 (server/http.lua).
--- Downloads run in a thread (the http plugin blocks), one file at a time.
+-- Downloads run in a thread (the http plugin blocks), one file at a time - or through selenite's async
+-- HTTP when the native module is present (game/lib/selenite.lua), which needs no thread and no blocking.
 local con = require 'shared.convar'
+local selenite = require 'lib.selenite'
 
 local fastdl = { CACHE = 'download/' }
 
@@ -52,6 +54,7 @@ local jobs = {} -- path -> { state, size, callbacks = {} }
 local queue = {} -- paths waiting for the thread, in order
 local busy = false
 local thread
+local selenitePath -- path currently in flight over selenite (nil = thread path or idle)
 
 local function safePath(path)
   return type(path) == 'string' and path:match('^[%w_%-/%.]+$') and not path:find('..', 1, true)
@@ -84,11 +87,51 @@ local function finish(path, localPath, err)
   job.callbacks = {}
 end
 
+-- selenite source ladder: try each base URL in order until one returns the whole file; no thread, no blocking
+local startNext
+local function trySource(path, urls, i, errors)
+  local size = jobs[path].size
+  if i > #urls then
+    busy, selenitePath = false, nil
+    finish(path, nil, table.concat(errors, '; '))
+    startNext()
+    return
+  end
+  local request = selenite.get(urls[i] .. path, { timeout_ms = 20000 }, function(ok, status, body, err)
+    if ok and body and (size == 0 or #body == size) then
+      local cached = fastdl.CACHE .. path
+      lovr.filesystem.createDirectory(cached:match('^(.*)/[^/]*$'))
+      if lovr.filesystem.write(cached, body) then
+        busy, selenitePath = false, nil
+        print(string.format('fastdl: %s (%d KB) from %s [async]', path, math.floor(#body / 1024), urls[i]))
+        finish(path, cached)
+        startNext()
+        return
+      end
+      errors[#errors + 1] = 'could not write ' .. cached
+    else
+      errors[#errors + 1] = urls[i] .. ': ' .. tostring(err or status)
+    end
+    trySource(path, urls, i + 1, errors)
+  end)
+  if request == nil then
+    -- selenite went away mid-ladder: the rest of the ladder would fail the same way; the thread path takes over
+    busy, selenitePath = false, nil
+    finish(path, nil, 'selenite unavailable')
+    startNext()
+  end
+end
+
 local function startNext()
   if busy or #queue == 0 then return end
   local path = table.remove(queue, 1)
   local urls = sources()
   if #urls == 0 then return finish(path, nil, 'no download source (sv_downloadurl is empty)') end
+  if selenite.available then
+    selenitePath, busy = path, true
+    trySource(path, urls, 1, {})
+    return
+  end
   if not thread then
     thread = lovr.thread.newThread(THREAD)
     thread:start()
@@ -131,6 +174,14 @@ end
 
 -- call every frame: collects finished downloads
 function fastdl.update()
+  -- selenite went away mid-download (runtime error): its callbacks will never fire; hand over to the thread
+  if selenitePath and not selenite.available then
+    local path = selenitePath
+    selenitePath = nil
+    busy = false
+    finish(path, nil, 'selenite disabled mid-download')
+    startNext() -- the queue continues on the blocking path now
+  end
   if not busy then return end
   local msg = lovr.thread.getChannel('fastdl_out'):pop(false)
   if thread and thread:getError() then

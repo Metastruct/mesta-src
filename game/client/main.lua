@@ -11,6 +11,7 @@ local voice = require 'client.voice'
 local sounds = require 'client.sounds'
 local footsteps = require 'client.footsteps'
 local sky = require 'client.sky'
+local selenite = require 'lib.selenite'
 local view = require 'client.view'
 local hud = require 'client.hud'
 local vr = require 'client.vr'
@@ -237,6 +238,7 @@ function lovr.update(dt)
   vr.update(dt)
   worldui.update(dt)
   timer.update(t)
+  selenite.pump() -- async HTTP/WS runtime (fastdl, photos); no-op when the native module is absent
   hook.Run('Think', dt)
   cl.update(dt)
 

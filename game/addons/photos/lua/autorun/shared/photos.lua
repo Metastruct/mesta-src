@@ -15,6 +15,7 @@ _G.photos = photos
 
 local net = require 'shared.net'   -- networking (AddNetworkString, Start, ...)
 local util = require 'shared.util' -- viewDir and friends
+local selenite = require 'lib.selenite' -- async HTTP when the native module is present; else the thread below
 
 photos.byProp = {} -- prop id -> { url =, width = }   (both realms)
 photos.MAX = 256    -- server cap on live photos
@@ -198,6 +199,19 @@ end
   local function request(url)
     if photos.tex[url] or photos.queued[url] or photos.failed[url] then return end
     photos.queued[url] = true
+    if selenite.available then
+      -- async: the callback fires from selenite.pump() in the client loop; no thread, no blocking
+      local handle = selenite.get(url, { timeout_ms = 20000 }, function(ok, status, body, err)
+        photos.queued[url] = nil
+        if ok and body and #body > 0 then
+          if not cache(url, body) then photos.failed[url] = true end
+        else
+          photos.failed[url] = true
+          print('photos: could not fetch ' .. url .. ': ' .. tostring(err or status))
+        end
+      end)
+      if handle then return end
+    end
     ensureThread()
     lovr.thread.getChannel('photo_in'):push(url)
   end
