@@ -11,6 +11,7 @@ require 'lib.log' -- Msg, MsgN, MsgC, ErrorNoHalt, Color globals
 package.preload.socket = function() return require 'lib.socket' end
 SERVER = MESTA_SERVER and true or false
 CLIENT = not SERVER and not MESTA_TEST
+ents = require 'shared.ents' -- GMod-style entity system (registry, ids, net sync, NW vars)
 -- route Lua print() through the console so it reaches console.log too
 local rawprint = print
 con.printer = rawprint
