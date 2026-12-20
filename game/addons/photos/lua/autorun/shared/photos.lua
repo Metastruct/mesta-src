@@ -201,6 +201,7 @@ end
     ensureThread()
     lovr.thread.getChannel('photo_in'):push(url)
   end
+  photos.requestURL = request -- the chat's inline photos (client/chatimg.lua) fetch through here
 
   -- collect finished fetches (once a frame); on success make the texture, on failure remember it
   local function pump()

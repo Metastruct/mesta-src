@@ -5,6 +5,7 @@ local weapons = require 'shared.weapons'
 local vars = require 'shared.vars'
 local util = require 'shared.util'
 local ui = require 'client.ui'
+local chatimg = require 'client.chatimg'
 local cl = require 'client.game'
 local input = require 'client.input'
 local voice = require 'client.voice'
@@ -91,15 +92,29 @@ local function drawChat(pass, w, h)
     if a > 0 and shown < 14 then
       local lines = splitLines(m.text)
       shown = shown + #lines
-      -- a message of several lines: the first one at the top, the rest under it, all above older messages
-      local top = y - (#lines - 1) * lineH
+      -- a message of several lines: the first one at the top, the rest under it, all above older
+      -- messages; a line with an image url carries the picture under it, so the block is as tall
+      -- as its lines plus their pictures (nothing reserved while a fetch is still pending)
+      local totalH = 0
+      for j = 1, #lines do totalH = totalH + lineH + chatimg.lineHeight(lines[j]) end
+      local top = y - (totalH - lineH)
       local x = 20
       if m.server then
-        for j, line in ipairs(lines) do ui.text(pass, line, x, top + (j - 1) * lineH, size, 0.6, 0.85, 1, a) end
+        for _, line in ipairs(lines) do
+          chatimg.request(line)
+          ui.text(pass, line, x, top, size, 0.6, 0.85, 1, a)
+          top = top + lineH
+          top = top + chatimg.draw(pass, line, x, top, a)
+        end
       else
         ui.text(pass, m.name .. ':', x, top, size, 1, 0.75, 0.3, a)
         local tx = 26 + ui.textWidth(m.name .. ':', size)
-        for j, line in ipairs(lines) do ui.text(pass, line, tx, top + (j - 1) * lineH, size, 1, 1, 1, a) end
+        for _, line in ipairs(lines) do
+          chatimg.request(line)
+          ui.text(pass, line, tx, top, size, 1, 1, 1, a)
+          top = top + lineH
+          top = top + chatimg.draw(pass, line, tx, top, a)
+        end
       end
       y = top - lineH
     end
