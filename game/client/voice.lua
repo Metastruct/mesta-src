@@ -4,6 +4,13 @@
 -- tagged per packet in the seq field's high bit (see below), so mixed clients still work:
 -- an Opus sender is simply silent for a mu-law-only receiver.
 -- Push to talk with +voicerecord (K). voice_loopback 1 plays your own mic back.
+--
+-- Stereo voice was investigated 2026-12-20 and is NOT enabled: the capture path passes the stream's
+-- channel count straight to the audio backend (engine audio.c sets config.capture.channels from the
+-- stream), so a 2-channel capture stream would capture stereo with no engine change; libopus encodes
+-- stereo natively (the encoderCreate channels argument below is 1). The server relays voice packets up
+-- to 640 bytes, so stereo Opus at the same bitrate fits. Making it a feature needs a protocol decision
+-- (channel tagging in the voice message) and most mics are mono anyway.
 local ffi = require 'ffi'
 local con = require 'shared.convar'
 local proto = require 'shared.proto'
