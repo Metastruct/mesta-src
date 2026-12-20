@@ -20,6 +20,8 @@ local gate = con.var({ name = 'voice_threshold', default = 0, flags = { archive 
 local voiceSpatial = con.var({ name = 'voice_spatial', default = 1, flags = { archive = true }, help = 'Positional voice' })
 local openmic = con.var({ name = 'voice_openmic', default = 0, flags = { archive = true }, help = 'Transmit without holding the key (use with voice_threshold)' })
 local useOpus = con.var({ name = 'voice_opus', default = 1, flags = { archive = true }, help = 'Encode voice with Opus (needs libopus; falls back to mu-law)' })
+local effectVar = con.var({ name = 'voice_effect', default = 0, flags = { archive = true }, help = 'Mic effect: 0 off, 1 muffled, 2 underwater, 3 echo (see client/voicedsp.lua)' })
+local voicedsp = require 'client.voicedsp'
 local opusBitrate = con.var({ name = 'voice_bitrate', default = 16000, help = 'Opus voice bitrate in bits/s (CBR; 16000-48000 is plenty for voice, the server relays packets up to 640 bytes)' })
 
 voice.transmitting = false
@@ -190,6 +192,7 @@ function voice.update(dt, pushToTalk, sendFn)
   local avail = voice.captureStream:getReadCapacity()
   if avail <= 0 then return end
   local n = voice.captureStream:read(math.min(avail, RATE), captureBlob)
+  if n > 0 then voicedsp.process(capturePtr, n, effectVar:num()) end -- todos:audiodsp
   local wantTx = enable:bool() and (pushToTalk or openmic:bool())
 
   -- level meter
