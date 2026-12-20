@@ -1,0 +1,41 @@
+# Experiments: ingame video / web content (libmpv FFI, godot-cef)
+
+2026-12-20, by the agent. Timeboxed experiment from the work list ("LAST item"): can we show ingame
+video (libmpv via LuaJIT FFI) or web content (godot-cef) in mesta? Findings:
+
+## libmpv through LuaJIT FFI: works out-of-process, crashes in-process
+
+- Debian `libmpv2` (mpv 0.40, `libmpv.so.2`) is healthy on its own: a plain python ctypes process
+  does `mpv_create` + `mpv_set_option_string` + `mpv_initialize` and gets rc 0.
+- Inside the lovr process the same sequence SIGSEGVs, deterministically, at `mpv_initialize`
+  (two coredumps captured; gdb backtrace: libmpv frames calling into the *system* `liblua5.2.so.0`,
+  crashing inside its `lua_pcallk`).
+- Root cause: Debian's libmpv is linked against the system liblua5.2 (Debian enables Lua scripting in
+  the shared-lib build). The lovr binary exports 56 `lua_*` symbols (LuaJIT's C API), and the dynamic
+  linker interposes them: liblua5.2's internal `lua_*` calls bind to lovr's LuaJIT implementation,
+  whose state/stack layout is not the 5.2 one liblua5.2 was compiled against. Two Lua runtimes in one
+  process, each answering the other's ABI questions -> SIGSEGV.
+- Consequence: **do not embed a distro mpv (or any Lua-linked library that exports/needs a second Lua)
+  into the game process.** If in-process use is ever wanted: an mpv built without Lua, a statically
+  hidden Lua, or `RTLD_DEEPBIND` via a small C helper in `engine/` - all possible, none free.
+- The robust architecture for video anyway is out-of-process: mpv as a subprocess with
+  `--input-ipc-server` + JSON IPC (the game already spawns espeak-ng as a subprocess for the TTS
+  addon, so the pattern exists). Frames would then need a pipe/render step - that is a feature,
+  not an experiment; nothing in the whitelisted work needs it.
+
+## godot-cef: evaluated, rejected
+
+- v2.2.1 releases: a 52 MB store zip and a 1.1 GB one; the store zip contains the full CEF
+  (156.0.31) binaries per platform: linux x86_64 `libgdcef.so` 32 MB + 22 MB bootstrap, same for
+  aarch64/windows/macos (the 1.1 GB zip is the same per-platform payload plus symbols, presumably).
+- It is a Godot GDExtension: the `.so` is loaded by Godot's extension loader and its surface is
+  Godot-specific. Reusing it from LÖVR means writing C++ engine glue in `engine/` plus a CEF
+  off-screen-render pipeline for a headless server; CEF is a whole Chromium (process model, sandbox,
+  GPU) - far heavier than anything else in the game.
+- Verdict: not worth it for tonight's work list. If "web content ingame" ever matters, the lighter
+  path stays what the game already has (world_text / textscreen props, and opening URLs externally).
+
+## Incidental observation
+
+- One-off flake in the headless suite: `socket ok` failed once with an FFI conversion error inside
+  ljsocket `sendto`; six subsequent full runs were green and it never repeated. Noted, not chased.
