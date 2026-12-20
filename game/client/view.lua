@@ -700,6 +700,10 @@ function view.draw(pass, dt)
   pass:setFaceCull('back')
 
   hook.Run('PreDrawOpaque', pass)
+  -- a PreDrawOpaque hook may leave the pass shaderless (fireflies ends its compute step with a bare
+  -- setShader()); put the lit shader and its constants back so everything below draws lit
+  pass:setShader(view.lit)
+  setLighting(pass, skyName)
   -- lamp posts for level lights
   for _, l in ipairs(cl.level and cl.level.lights or {}) do
     if l.lamp then
