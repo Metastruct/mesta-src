@@ -101,6 +101,29 @@ function tests.opus()
   print('opus ok')
 end
 
+function tests.sha256()
+  local sha256 = require 'lib.sha256'
+  -- FIPS 180-4 vectors (the 56-char one crosses the padding boundary, the 1000-char one several blocks)
+  assert(sha256.hex('') == 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', 'got ' .. tostring(sha256.hex('')))
+  assert(sha256.hex('abc') == 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', 'got ' .. tostring(sha256.hex('abc')))
+  assert(sha256.hex('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq') ==
+    '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1')
+  assert(sha256.hex(string.rep('a', 1000)) == '41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3')
+  -- RFC 4231 HMAC cases 1-3 (case 3's key is longer than a block: it gets hashed first)
+  assert(sha256.hmacHex(string.rep(string.char(11), 20), 'Hi There') ==
+    'b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7')
+  assert(sha256.hmacHex('Jefe', 'what do ya want for nothing?') ==
+    '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843')
+  assert(sha256.hmacHex(string.rep(string.char(11), 80), string.rep(string.char(170), 50)) ==
+    '1c2f4e4124dd2155ba3995555b90a6371995c2b5f498a3a189ed7917593967c8')
+  -- base64url round-trips, including bytes that make the alphabet look hex-ish
+  for _, s in ipairs({ '', 'abc', 'f', 'fo', 'foo', 'foob', 'fooba', 'foobar', string.char(0, 255, 128, 62, 63) }) do
+    assert(sha256.unb64url(sha256.b64url(s)) == s, 'b64url roundtrip: ' .. #s)
+  end
+  assert(sha256.b64url('abc') == 'YWJj')
+  print('sha256 ok')
+end
+
 function tests.buf()
   local buf = require 'lib.buf'
   local w = buf.writer(4)
@@ -393,6 +416,7 @@ end
 return function(which)
   local ok, err = xpcall(function()
     if which == 'all' then
+      tests.sha256()
       tests.buf()
       tests.json()
       tests.assets()
