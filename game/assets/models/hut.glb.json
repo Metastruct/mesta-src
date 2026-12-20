@@ -1,0 +1,8 @@
+{
+  "title": "Adobe hut (interior building)",
+  "author": "mesta agent",
+  "source_url": "https://www.blender.org/",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "notes": "Generated from scratch with tools/make_hut.py (Blender 4.3.2): box-built adobe hut, walkable interior - door opening in the front wall, window openings in the side walls, flat roof, one crate inside. Exact triangle-mesh collision via the level 'models' entry, so the walls/floor/roof stop the player."
+}

@@ -15,12 +15,15 @@ level.defs = {
     -- point lights (client only). y is height above the ground at x, z. lamp = draw a lamp post there
     lights = {
       { x = 5, z = -6, height = 3.2, color = { 1.0, 0.72, 0.42 }, intensity = 9, range = 16, lamp = true },
+      { x = 20, z = -14, height = 2.4, color = { 1.0, 0.75, 0.45 }, intensity = 5, range = 8 }, -- inside the hut
     },
     surface = 'sand',             -- footstep sound set (assets/sounds/footsteps)
     -- static models standing on the ground (exact mesh collision). height: meters tall; yaw: radians;
     -- sink: meters below the lowest ground under the footprint (default 0.3)
     models = {
       { model = 'assets/models/radio_tower.glb', x = 34, z = -46, yaw = 0.6, height = 24, sink = 0.5 },
+      -- the indoor building (3.3): walk in through the door, windows on the side walls
+      { model = 'assets/models/hut.glb', x = 20, z = -14, yaw = 0.5, sink = 0.05 },
     },
     -- spawn-list props the server places when the map starts (by spawn-list name; yaw: radians)
     startProps = {
