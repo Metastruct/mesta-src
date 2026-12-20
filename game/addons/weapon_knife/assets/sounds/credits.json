@@ -1,0 +1,14 @@
+{
+  "title": "RPG Sound Pack (battle/swing3, inventory/metal-small1-3)",
+  "author": "artisticdude",
+  "source_url": "https://opengameart.org/content/rpg-sound-pack",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "modifications": "renamed from the pack: battle/swing3.wav -> knife_swing.wav, inventory/metal-small{1,2,3}.wav -> metal_small{1,2,3}.wav; files otherwise unmodified",
+  "files": [
+    "knife_swing.wav",
+    "metal_small1.wav",
+    "metal_small2.wav",
+    "metal_small3.wav"
+  ]
+}
