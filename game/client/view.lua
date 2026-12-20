@@ -13,6 +13,7 @@ local sounds = require 'client.sounds'
 local voice = require 'client.voice'
 local footsteps = require 'client.footsteps'
 local shadows = require 'client.shadows'
+local worldtext = require 'client.worldtext'
 
 local view = { models = {}, bob = 0, recoil = 0, punch = 0, flash = 0 }
 
@@ -1007,18 +1008,15 @@ function view.draw(pass, dt)
     end
   end
 
-  -- name tags (billboarded)
+  -- name tags (billboarded): world-space pass:text draws nothing in this LÖVR build, so the text
+  -- is rendered offscreen into a cached texture and drawn as a world-space quad (client/worldtext)
   pass:setDepthTest('gequal')
-  local font = lovr.graphics.getDefaultFont()
   for _, l in ipairs(labels) do
     local p, x, y, z = l[1], l[2], l[3], l[4]
     local dist = math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2 + (z - cz) ^ 2)
     local s = 0.18 * math.max(1, dist / 12)
-    local face = quat(input.yaw, 0, 1, 0)
     local col = p.talking and { 0.5, 1, 0.5 } or { 1, 1, 1 }
-    pass:setColor(col[1], col[2], col[3], 0.9)
-    pass:setFont(font)
-    pass:text((p.talking and '🔊 ' or '') .. p.name, x, y, z, s / font:getHeight() * font:getPixelDensity(), face)
+    worldtext.draw(pass, (p.talking and '🔊 ' or '') .. p.name, x, y, z, s, input.yaw, col[1], col[2], col[3], 0.9)
   end
 
   -- world UI panels (menus, scoreboard)

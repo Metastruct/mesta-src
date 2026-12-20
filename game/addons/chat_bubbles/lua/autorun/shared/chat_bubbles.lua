@@ -80,6 +80,7 @@ elseif CLIENT then
   local hud = require 'client.hud'
   local ui = require 'client.ui'
   local emoji = require 'shared.emoji'
+  local worldtext = require 'client.worldtext'
 
   local enabled = con.var({ name = 'cl_chatbubbles', default = 1, flags = { archive = true }, help = 'Show player chat as speech bubbles over heads' })
   local bubbleTime = con.var({ name = 'cl_chatbubble_time', default = 8, flags = { archive = true }, help = 'Seconds a chat bubble lives' })
@@ -172,25 +173,14 @@ elseif CLIENT then
       -- the background sits 0.01 m behind the text so they do not z-fight
       pass:setColor(0.05, 0.05, 0.08, 0.75 * fade)
       pass:plane(x - fx * 0.01, yMid, z - fz * 0.01, maxW + 2 * pad, bh, face)
-      -- each line as runs of text and emoji: the emoji run draws with the bundled emoji font
-      pass:setColor(1, 1, 1, fade)
+      -- each line as one world-space text quad: world-space pass:text draws nothing in this
+      -- LÖVR build, so client/worldtext renders the line offscreen (emoji runs included, via
+      -- ui.text) and draws it as a textured quad. The world-space height is lineH, the same
+      -- value the background plane above stacks by, so the text always fits the bubble.
       local n = #lines
       for li, line in ipairs(lines) do
-        local runs = emoji.runs(line)
-        local total = 0
-        for _, run in ipairs(runs) do
-          run.font = run.emoji and ui.emojiFont() or font
-          run.scale = s / run.font:getHeight() * run.font:getPixelDensity()
-          run.w = run.font:getWidth(run.text) * run.scale
-          total = total + run.w
-        end
-        local x0 = x - total / 2
         local y = yMid + (li - 1 - (n - 1) / 2) * lineH
-        for _, run in ipairs(runs) do
-          pass:setFont(run.font)
-          pass:text(run.text, x0, y, z, run.scale, face, 0, 'left', 'middle')
-          x0 = x0 + run.w
-        end
+        worldtext.drawQuat(pass, line, x, y, z, lineH, face, 1, 1, 1, fade)
       end
       yBottom = yBottom + bh + 0.5 * lineH
     end

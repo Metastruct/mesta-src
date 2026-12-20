@@ -83,6 +83,7 @@ elseif CLIENT then
   local input = require 'client.input'
   local ui = require 'client.ui'
   local emoji = require 'shared.emoji'
+  local worldtext = require 'client.worldtext'
 
   local live = {} -- player id -> { name, t0 } (recent gestures, for addons and debugging)
   vrgestures.live = live
@@ -124,13 +125,11 @@ elseif CLIENT then
         live[id] = nil
       else
         local a = age < LIFE - 1 and 1 or math.max(0, LIFE - age)
-        -- billboard by the viewer's yaw, exactly like view.lua's name tags: pass:text culls
-        -- back faces, so the face quat's normal has to point at the viewer (the atan2-to-target
-        -- form faces away and the text vanishes)
-        local face = quat(input.yaw, 0, 1, 0)
+        -- world-space pass:text draws nothing in this LÖVR build, so client/worldtext renders the
+        -- glyph offscreen and draws it as a world quad: a yaw billboard 0.3 m tall over the head
+        -- (the 0.3 is the old scale arg 0.3/font:getHeight() times getHeight() - the world height)
         local cp = GLYPH[g.name]
-        pass:setColor(1, 1, 1, a)
-        pass:text(cp and emoji.encode(cp) or '?', p.rx, p.ry + 2.6, p.rz, scale, face, 0, 'center', 'middle')
+        worldtext.draw(pass, cp and emoji.encode(cp) or '?', p.rx, p.ry + 2.6, p.rz, 0.3, input.yaw, 1, 1, 1, a)
       end
     end
     pass:pop('state')
