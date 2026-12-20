@@ -26,6 +26,7 @@ done
 mkdir -p "$src/build-server"
 cd "$src/build-server"
 cmake .. -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_FLAGS=-DLUAJIT_USE_PERFTOOLS \
   -DLOVR_ENABLE_GRAPHICS=OFF -DLOVR_ENABLE_HEADSET=OFF -DLOVR_ENABLE_AUDIO=OFF \
   -DLOVR_USE_STEAM_AUDIO=OFF -DLOVR_USE_GLSLANG=OFF
 cmake --build . --parallel "${1:-$(nproc)}"

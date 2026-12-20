@@ -92,6 +92,23 @@ patches and fix the ones that fail, then commit the new submodule pointer togeth
 - Logs: `logs/server.console.log` and `logs/client[.name].console.log`.
 - Stop only processes you started, by process id; never by name, since the developer's own client is `mesta.exe` too.
 
+## Profiling and flamegraphs
+
+- `tools/flamegraph.sh [name-filter] [seconds] [--out file.svg]` samples a running process with `perf` (99 Hz, call
+  graphs) and renders an icicle-chart SVG. Needs `linux-perf` (`apt install linux-perf`); on a locked-down kernel set
+  `sysctl kernel.perf_event_paranoid=0` first (test machines only). With no filter it profiles the first
+  `lovr game --server` process. The pipeline: `perf record -F 99 -g` -> `perf script` ->
+  `tools/collapse_perf.py` (folded stacks) -> `tools/flamegraph_svg.py` (SVG, hover a block for stack + count).
+- The stock Release server binary is stripped, so engine/libluajit frames come out as raw hex addresses. To resolve the
+  native ones, build with symbols: `cmake -S engine/lovr -B build-sym -DCMAKE_BUILD_TYPE=RelWithDebInfo` plus the same
+  flags as `tools/build_server_linux.sh`, then profile a server run from that binary. Frames of LuaJIT-compiled (JIT'ed)
+  code are anonymous memory unless LuaJIT is built with `-DLUAJIT_USE_PERFTOOLS`: then every JIT trace is named in
+  `/tmp/perf-<pid>.map` (`TRACE_<n>::<chunk>:<line>`) and perf resolves it. `tools/build_server_linux.sh` passes that
+  define now, so Linux server builds have it; the Windows build does not.
+- LuaJIT's own VM events exist in this build and work: `jit.attach(handler, "BC"|"TRACE"|"RECORD"|"TEXIT")`
+  (string hook names, not the numbers of some docs; "BC" fires at parse time only). `jit.off(fn)` detaches one handler.
+  `traceback`, `jit.util` and `jit.newversion` are not present. See docs/agents-lua.md for the FFI situation.
+
 ## Public test server
 
 `meta3.duckdns.org` runs the dedicated server (UDP 27016, status at http://meta3.duckdns.org:27016/api/status).
