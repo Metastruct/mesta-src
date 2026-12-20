@@ -14,6 +14,7 @@ local MODEL = 'addons/weapon_knife/assets/models/knife.glb'
 local LENGTH = 0.30 -- meters, point to pommel
 local THROW_SPEED = 26 -- m/s
 local THROW_DELAY = 1 -- seconds between throws
+local THROW_LIFE = 120 -- thrown knives leave the world after this many seconds
 
 -- the knife is also a world prop (tool gun spawner, thrown knives): registering the model from this
 -- shared file keeps the model index list identical on server and clients, as snapshots need
@@ -47,6 +48,12 @@ weapons.Register({
     local c = pr.collider
     c:setLinearVelocity(dx * THROW_SPEED, dy * THROW_SPEED, dz * THROW_SPEED)
     c:setAwake(true)
+    -- thrown knives leave the world after THROW_LIFE seconds (the ideas list asks for it)
+    timer.Simple(THROW_LIFE, function()
+      if pr and not pr.removed and pr.collider and not pr.collider:isDestroyed() then
+        SV.removeProp(pr)
+      end
+    end)
     -- tumble end over end: spin around the horizontal axis perpendicular to the flight
     local ax, az = -dz, dx
     local al = math.sqrt(ax * ax + az * az)
