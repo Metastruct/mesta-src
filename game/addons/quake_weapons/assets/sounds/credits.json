@@ -1,0 +1,15 @@
+{
+  "title": "Quake 1 weapon sounds from the LibreQuake repack: nailgun shot (rocket1i), rocket shot (sgun1), rocket explosion (r_exp3), thunderbolt shot (lhit), nail impact (tink1)",
+  "author": "Arthur Biver (adaya: sgun1), Markie Music (tink1, with lhit co-credited to Nolcoz), Silja Midsummer (MissLavender-LQ: rocket1i), LibreQuake contributors (r_exp3)",
+  "source_url": "https://github.com/lavenderdotpet/LibreQuake",
+  "license": "BSD-3-Clause",
+  "license_url": "https://opensource.org/licenses/BSD-3-Clause",
+  "modifications": "converted from the 8-bit mono WAV masters (lq1/sound/weapons/) to OGG Vorbis q5 with ffmpeg; names changed to describe their use in game",
+  "files": [
+    "nailgun_shot.ogg",
+    "rocket_shot.ogg",
+    "rocket_explosion.ogg",
+    "thunderbolt_shot.ogg",
+    "nail_impact.ogg"
+  ]
+}

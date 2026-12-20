@@ -265,6 +265,9 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
   rearranged by them from [CameraShutterSound](https://archive.org/details/CameraShutterSound) (CC0). The camera's shutter.
 - `game/addons/physgun/assets/models/physgun.glb`: "Ray Gun" by [Quaternius](https://poly.pizza/u/Quaternius) (Scifi Gun Pack),
   via [Poly Pizza](https://poly.pizza/m/DIcib0mihf), CC0. Found by a local qwen4 model through opencode, checked by hand.
+- `game/addons/quake_weapons/assets/`: the nailgun, rocket launcher and thunderbolt view models and their shot sounds,
+  from the [LibreQuake](https://github.com/lavenderdotpet/LibreQuake) repack, BSD-3-Clause (models converted to .glb with
+  `tools/mdl2glb.py`; sounds re-encoded to OGG). The first BSD-3 assets in the repo — see the addon's `credits.json` files.
 - `game/lib/thirdparty/ljsocket/`: [luajitsocket](https://github.com/CapsAdmin/luajitsocket) by Elias Hogstvedt (CapsAdmin), MIT.
 - `game/lib/thirdparty/chui/`: [chui](https://github.com/jmiskovic/chui) by Josip Miskovic (jmiskovic), MIT (input made
   overridable and ported to the newer LÖVR vector API; changes marked `mesta:`).

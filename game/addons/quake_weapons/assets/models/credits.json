@@ -1,0 +1,13 @@
+{
+  "title": "Quake 1 weapon view models: nailgun (v_nail), rocket launcher (v_rock2), thunderbolt (v_light)",
+  "author": "LibreQuake contributors (see https://github.com/lavenderdotpet/LibreQuake docs/CREDITS)",
+  "source_url": "https://github.com/lavenderdotpet/LibreQuake",
+  "license": "BSD-3-Clause",
+  "license_url": "https://opensource.org/licenses/BSD-3-Clause",
+  "modifications": "converted from the LibreQuake repack's ID2 .mdl files (lq1/progs/v_nail.mdl, v_rock2.mdl, v_light.mdl) with tools/mdl2glb.py: frame 0 geometry, embedded palette skin decoded to an embedded PNG (nearest sampler), Quake Z-up mapped to glTF Y-up, flat per-face normals, double-sided material",
+  "files": [
+    "nailgun.glb",
+    "rocket_launcher.glb",
+    "thunderbolt.glb"
+  ]
+}
