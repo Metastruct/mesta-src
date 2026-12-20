@@ -109,4 +109,31 @@ function emoji.runs(s)
   return runs
 end
 
+-- iterate a string's code points: yields cp, startByte, endByte (the byte range of the code point's
+-- UTF-8 encoding, so callers can slice the original string). Same decode as runs() uses.
+function emoji.codepoints(s)
+  s = tostring(s or '')
+  local i, n = 1, #s
+  return function()
+    if i > n then return nil end
+    local b0 = s:byte(i)
+    local cp, len
+    if b0 < 0x80 then
+      cp, len = b0, 1
+    elseif b0 >= 0xC0 and b0 < 0xE0 then
+      cp, len = (b0 % 0x20) * 0x40 + (s:byte(i + 1) or 0) % 0x40, 2
+    elseif b0 >= 0xE0 and b0 < 0xF0 then
+      cp, len = (b0 % 0x10) * 0x1000 + (s:byte(i + 1) or 0) % 0x40 * 0x40 + (s:byte(i + 2) or 0) % 0x40, 3
+    elseif b0 >= 0xF0 and b0 < 0xF8 then
+      cp, len = (b0 % 0x08) * 0x10000 + (s:byte(i + 1) or 0) % 0x40 * 0x1000
+        + (s:byte(i + 2) or 0) % 0x40 * 0x40 + (s:byte(i + 3) or 0) % 0x40, 4
+    else
+      cp, len = 0xFFFD, 1 -- stray continuation byte: replace it, do not lose the rest
+    end
+    local start = i
+    i = i + len
+    return cp, start, i - 1
+  end
+end
+
 return emoji

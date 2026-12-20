@@ -39,6 +39,65 @@ function ui.init()
   emojiFont = loadEmojiFont()
 end
 
+-- Colored emoji sprites (Twemoji 72x72 PNGs, CC-BY 4.0): one file per code point,
+-- assets/emoji/<hex>.png. ui.text draws these as colored quads instead of the monochrome
+-- font glyphs; code points without a sprite file fall back to the emoji font.
+local spritePaths = {} -- cp -> path or false
+local spriteTex = {}   -- path -> texture or false
+local function emojiSprite(cp)
+  local p = spritePaths[cp]
+  if p == nil then
+    local path = 'assets/emoji/' .. string.format('%x', cp) .. '.png'
+    p = lovr.filesystem.isFile(path) and path or false
+    spritePaths[cp] = p
+  end
+  return p
+end
+local function spriteTexture(path)
+  local t = spriteTex[path]
+  if t == nil then
+    local ok, tex = pcall(lovr.graphics.newTexture, path)
+    t = ok and tex or false
+    spriteTex[path] = t
+  end
+  return t
+end
+
+-- The layout of a string as left-to-right segments: font text runs and colored emoji sprites.
+-- Each segment is { text, font, w } or { sprite, w }. textWidth and text both use it, so
+-- measuring and drawing cannot disagree.
+local function segments(s, size, f)
+  local runs = emoji.runs(s)
+  local segs = {}
+  for _, run in ipairs(runs) do
+    if not run.emoji then
+      segs[#segs + 1] = { text = run.text, font = f, w = f:getWidth(run.text) * size / f:getHeight() }
+    else
+      local fbFont = emojiFont or f
+      local fbStart, fbEnd -- byte range of pending code points that have no sprite file
+      for cp, b0, b1 in emoji.codepoints(run.text) do
+        local spr = emojiSprite(cp)
+        if spr then
+          if fbStart then
+            local t = run.text:sub(fbStart, fbEnd)
+            segs[#segs + 1] = { text = t, font = fbFont, w = fbFont:getWidth(t) * size / fbFont:getHeight() }
+            fbStart = nil
+          end
+          segs[#segs + 1] = { sprite = spr, w = size }
+        elseif not fbStart then
+          fbStart = b0
+        end
+        if fbStart then fbEnd = b1 end
+      end
+      if fbStart then
+        local t = run.text:sub(fbStart)
+        segs[#segs + 1] = { text = t, font = fbFont, w = fbFont:getWidth(t) * size / fbFont:getHeight() }
+      end
+    end
+  end
+  return segs
+end
+
 -- the pointer in pixels: the mouse, or while a world UI screen draws (client/worldui.lua) the spot pointed at on it
 ui.pointer = nil
 function ui.mouse()
@@ -74,10 +133,7 @@ function ui.textWidth(s, size, isMono)
   local runs = emoji.runs(s)
   if #runs == 1 and not runs[1].emoji then return f:getWidth(s) * size / f:getHeight() end
   local total = 0
-  for _, run in ipairs(runs) do
-    local rf = run.emoji and emojiFont or f
-    total = total + rf:getWidth(run.text) * size / rf:getHeight()
-  end
+  for _, seg in ipairs(segments(s, size, f)) do total = total + seg.w end
   return total
 end
 
@@ -125,25 +181,36 @@ function ui.text(pass, s, x, y, size, r, g, b, a, halign, valign, isMono)
     pass:text(s, x, y, 0, scale, 0, 0, 1, 0, 0, halign or 'left', valign or 'top')
     return
   end
-  -- a mix of emoji and text: draw each run with its font, left to right, halign over the whole string
+  -- a mix of emoji and text: draw the segments left to right (font runs via pass:text, colored
+  -- emoji sprites as quads), halign over the whole string
+  local segs = segments(s, size, f)
   local total = 0
-  for _, run in ipairs(runs) do
-    run.font = run.emoji and emojiFont or f
-    run.scale = size / run.font:getHeight()
-    run.w = run.font:getWidth(run.text) * run.scale
-    total = total + run.w
-  end
+  for _, seg in ipairs(segs) do total = total + seg.w end
   local x0 = x
   if halign == 'center' then x0 = x - total / 2 elseif halign == 'right' then x0 = x - total end
-  for _, run in ipairs(runs) do
-    pass:setFont(run.font)
-    if (a or 1) > 0.2 then
-      pass:setColor(0, 0, 0, (a or 1) * 0.7)
-      pass:text(run.text, x0 + 1.5, y + 1.5, 0, run.scale, 0, 0, 1, 0, 0, 'left', valign or 'top')
+  for _, seg in ipairs(segs) do
+    if seg.sprite then
+      local tex = spriteTexture(seg.sprite)
+      if tex then
+        local v = valign or 'top'
+        local yTop = v == 'top' and y or (v == 'middle' and y - size / 2 or y - size)
+        pass:setColor(1, 1, 1, a or 1)
+        pass:setMaterial(tex)
+        pass:plane(x0 + size / 2, yTop + size / 2, 0, size, -size)
+        pass:setMaterial()
+      end
+      x0 = x0 + size
+    else
+      pass:setFont(seg.font)
+      local scale = size / seg.font:getHeight()
+      if (a or 1) > 0.2 then
+        pass:setColor(0, 0, 0, (a or 1) * 0.7)
+        pass:text(seg.text, x0 + 1.5, y + 1.5, 0, scale, 0, 0, 1, 0, 0, 'left', valign or 'top')
+      end
+      pass:setColor(r, g, b, a or 1)
+      pass:text(seg.text, x0, y, 0, scale, 0, 0, 1, 0, 0, 'left', valign or 'top')
+      x0 = x0 + seg.w
     end
-    pass:setColor(r, g, b, a or 1)
-    pass:text(run.text, x0, y, 0, run.scale, 0, 0, 1, 0, 0, 'left', valign or 'top')
-    x0 = x0 + run.w
   end
 end
 

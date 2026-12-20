@@ -268,6 +268,8 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
 - `game/addons/quake_weapons/assets/`: the nailgun, rocket launcher and thunderbolt view models and their shot sounds,
   from the [LibreQuake](https://github.com/lavenderdotpet/LibreQuake) repack, BSD-3-Clause (models converted to .glb with
   `tools/mdl2glb.py`; sounds re-encoded to OGG). The first BSD-3 assets in the repo — see the addon's `credits.json` files.
+- `game/assets/emoji/`: color emoji sprites (72x72 PNG, one file per code point) from
+  [Twemoji](https://github.com/twitter/twemoji) by the Twitter/X team, CC BY 4.0 (see the folder's `credits.json`).
 - `game/lib/thirdparty/ljsocket/`: [luajitsocket](https://github.com/CapsAdmin/luajitsocket) by Elias Hogstvedt (CapsAdmin), MIT.
 - `game/lib/thirdparty/chui/`: [chui](https://github.com/jmiskovic/chui) by Josip Miskovic (jmiskovic), MIT (input made
   overridable and ported to the newer LÖVR vector API; changes marked `mesta:`).
