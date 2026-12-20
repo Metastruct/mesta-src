@@ -278,6 +278,145 @@ end
     pass:pop('state')
     return true
   end)
+
+  ---------------------------------------------------------------------------
+  -- client: uploading photos to the server (4.1). Take a photo with the camera weapon, or
+  -- !uploadphoto <file> / uploadphoto <file>, and it is hung in the world for everyone: the
+  -- client asks the server for a JWT over the game connection (photo_token_req -> photo_token),
+  -- then POSTs the image to the server's HTTP endpoint on a background thread (a slow upload
+  -- never freezes the frame). The server stores it content-addressed, spawns it as a photo prop
+  -- for the uploader and returns the url; the picture then shows up like any !photo.
+  ---------------------------------------------------------------------------
+  local con = require 'shared.convar'
+  local json = require 'lib.json'
+  local uploadVar = con.var({ name = 'cl_photoupload', default = 1, help = 'Photos taken with the camera weapon are uploaded to the server and hung in the world' })
+
+  local UPLOAD_THREAD = [[
+local okThread, threadModule = pcall(require, 'lovr.thread')
+local outbox = okThread and threadModule.getChannel('photo_up_out')
+-- a thread starts with only the default package paths: loading the filesystem registers the searchers
+-- that find the http plugin next to the executable
+pcall(require, 'lovr.filesystem')
+local okHttp, http = pcall(require, 'http')
+if not okThread then return end
+local inbox = threadModule.getChannel('photo_up_in')
+while true do
+  local job = inbox:pop(true)
+  if job == 'quit' then break end
+  -- job = endpoint .. '\n' .. jwt .. '\n' .. raw image bytes (the endpoint and jwt never contain a newline)
+  local nl1 = job:find('\n', 1, true)
+  local endpoint = job:sub(1, nl1 - 1)
+  local rest = job:sub(nl1 + 1)
+  local nl2 = rest:find('\n', 1, true)
+  local jwt = rest:sub(1, nl2 - 1)
+  local data = rest:sub(nl2 + 1)
+  local ok, status, body
+  if okHttp then
+    ok, status, body = pcall(http.request, endpoint, {
+      method = 'POST', data = data,
+      headers = { Authorization = 'Bearer ' .. jwt },
+    })
+  else
+    ok, status, body = false, nil, 'the http plugin is not available'
+  end
+  outbox:push(tostring(ok) .. '\n' .. tostring(status) .. '\n' .. tostring(body))
+end
+]]
+
+  local uploadThread
+  local upQueue = {}   -- { data =, path = } images waiting for a token
+  local upAsked = false -- a photo_token_req is in flight
+
+  local function ensureUploadThread()
+    if not uploadThread then
+      uploadThread = lovr.thread.newThread(UPLOAD_THREAD)
+      uploadThread:start()
+    end
+  end
+
+  -- read a local image file and queue it for upload; true if it was queued
+  function photos.uploadFile(path)
+    path = tostring(path or ''):gsub('^%s+', ''):gsub('%s+$', ''):gsub('^["\'](.-)["\']$', '%1')
+    if path == '' then con.print('uploadphoto: give a file path') return false end
+    local data = lovr.filesystem.read(path)
+    if not data then
+      con.print('uploadphoto: cannot read "' .. path .. '" (it must be under the game or save folder)')
+      return false
+    end
+    -- the server must know the photo_token_req string, i.e. support uploads; net.Start errors otherwise
+    local ok = pcall(function() net.Start('photo_token_req') net.SendToServer() end)
+    if not ok then
+      con.print('uploadphoto: the server does not support photo uploads')
+      return false
+    end
+    upAsked = true
+    upQueue[#upQueue + 1] = { data = data, path = path }
+    return true
+  end
+
+  net.Receive('photo_token', function()
+    local endpoint = net.ReadString()
+    local jwt = net.ReadString()
+    upAsked = false
+    ensureUploadThread()
+    local q = upQueue
+    upQueue = {}
+    for _, item in ipairs(q) do
+      lovr.thread.getChannel('photo_up_in'):push(endpoint .. '\n' .. jwt .. '\n' .. item.data)
+    end
+  end)
+
+  -- collect finished uploads once a frame
+  local function pumpUploads()
+    if not uploadThread then return end
+    local err = uploadThread:getError()
+    if err then
+      con.print('uploadphoto: upload thread failed: ' .. tostring(err))
+      uploadThread = nil
+      return
+    end
+    local msg = lovr.thread.getChannel('photo_up_out'):pop(false)
+    while msg do
+      local nl1 = msg:find('\n', 1, true)
+      local okS = msg:sub(1, nl1 - 1)
+      local rest = msg:sub(nl1 + 1)
+      local nl2 = rest:find('\n', 1, true)
+      local statusS = rest:sub(1, nl2 - 1)
+      local bodyS = rest:sub(nl2 + 1)
+      if okS == 'true' and tonumber(statusS) == 200 then
+        local okj, j = pcall(json.decode, bodyS)
+        if okj and type(j) == 'table' and j.ok then
+          con.print(('uploadphoto: %s (%s bytes) - it is a photo prop now, physics gun moves it, Remover/Z removes it')
+            :format(tostring(j.url), tostring(j.size)))
+        else
+          con.print('uploadphoto: unexpected server reply: ' .. bodyS)
+        end
+      else
+        con.print('uploadphoto: failed: ' .. bodyS)
+      end
+      msg = lovr.thread.getChannel('photo_up_out'):pop(false)
+    end
+  end
+  hook.Add('Think', 'photos_upload', function() pumpUploads() end)
+
+  con.cmd('uploadphoto', function(args, rest)
+    if rest == '' then con.print('usage: uploadphoto <path>') return end
+    photos.uploadFile(rest)
+  end, 'uploadphoto <path>: upload a local image file to the server and hang it in the world')
+
+  -- !uploadphoto <path> / .uploadphoto / /uploadphoto in chat (kept out of the global chat)
+  hook.Add('ChatSend', 'photos_upload', function(text)
+    local cmd, rest = text:match('^[!/%.](%a+)%s+(.*)$')
+    if cmd ~= 'uploadphoto' then return end
+    photos.uploadFile(rest)
+    return true
+  end)
+
+  -- the camera weapon saves its photo to screenshots/ (main.lua fires PhotoCaptured); upload it
+  hook.Add('PhotoCaptured', 'photos_upload', function(path, prefix)
+    if prefix ~= 'photo' or not uploadVar:bool() then return end
+    photos.uploadFile(path)
+  end)
 end
 
 return photos

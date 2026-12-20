@@ -3,6 +3,9 @@
 --   GET  /api/status   JSON: name, map, uptime, tick rate, players
 --   POST /api/rcon     JSON { "password": "...", "command": "..." } -> { "ok": true, "output": "..." }
 --                      same rcon_password and per-IP lockout as in-game rcon / lua_run
+--   POST /api/photo    JWT-signed photo upload (server/photo_store.lua): "Authorization: Bearer <jwt>",
+--                      raw image body -> { ok = true, url = "..." }; the photo is spawned for the uploader
+--   GET  /photos/<name>  serves an uploaded photo (content-addressed name, immutable cache)
 --   GET  /addons/..., /assets/...   game files, like nginx does on meta3 (FastDL fallback: client/fastdl.lua)
 -- Listens on sv_http_ip:sv_http_port (default 127.0.0.1:27018, 0 = off). On meta3 nginx owns TCP 27016, serves
 -- addons/ and assets/ itself and proxies everything else here (tools/deploy/nginx-mesta.conf). With
@@ -14,6 +17,7 @@ local json = require 'lib.json'
 local con = require 'shared.convar'
 local proto = require 'shared.proto'
 local vars = require 'shared.vars'
+local photo_store = require 'server.photo_store' -- JWT-signed photo uploads (4.1); loading it registers the net strings
 
 local http = { clients = {}, count = 0 }
 local sv
@@ -38,15 +42,16 @@ local function loadPage()
 end
 
 local STATUS_TEXT = { [200] = 'OK', [204] = 'No Content', [400] = 'Bad Request', [403] = 'Forbidden', [404] = 'Not Found',
-  [405] = 'Method Not Allowed', [413] = 'Payload Too Large', [415] = 'Unsupported Media Type', [500] = 'Internal Server Error' }
+  [405] = 'Method Not Allowed', [413] = 'Payload Too Large', [415] = 'Unsupported Media Type', [429] = 'Too Many Requests',
+  [500] = 'Internal Server Error' }
 
-local function response(code, ctype, body)
+local function response(code, ctype, body, cache)
   return table.concat({
     'HTTP/1.1 ', code, ' ', STATUS_TEXT[code] or 'OK', '\r\n',
     'Content-Type: ', ctype, '\r\n',
     'Content-Length: ', #body, '\r\n',
     'Connection: close\r\n',
-    'Cache-Control: no-store\r\n',
+    'Cache-Control: ', cache or 'no-store', '\r\n',
     'X-Content-Type-Options: nosniff\r\n',
     'X-Frame-Options: DENY\r\n',
     'Referrer-Policy: no-referrer\r\n',
@@ -146,6 +151,12 @@ local function handle(req)
   elseif path:match('^/addons/') or path:match('^/assets/') then
     if req.method ~= 'GET' and req.method ~= 'HEAD' then return response(405, 'text/plain', 'method not allowed\n') end
     return staticFile(path)
+  elseif path == '/api/photo' then
+    local code, ctype, body, cache = photo_store.handleUpload(req)
+    return response(code, ctype, body, cache)
+  elseif path:match('^/photos/') then
+    local code, ctype, body, cache = photo_store.handleGet(path:sub(#'/photos/' + 1))
+    return response(code, ctype, body, cache)
   elseif path == '/favicon.ico' then
     return response(204, 'text/plain', '')
   end
@@ -162,7 +173,11 @@ local function parse(c)
   local headers = {}
   for k, v in head:gmatch('\r\n([^:\r\n]+):%s*([^\r\n]*)') do headers[k:lower()] = v end
   local len = tonumber(headers['content-length'] or '0') or -1
-  if len < 0 or len > MAX_REQUEST then return { bad = true } end
+  -- photo uploads carry a whole image, so they get their own (larger) body cap; remember it on the connection
+  -- so the poll loop's buffer guard allows it too
+  local limit = MAX_REQUEST
+  if path:match('^/api/photo') then limit = photo_store.MAX_UPLOAD c.max = limit end
+  if len < 0 or len > limit then return { bad = true } end
   if #c.buf - (headEnd + 3) < len then return nil end
   local ip = c.ip
   if ip == '127.0.0.1' and trustProxy:bool() and headers['x-real-ip'] then ip = headers['x-real-ip']:match('^[%w%.:]+') or ip end
@@ -202,7 +217,7 @@ function http.poll()
       c:close()
     else
       c:settimeout(0)
-      local client = { sock = c, buf = '', start = now, ip = ip }
+      local client = { sock = c, buf = '', start = now, ip = ip, max = MAX_REQUEST }
       http.clients[client] = true
       http.count = http.count + 1
     end
@@ -216,7 +231,7 @@ function http.poll()
       local data, err, partial = c.sock:receive(READ_CHUNK)
       local chunk = data or partial
       if chunk and #chunk > 0 then c.buf = c.buf .. chunk end
-      if #c.buf > MAX_REQUEST + 8192 then
+      if #c.buf > (c.max or MAX_REQUEST) + 8192 then
         c.out, c.sent = response(413, 'text/plain', 'too large\n'), 0
       else
         local req = parse(c)
@@ -230,8 +245,8 @@ function http.poll()
             c.out = res
           end
           c.sent = 0
-        elseif data or (err and err ~= 'timeout') then
-          close(c) -- the client closed before sending a whole request
+        elseif err and err ~= 'timeout' then
+          close(c) -- the client closed (or errored) before sending a whole request; a timeout just means "no data yet"
         end
       end
     end

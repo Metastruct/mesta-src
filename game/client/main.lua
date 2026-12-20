@@ -252,6 +252,7 @@ local function savePass(texture, prefix)
   lovr.filesystem.write(name, image:encode())
   view.lastScreenshot = lovr.filesystem.getSaveDirectory() .. '/' .. name
   con.print('saved ' .. view.lastScreenshot)
+  hook.Run('PhotoCaptured', name, prefix) -- addons (photos) can react to a freshly captured photo
 end
 
 -- render the world into an offscreen texture (camera weapon photos / screenshots)
