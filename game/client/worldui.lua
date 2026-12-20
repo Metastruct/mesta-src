@@ -11,6 +11,8 @@
 -- A pinned screen (pinned = true, follow = function(pose) ... return width end) is moved by follow every frame (it sets
 -- the pose matrix and returns the width in meters, or nil to hide it this frame), takes no clicks and stays open
 -- through closeAll: the VR wrist chat.
+-- An unpinned screen closes itself when you walk farther than cl_menu_close_dist away from it (it is placed once
+-- in the world where you opened it and stays there); pinned screens follow you instead.
 local ui = require 'client.ui'
 local input = require 'client.input'
 local cl = require 'client.game'
@@ -22,6 +24,17 @@ local view -- set by worldui.init (client.view requires this module's users)
 local DIST_DESKTOP, DIST_VR = 0.6, 0.9 -- meters in front of the eyes
 local WIDTH_VR = 1.0                   -- a VR panel's width in meters
 local FILL = 0.82                      -- a desktop panel covers this much of the view's width
+local closeDist = con.var({ name = 'cl_menu_close_dist', default = 2, min = 0.5, max = 100,
+  help = 'An open world menu (main menu, scoreboard, ...) closes itself when you are farther than this, meters' })
+
+local function tooFar(s)
+  local c = view.cam
+  if not c then return false end
+  local x, y, z = s.pose:getPosition()
+  local dx, dy, dz = x - c[1], y - c[2], z - c[3]
+  local d = closeDist:num()
+  return dx * dx + dy * dy + dz * dz > d * d
+end
 
 function worldui.init(v) view = v end
 
@@ -134,11 +147,13 @@ function worldui.update(dt)
   for _, s in pairs(worldui.screens) do
     if s.open then
       place(s)
-      if ox and s.placed and not s.pinned then
-        local x, y, t = hit(s, ox, oy, oz, dx, dy, dz)
-        if x and (not bestT or t < bestT) then best, bestT = s, t s.mx, s.my = x, y end
-        worldui.hoverDistance = bestT
-      end
+      -- walk away from an open menu and it closes itself (pinned screens follow you instead)
+      if not s.pinned and s.placed and tooFar(s) then worldui.close(s) end
+    end
+    if s.open and ox and s.placed and not s.pinned then
+      local x, y, t = hit(s, ox, oy, oz, dx, dy, dz)
+      if x and (not bestT or t < bestT) then best, bestT = s, t s.mx, s.my = x, y end
+      worldui.hoverDistance = bestT
     end
   end
   for _, s in pairs(worldui.screens) do if s ~= best then s.mx, s.my = nil, nil end end
