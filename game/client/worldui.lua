@@ -10,7 +10,8 @@
 --   worldui.open(s) / worldui.close(s) / worldui.toggle(s) / worldui.closeAll()
 -- A pinned screen (pinned = true, follow = function(pose) ... return width end) is moved by follow every frame (it sets
 -- the pose matrix and returns the width in meters, or nil to hide it this frame), takes no clicks and stays open
--- through closeAll: the VR wrist chat.
+-- through closeAll: the VR wrist chat. An attached screen (attached = true) is also moved by follow, but keeps its
+-- clicks and survives closeAll and walk-away: the mediaplayer addon's control bar, hung under its prop.
 -- An unpinned screen closes itself when you walk farther than cl_menu_close_dist away from it (it is placed once
 -- in the world where you opened it and stays there); pinned screens follow you instead.
 local ui = require 'client.ui'
@@ -43,7 +44,7 @@ function worldui.new(name, opts)
     name = name, w = opts.w or 1400, h = opts.h or 860, draw = opts.draw, click = opts.click,
     scroll = opts.scroll, -- function(pixels): the VR right stick's up/down while pointing at the panel
     onOpen = opts.onOpen, onClose = opts.onClose, open = false, pose = lovr.math.newMat4(), placed = false, width = WIDTH_VR,
-    pinned = opts.pinned, follow = opts.follow,
+    pinned = opts.pinned, attached = opts.attached, follow = opts.follow,
   }
   worldui.screens[name] = s
   return s
@@ -69,7 +70,7 @@ function worldui.toggle(s) if s.open then worldui.close(s) else worldui.open(s) 
 
 function worldui.closeAll()
   local any = false
-  for _, s in pairs(worldui.screens) do if s.open and not s.pinned then worldui.close(s) any = true end end
+  for _, s in pairs(worldui.screens) do if s.open and not s.pinned and not s.attached then worldui.close(s) any = true end end
   return any
 end
 
@@ -147,10 +148,10 @@ function worldui.update(dt)
   for _, s in pairs(worldui.screens) do
     if s.open then
       place(s)
-      -- walk away from an open menu and it closes itself (pinned screens follow you instead)
-      if not s.pinned and s.placed and tooFar(s) then worldui.close(s) end
+      -- walk away from an open menu and it closes itself (pinned and attached screens follow you / stay)
+      if not s.pinned and not s.attached and s.placed and tooFar(s) then worldui.close(s) end
     end
-    if s.open and ox and s.placed and not s.pinned then
+    if s.open and ox and s.placed and (s.attached or not s.pinned) then
       local x, y, t = hit(s, ox, oy, oz, dx, dy, dz)
       if x and (not bestT or t < bestT) then best, bestT = s, t s.mx, s.my = x, y end
       worldui.hoverDistance = bestT

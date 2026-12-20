@@ -283,21 +283,24 @@ local function rasterFrame(dd, w, h)
   end
   for li = 0, dd.CmdLists.Size - 1 do
     local l = dd.CmdLists.Data[li]
-    local V = ffi.cast('ImDrawVert*', l.VtxBuffer.Data)
-    local I = ffi.cast('const uint16_t*', l.IdxBuffer.Data)
-    for ci = 0, l.CmdBuffer.Size - 1 do
-      local cmd = l.CmdBuffer.Data[ci]
-      local clip = cmd.ClipRect
-      local x0 = math.max(0, math.floor(clip.x))
-      local y0 = math.max(0, math.floor(clip.y))
-      local x1 = math.min(w, math.ceil(clip.z))
-      local y1 = math.min(h, math.ceil(clip.w))
-      if x1 > x0 and y1 > y0 and IDX_COUNT_FIELD then
-        local count = cmd[IDX_COUNT_FIELD]
-        local off = cmd.IdxOffset
-        for t = 0, count - 1 do
-          tri(V, I[off + t * 3], I[off + t * 3 + 1], I[off + t * 3 + 2],
-            x0, y0, x1, y1, atlas, aw, ah, buf, w, h)
+    -- a list can carry draw commands before its vertex/index buffers exist (first frames): skip empty ones
+    if l.VtxBuffer.Size > 0 and l.IdxBuffer.Size > 0 then
+      local V = ffi.cast('ImDrawVert*', l.VtxBuffer.Data)
+      local I = ffi.cast('const uint16_t*', l.IdxBuffer.Data)
+      for ci = 0, l.CmdBuffer.Size - 1 do
+        local cmd = l.CmdBuffer.Data[ci]
+        local clip = cmd.ClipRect
+        local x0 = math.max(0, math.floor(clip.x))
+        local y0 = math.max(0, math.floor(clip.y))
+        local x1 = math.min(w, math.ceil(clip.z))
+        local y1 = math.min(h, math.ceil(clip.w))
+        if x1 > x0 and y1 > y0 and IDX_COUNT_FIELD then
+          local count = cmd[IDX_COUNT_FIELD]
+          local off = cmd.IdxOffset
+          for t = 0, count - 1 do
+            tri(V, I[off + t * 3], I[off + t * 3 + 1], I[off + t * 3 + 2],
+              x0, y0, x1, y1, atlas, aw, ah, buf, w, h)
+          end
         end
       end
     end
@@ -316,9 +319,11 @@ hook.Add('PostDrawOpaque', 'imgui_world', function(pass)
     if dd == nil or tostring(dd):sub(-4) == 'NULL' or dd.CmdLists.Size == 0 then return end
     rasterFrame(dd, w, h)
   end)
-  if imgui.err and imgui.err ~= true and not imgui.errPrinted then
-    imgui.errPrinted = true
-    print('imgui: drawdata error: ' .. tostring(imgui.err))
+  if imgui.err and imgui.err ~= true then
+    imgui.errCount = (imgui.errCount or 0) + 1
+    if imgui.errCount == 1 or imgui.errCount % 600 == 0 then -- once, then a trickle: is it once-per-run or every frame?
+      print(('imgui: drawdata error x%d: %s'):format(imgui.errCount, tostring(imgui.err)))
+    end
   end
   RT.tex:setPixels(RT.img)
   -- the frame buffer becomes a world-space panel in front of the player

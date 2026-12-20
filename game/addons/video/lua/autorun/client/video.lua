@@ -8,6 +8,12 @@
 -- Think that finds a whole frame uploads it. (Windows has no fcntl, so reads block there - the old
 -- io.popen behaviour; the game still runs, video updates at its own pace.)
 --
+-- Instances: video.create(opts) starts one stream and any number can run at once; the mediaplayer
+-- addon binds instances to world props (posFn places the audio, drawn = the prop draws the video).
+-- video.play/stop and the `video` console/chat command remain the single local video in front of
+-- your eyes. video.seek(rec, t) restarts the pipe from t seconds (-ss input seeking); video.probe
+-- asks ffprobe (on a thread) for a stream's duration, for progress bars.
+--
 -- Commands: video <src|off>  (console), !video <src> (chat, local only - it does not go to the server).
 -- convars: cl_video_width (world width in meters), cl_video_w/h (decode resolution), cl_video_fps,
 -- cl_video_audio (0 disables the audio pipe).
@@ -18,7 +24,7 @@ local view = require 'client.view'
 local input = require 'client.input'
 local ffi = require 'ffi'
 
-local video = { playing = nil }
+local video = { playing = nil, instances = {}, nextId = 0 }
 _G.video = video
 
 local widthVar = con.var({ name = 'cl_video_width', default = 4, flags = { archive = true },
@@ -88,143 +94,277 @@ end
 
 local DEFAULT_SRC = 'https://archive.org/download/BigBuckBunny/big_buck_bunny_480p_h264.mov'
 
-function video.stop()
-  local p = video.playing
-  if not p then return end
-  video.playing = nil
-  for _, pipe in ipairs({ p.vpipe, p.apipe }) do
+-- the two ffmpeg commands a record plays: -ss (when seeking) goes before -i, so it seeks the input
+local function videoCmd(rec)
+  return ('ffmpeg -nostdin %s-re -stream_loop -1 -i %s -an -f rawvideo -pix_fmt rgba -s %dx%d -r %d - %s')
+    :format(rec.offset > 0 and ('-ss ' .. rec.offset .. ' ') or '', q(rec.src), rec.W, rec.H, rec.fps, nul)
+end
+local function audioCmd(rec)
+  return ('ffmpeg -nostdin %s-re -stream_loop -1 -i %s -vn -f s16le -ac 2 -ar 48000 - %s')
+    :format(rec.offset > 0 and ('-ss ' .. rec.offset .. ' ') or '', q(rec.src), nul)
+end
+
+local function closePipes(rec)
+  for _, pipe in ipairs({ rec.vpipe, rec.apipe }) do
     if pipe then
       if pipe.blocking then pcall(function() pipe.file:close() end)
       else pcall(ffi.C.pclose, pipe.file) end
     end
   end
-  if p.src then pcall(function() p.src:stop() end) end
-  print(('video: stopped (%d frames)'):format(p.frames))
+  rec.vpipe, rec.apipe = nil, nil
 end
 
+-- (re)open the pipes after a seek or a failed start; marks the record failed when ffmpeg will not run
+function video.openPipes(rec)
+  closePipes(rec)
+  rec.vpipe = openPipe(videoCmd(rec))
+  if not rec.vpipe then
+    rec.failed = 'could not start ffmpeg - is it installed and on PATH?'
+    print('video: ' .. rec.failed)
+    video.destroy(rec)
+    return false
+  end
+  rec.failed = nil
+  if rec.audioOn then
+    rec.apipe = openPipe(audioCmd(rec))
+    if not rec.apipe then
+      rec.audioOn = false -- the video alone still plays
+      print('video: could not start the audio pipe; playing muted')
+    end
+  end
+  return true
+end
+
+-- start one stream. opts: src, x/y/z/yaw (screen placement, local videos), w (world width in meters),
+-- audio (bool), drawn (true: someone else draws rec.tex - the mediaplayer addon does, on a prop),
+-- posFn (function(rec) -> x, y, z: moves rec's audio source every frame), onEof (function(rec)).
+function video.create(opts)
+  opts = opts or {}
+  video.nextId = video.nextId + 1
+  local W, H = decWVar:num(), decHVar:num()
+  local rec = {
+    id = video.nextId, src = (opts.src and opts.src ~= '' and opts.src or DEFAULT_SRC),
+    W = W, H = H, fps = math.max(1, fpsVar:num()),
+    frameBytes = W * H * 4,
+    tex = lovr.graphics.newTexture(W, H, { usage = { 'transfer', 'sample' } }),
+    img = lovr.data.newImage(W, H, 'rgba8'),
+    vbuf = ffi.new('uint8_t[?]', W * H * 4),
+    vhave = 0, vpipe = nil,
+    audioOn = opts.audio ~= false,
+    abuf = nil, ahave = 0, chunkBytes = 0, stream = nil, src2 = nil,
+    x = opts.x, y = opts.y, z = opts.z, yaw = opts.yaw or 0,
+    w = opts.w or widthVar:num(),
+    offset = 0, frames = 0, t0 = lovr.timer.getTime(),
+    posFn = opts.posFn, onEof = opts.onEof, drawn = opts.drawn,
+  }
+  rec.h = rec.w * H / W
+  rec.ptr = rec.img:getPointer()
+  if rec.audioOn then
+    rec.chunkBytes = 4800 * 4 -- 100 ms of s16 stereo
+    rec.abuf = ffi.new('uint8_t[?]', rec.chunkBytes)
+    rec.stream = lovr.data.newAudioStream(48000, 'i16', 2, 48000) -- 1 s buffer
+    rec.src2 = lovr.audio.newSource(rec.stream, { spatial = true })
+    local sounds = require 'client.sounds'
+    sounds.spatialize(rec.src2, 8, 0.25)
+    if rec.x then rec.src2:setPosition(rec.x, rec.y, rec.z) end
+    rec.src2:play()
+  end
+  video.instances[rec.id] = rec
+  print(('video: playing %s at %dx%d %d fps'):format(rec.src, W, H, rec.fps))
+  video.openPipes(rec)
+  return rec
+end
+
+function video.destroy(rec)
+  if not rec or rec.destroyed then return end
+  rec.destroyed = true
+  if video.instances[rec.id] == rec then video.instances[rec.id] = nil end
+  if video.playing == rec then video.playing = nil end
+  closePipes(rec)
+  if rec.src2 then pcall(function() rec.src2:stop() end) end
+end
+
+-- restart the stream from t seconds in (input seeking: keyframe-accurate, fast on urls too)
+function video.seek(rec, t)
+  if not rec or rec.destroyed then return end
+  rec.offset = math.max(0, t or 0)
+  rec.frames, rec.vhave, rec.ahave = 0, 0, 0
+  rec.t0 = lovr.timer.getTime()
+  video.openPipes(rec)
+end
+
+-- seconds of playback decoded so far (includes the -ss offset a seek started from)
+function video.elapsed(rec)
+  if not rec then return 0 end
+  return rec.offset + rec.frames / rec.fps
+end
+
+-- the single local video (console `video`, chat !video): a screen in front of your eyes
 function video.play(src)
   video.stop()
   src = (src and src ~= '' and src or DEFAULT_SRC)
-
-  local W, H = decWVar:num(), decHVar:num()
-  local fps = math.max(1, fpsVar:num())
-  local frameBytes = W * H * 4
-  local audioOn = audioVar:bool()
-  local chunkBytes = audioOn and (4800 * 4) or 0 -- 100 ms of s16 stereo
-
-  local tex = lovr.graphics.newTexture(W, H, { usage = { 'transfer', 'sample' } })
-  local img = lovr.data.newImage(W, H, 'rgba8')
-  local ptr = img:getPointer()
-
-  local vpipe = openPipe(('ffmpeg -nostdin -re -stream_loop -1 -i %s -an -f rawvideo -pix_fmt rgba -s %dx%d -r %d - %s')
-    :format(q(src), W, H, fps, nul))
-  if not vpipe then
-    print('video: could not start ffmpeg - is it installed and on PATH?')
-    return
-  end
-  local vbuf = ffi.new('uint8_t[?]', frameBytes)
-
-  local apipe, stream, src2, abuf
-  if audioOn then
-    apipe = openPipe(('ffmpeg -nostdin -re -stream_loop -1 -i %s -vn -f s16le -ac 2 -ar 48000 - %s'):format(q(src), nul))
-    if apipe then
-      stream = lovr.data.newAudioStream(48000, 'i16', 2, 48000) -- 1 s buffer
-      src2 = lovr.audio.newSource(stream, { spatial = true })
-      abuf = ffi.new('uint8_t[?]', chunkBytes)
-    end
-  end
-
-  -- the screen goes up in front of the eye, facing the player
+  local w = widthVar:num()
   local ex, ey, ez = view.eye()
   local yaw = input.yaw
   local dx, _, dz = util.viewDir(yaw, 0)
-  local w = widthVar:num()
   local dist = math.max(2.5, w * 1.2)
-  local p = {
-    src = src, tex = tex, img = img, ptr = ptr, frameBytes = frameBytes,
-    vpipe = vpipe, vbuf = vbuf, vhave = 0,
-    apipe = apipe, abuf = abuf, ahave = 0, chunkBytes = chunkBytes,
-    stream = stream, src2 = src2,
-    x = ex + dx * dist, y = ey, z = ez + dz * dist, yaw = yaw,
-    w = w, h = w * H / W,
-    t0 = lovr.timer.getTime(), frames = 0,
-  }
-  video.playing = p
-  if src2 then
-    local sounds = require 'client.sounds'
-    sounds.spatialize(src2, 8, 0.25)
-    src2:setPosition(p.x, p.y, p.z)
-    src2:play()
+  local rec = video.create({ src = src, x = ex + dx * dist, y = ey, z = ez + dz * dist, yaw = yaw })
+  video.playing = rec
+  return rec
+end
+
+function video.stop()
+  local rec = video.playing
+  if not rec then return end
+  video.playing = nil
+  video.destroy(rec)
+end
+
+---------------------------------------------------------------------------
+-- duration probing: ffprobe on a background thread (a slow url must not freeze the frame).
+-- video.probe(src, cb): cb(duration in seconds or nil) once, pumped from a Think.
+---------------------------------------------------------------------------
+local PROBE_THREAD = [[
+-- a thread starts with only the default package paths: requiring lovr.thread is what makes the
+-- channel API reachable here (the photos addon's fetch thread does the same)
+local okThread, threadModule = pcall(require, 'lovr.thread')
+if not okThread then return end
+local outbox = threadModule.getChannel('video_probe_out')
+local inbox = threadModule.getChannel('video_probe_in')
+while true do
+  local cmd = inbox:pop(true)
+  if cmd == 'quit' then break end
+  local ok, res = pcall(function()
+    local f = io.popen(cmd)
+    if not f then return '' end
+    local s = f:read('*a') or ''
+    f:close()
+    return s
+  end)
+  outbox:push(ok and tostring(res) or '')
+end
+]]
+
+local probeThread
+local probeQueue = {}
+
+function video.probe(src, cb)
+  if not cb then return end
+  probeQueue[#probeQueue + 1] = cb
+  if not probeThread then
+    local ok = pcall(function()
+      probeThread = lovr.thread.newThread(PROBE_THREAD)
+      probeThread:start()
+    end)
+    if not ok then probeThread = nil probeQueue = {} cb(nil) return end
   end
-  print(('video: playing %s at %dx%d %d fps'):format(src, W, H, fps))
+  local cmd = ('ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 %s %s')
+    :format(q(src), nul)
+  lovr.thread.getChannel('video_probe_in'):push(cmd)
+end
+
+local function pumpProbes()
+  if not probeThread then return end
+  local err = probeThread:getError()
+  if err then
+    print('video: probe thread failed: ' .. tostring(err))
+    probeThread = nil
+    probeQueue = {}
+    return
+  end
+  local res = lovr.thread.getChannel('video_probe_out'):pop(false)
+  while res do
+    local cb = table.remove(probeQueue, 1)
+    if cb then cb(tonumber(res:match('^%s*([%d%.]+)'))) end -- nil when ffprobe finds no duration
+    res = lovr.thread.getChannel('video_probe_out'):pop(false)
+  end
 end
 
 hook.Add('Think', 'video', function()
-  local p = video.playing
-  if not p then return end
+  pumpProbes()
+  local list = {}
+  for _, rec in pairs(video.instances) do list[#list + 1] = rec end
+  for _, rec in ipairs(list) do
+    if rec.destroyed then goto continue end
 
-  -- video: top the staging buffer up to a whole frame, then upload it
-  local eof = false
-  while p.vhave < p.frameBytes do
-    local n = pipeRead(p.vpipe, p.vbuf, p.vhave, p.frameBytes)
-    if n > 0 then
-      p.vhave = p.vhave + n
-    elseif n == 0 then
-      eof = true
-      break
-    else
-      break -- would block: try again next Think
-    end
-  end
-  if p.vhave >= p.frameBytes then
-    ffi.copy(p.ptr, p.vbuf, p.frameBytes)
-    p.tex:setPixels(p.img)
-    p.vhave = 0
-    p.frames = p.frames + 1
-  end
-
-  -- audio: same, in 100 ms chunks; the stream clamps to its capacity (a full buffer drops, rare)
-  if p.apipe and p.stream then
-    while p.ahave < p.chunkBytes do
-      local n = pipeRead(p.apipe, p.abuf, p.ahave, p.chunkBytes)
-      if n > 0 then
-        p.ahave = p.ahave + n
-      else
-        break
+    -- video: top the staging buffer up to a whole frame, then upload it
+    local eof = false
+    if rec.vpipe then
+      while rec.vhave < rec.frameBytes do
+        local n = pipeRead(rec.vpipe, rec.vbuf, rec.vhave, rec.frameBytes)
+        if n > 0 then
+          rec.vhave = rec.vhave + n
+        elseif n == 0 then
+          eof = true
+          break
+        else
+          break -- would block: try again next Think
+        end
+      end
+      if rec.vhave >= rec.frameBytes then
+        ffi.copy(rec.ptr, rec.vbuf, rec.frameBytes)
+        rec.tex:setPixels(rec.img)
+        rec.vhave = 0
+        rec.frames = rec.frames + 1
       end
     end
-    if p.ahave >= p.chunkBytes then
-      p.stream:write(lovr.data.newBlob(ffi.string(p.abuf, p.chunkBytes)))
-      p.ahave = 0
-    end
-  end
 
-  if eof then
-    local name = p.src
-    video.stop()
-    print('video: stream ended (' .. tostring(name) .. ')')
+    -- audio: same, in 100 ms chunks; the stream clamps to its capacity (a full buffer drops, rare)
+    if rec.apipe and rec.stream then
+      while rec.ahave < rec.chunkBytes do
+        local n = pipeRead(rec.apipe, rec.abuf, rec.ahave, rec.chunkBytes)
+        if n > 0 then
+          rec.ahave = rec.ahave + n
+        else
+          break
+        end
+      end
+      if rec.ahave >= rec.chunkBytes then
+        rec.stream:write(lovr.data.newBlob(ffi.string(rec.abuf, rec.chunkBytes)))
+        rec.ahave = 0
+      end
+    end
+
+    if rec.posFn then
+      local x, y, z = rec.posFn(rec)
+      if x then
+        rec.x, rec.y, rec.z = x, y, z
+        if rec.src2 then rec.src2:setPosition(x, y, z) end
+      end
+    end
+
+    if eof then
+      local src, onEof = rec.src, rec.onEof
+      video.destroy(rec)
+      print('video: stream ended (' .. tostring(src) .. ')')
+      if onEof then onEof(rec) end
+    end
+    ::continue::
   end
 end)
 
--- the screen: back to back so it reads from either side (the photos pattern), unlit, into mirrors too
-local function drawVideo(pass)
-  local p = video.playing
-  if not p then return end
-  pass:push('state')
-  pass:setShader() -- unlit: the video shows itself
-  pass:setMaterial(p.tex)
-  pass:setColor(1, 1, 1)
-  pass:setFaceCull('none')
-  for side = 0, 1 do
-    pass:plane(mat4():translate(p.x, p.y, p.z):rotate(p.yaw + side * math.pi, 0, 1, 0)
-      :scale(p.w, p.h, 1))
+-- the screens: back to back so they read from either side (the photos pattern), unlit, into mirrors too.
+-- Records flagged drawn are somebody else's to draw (the mediaplayer addon draws them on props).
+local function drawVideos(pass)
+  for _, rec in pairs(video.instances) do
+    if not rec.drawn and rec.x then
+      pass:push('state')
+      pass:setShader() -- unlit: the video shows itself
+      pass:setMaterial(rec.tex)
+      pass:setColor(1, 1, 1)
+      pass:setFaceCull('none')
+      for side = 0, 1 do
+        pass:plane(mat4():translate(rec.x, rec.y, rec.z):rotate(rec.yaw + side * math.pi, 0, 1, 0)
+          :scale(rec.w, rec.h, 1))
+      end
+      pass:setMaterial()
+      pass:setColor(1, 1, 1)
+      pass:pop('state')
+    end
   end
-  pass:setMaterial()
-  pass:setColor(1, 1, 1)
-  pass:pop('state')
 end
-hook.Add('PostDrawOpaque', 'video', drawVideo)
-hook.Add('DrawReflectedEffects', 'video', drawVideo)
+hook.Add('PostDrawOpaque', 'video', drawVideos)
+hook.Add('DrawReflectedEffects', 'video', drawVideos)
 
 con.cmd('video', function(args, rest)
   rest = rest:match('^%s*(.-)%s*$')
