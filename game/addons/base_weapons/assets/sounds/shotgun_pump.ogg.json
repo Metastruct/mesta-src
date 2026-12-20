@@ -1,0 +1,11 @@
+{
+  "title": "shotgun_pump.ogg (synthesized)",
+  "author": "mesta project (synthesized by tools/gen_weap_sounds.py)",
+  "source_url": "https://github.com/Metastruct/mesta-src",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "files": [
+    "shotgun_pump.ogg"
+  ],
+  "notes": "Pump cycle: two mechanical clacks (amplitude-modulated noise bursts with a metallic ring), synthesized from noise and sine waves (no samples). OGG Vorbis q5."
+}

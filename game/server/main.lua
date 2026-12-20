@@ -622,14 +622,10 @@ function sv.trace(p, cmd, range)
   return hit
 end
 
-local function fire(p, cmd, w)
-  local s = p.state
-  local ox, oy, oz = pm.aimOrigin(s, cmd)
-  local spread = w.spread or 0
-  local yaw = cmd.yaw + (lovr.math.random() - .5) * spread * 2
-  local pitch = cmd.pitch + (lovr.math.random() - .5) * spread * 2
-  local dx, dy, dz = util.viewDir(yaw, pitch)
-  local range = w.range or 200
+-- One hitscan of a shot: world + players (lag-compensated rewind), damage / impulse, EV_SHOT
+-- broadcast. A scattergun (w.pellets) calls this once per pellet with its own spread; the viewTick
+-- rewind is computed once per trigger pull in fire() below.
+local function fireShot(p, w, ox, oy, oz, dx, dy, dz, range, viewTick)
 
   -- world + props
   local ex, ey, ez = ox + dx * range, oy + dy * range, oz + dz * range
@@ -641,11 +637,6 @@ local function fire(p, cmd, w)
   end
 
   -- players, rewound to what the shooter saw
-  local viewTick = sv.tick
-  if lagcomp:bool() and cmd.viewTick and cmd.viewTick > 0 then
-    local minTick = sv.tick - maxunlag:num() * vars.tickrate:num()
-    viewTick = util.clamp(cmd.viewTick, minTick, sv.tick)
-  end
   local hitPlayer
   for _, o in pairs(sv.players) do
     if o ~= p and o.ready and not o.state.dead then
@@ -680,6 +671,26 @@ local function fire(p, cmd, w)
   local tx, ty, tz = ox + dx * hitDist, oy + dy * hitDist, oz + dz * hitDist
   broadcast(W:reset():u8(proto.S_EVENT):u8(proto.EV_SHOT):u16(p.id)
     :f32(ox):f32(oy):f32(oz):f32(tx):f32(ty):f32(tz):u8(kind):tostring(), proto.CH_RELIABLE)
+end
+
+local function fire(p, cmd, w)
+  local s = p.state
+  local ox, oy, oz = pm.aimOrigin(s, cmd)
+  local spread = w.spread or 0
+  local range = w.range or 200
+  -- rewind to what the shooter saw, for hit compensation
+  local viewTick = sv.tick
+  if lagcomp:bool() and cmd.viewTick and cmd.viewTick > 0 then
+    local minTick = sv.tick - maxunlag:num() * vars.tickrate:num()
+    viewTick = util.clamp(cmd.viewTick, minTick, sv.tick)
+  end
+  local pellets = w.pellets or 1
+  for _ = 1, pellets do
+    local yaw = cmd.yaw + (lovr.math.random() - .5) * spread * 2
+    local pitch = cmd.pitch + (lovr.math.random() - .5) * spread * 2
+    local dx, dy, dz = util.viewDir(yaw, pitch)
+    fireShot(p, w, ox, oy, oz, dx, dy, dz, range, viewTick)
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -1197,6 +1208,17 @@ con.cmd('slay', function(args)
 end, 'slay <id|name>')
 
 con.cmd('resetprops', function() spawnProps() end, 'Respawn physics props')
+con.cmd('shot_test', function(args)
+  -- debug: fire one trigger pull of a weapon from the first ready player's aim
+  local w = weapons.byName[args[1] or 'shotgun']
+  if not w then return con.print('shot_test: no weapon ' .. tostring(args[1])) end
+  local p
+  for _, o in pairs(sv.players) do if o.ready and not o.bot then p = o break end end
+  if not p then return con.print('shot_test: no player') end
+  fire(p, { yaw = p.yaw, pitch = p.pitch, viewTick = 0 }, w)
+  con.print('shot_test: fired ' .. w.name .. ' (' .. tostring(w.pellets or 1) .. ' pellets) from ' .. p.name
+    .. ', aim ' .. tostring(p.yaw) .. '/' .. tostring(p.pitch))
+end, 'Fire a weapon once from the first player (debug)')
 
 con.cmd('quit', function() lovr.event.quit(0) end, 'Stop the server')
 con.cmds.exit = con.cmds.quit

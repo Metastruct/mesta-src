@@ -4,6 +4,7 @@
 -- Definition fields:
 --   name, print, slot, pos, holdtype ('normal' | 'pistol' | 'camera')
 --   damage, delay, range, spread, automatic   hitscan firing (server authoritative) when damage is set
+--   pellets                                     hits per trigger pull (scattergun); each gets its own spread
 --   holddelay                                 semi-automatic: keep firing every holddelay s while held
 --   shootsound                                sound file for each shot (default: the built-in synthesized shot)
 --   shootpitch                                { min, max }: random pitch for each shot
