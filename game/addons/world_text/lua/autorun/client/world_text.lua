@@ -10,6 +10,7 @@
 
 local cl = require 'client.game'
 local input = require 'client.input'
+local worldtext = require 'client.worldtext'
 
 local enabled = con.var({ name = 'cl_worldtext', default = 1, flags = { archive = true }, help = 'Show in-game 3D text signs' })
 
@@ -50,8 +51,9 @@ local function drawSign(pass, font, sign, fade)
   pass:setFont(font)
   local yTop = sign.y + totalH / 2
   for _, line in ipairs(sign.lines) do
-    -- line.scale is the line height in meters; client/ui.lua sets the shared default font to 1 unit per pixel
-    pass:text(line.text, sign.x, yTop - line.scale / 2, sign.z, line.scale / font:getHeight(), rot, 0, 'center', 'middle')
+    -- line.scale is the line height in meters; world-space pass:text draws nothing in this LÖVR
+    -- build, so client/worldtext renders the line offscreen and draws it as a world quad
+    worldtext.draw(pass, line.text, sign.x, yTop - line.scale / 2, sign.z, line.scale, sign.yaw, 1, 1, 1, fade)
     yTop = yTop - line.scale
   end
 end
