@@ -1078,6 +1078,11 @@ local function simulate(dt)
 
       local s = p.state
       if p.collider then
+        -- while riding, the rider's capsule gets the 'rider' tag, which ignores props: a kinematic
+        -- capsule sitting inside the ridden hull shoves it around (Jolt kinematic-vs-dynamic contacts),
+        -- which is what sank mounted planes. Walkers keep the normal 'player' physics (bulldozing crates).
+        local rideTag = (p.plane or p.vehicle) and 'rider' or 'player'
+        if p.collider:getTag() ~= rideTag then p.collider:setTag(rideTag) end
         if s.dead or s.noclip then
           p.collider:setPosition(0, -1000 - p.id * 3, 0)
         else

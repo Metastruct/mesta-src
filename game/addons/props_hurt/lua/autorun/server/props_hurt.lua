@@ -21,7 +21,7 @@ hook.Add('Tick', 'props_hurt', function()
         for _, p in pairs(SV.players) do
           local s = p.state
           -- the driver of this prop is not hurt by it (their own car); everyone else is
-          if not s.dead and not (p.vehicle and p.vehicle.pr == pr) then
+          if not s.dead and not (p.vehicle and p.vehicle.pr == pr) and not (p.plane and p.plane.pr == pr) then
             local dx, dy, dz = s.x - x, s.y + 0.9 - y, s.z - z
             if dx * dx + dy * dy + dz * dz < reach * reach then
               hit = true
