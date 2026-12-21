@@ -129,6 +129,7 @@ function sv.spawnProp(kind, size, x, y, z, opts)
     c:setMass(20 * size ^ 3 + 2)
   end
   c:setTag('prop')
+  c:setContinuous(true) -- fast props (thrown, shot, flung) don't pass through the thin ground mesh
   c:setFriction(0.8)
   c:setRestitution(0.2)
   c:setLinearDamping(0.05)
@@ -1143,6 +1144,21 @@ local function simulate(dt)
   for i = #sv.props, 1, -1 do
     local pr = sv.props[i]
     local x, y, z = pr.collider:getPosition()
+    -- pushed under the ground: the level is one thin triangle mesh, so a prop squeezed past its surface (pushed by
+    -- a player, held into it, stacked on) ends up underneath and falls. A prop with no ground below it but ground
+    -- above goes back on top (a prop inside the house has its floor below, so it's never moved).
+    -- Each prop is checked about 3 times a second.
+    if (sv.tick + i) % 20 == 0 and y > -60 and not pr.heldBy and not pr.ghost and not pr.frozen
+      and pr.collider:isAwake() and not sv.world:raycast(x, y, z, x, y - 300, z, 'world') then
+      local gy = level.groundAt(sv.world, x, z)
+      if gy and gy > y then
+        local up = (pr.size or 1) * 0.6 + 0.05
+        local vx, _, vz = pr.collider:getLinearVelocity()
+        pr.collider:setPosition(x, gy + up, z)
+        pr.collider:setLinearVelocity(vx * 0.5, 0, vz * 0.5)
+        y = gy + up
+      end
+    end
     if y < -60 then
       if not pr.spawn then
         sv.removeProp(pr)
