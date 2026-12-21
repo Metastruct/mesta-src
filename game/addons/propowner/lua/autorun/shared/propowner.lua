@@ -9,12 +9,16 @@
 --     if viewmodel and propowner then propowner.drawHud(pass, m, RANGE, r, g, b) end
 --   end
 -- Client: propowner.ownerOf(prop or prop id) -> owner player id, or nil for the world's props;
---         propowner.aimed(range) -> the prop your aim ray (or your physics-gun grab) is on, within range.
+--         propowner.aimed(range) -> the prop your aim ray (or your physics-gun grab) is on within range, and how far
+--         it is from the aim's origin (one raycast a frame, cached). The tag hides while a menu panel (worldui) is
+--         hovered closer than the prop.
 --
 -- Net: propowner (server -> clients) u8 full (1: the whole list, replacing what the client knows: sent to a joiner),
 --      u16 count, then u16 prop id + u16 owner player id (0 = none / removed) x count. Spawns and removals are batched
 --      per server tick. Server hooks used: PropCreated (server/main.lua sv.spawnProp), PropRemoved,
 --      PlayerInitialSpawn. Owners never change after a prop spawns, and a player's props leave with them.
+--      propowner_req (client -> server, empty): sent when the client code loads while connected (the addon arrived
+--      by download after the joiner's full list went unheard); answered with the full list, at most every 5 s.
 local propowner = {}
 _G.propowner = propowner
 
@@ -57,13 +61,28 @@ if SERVER then
     send(list, false)
   end)
 
-  hook.Add('PlayerInitialSpawn', 'propowner', function(p)
-    if p.bot then return end
+  local function sendAll(p)
     local list = {}
     for _, pr in ipairs(SV.props) do
       if pr.owner and pr.owner.id then list[#list + 1] = { pr.id, pr.owner.id } end
     end
     send(list, true, p)
+  end
+
+  hook.Add('PlayerInitialSpawn', 'propowner', function(p)
+    if p.bot then return end
+    sendAll(p)
+  end)
+
+  -- a client whose propowner code arrived by download (client/addondl.lua) missed the list sent at its spawn
+  util.AddNetworkString('propowner_req')
+  local lastReq = setmetatable({}, { __mode = 'k' }) -- player -> time of its last answered request
+  net.Receive('propowner_req', function(_, p)
+    if type(p) ~= 'table' or not p.ready or p.bot then return end
+    local now = lovr.timer.getTime()
+    if lastReq[p] and now - lastReq[p] < 5 then return end
+    lastReq[p] = now
+    sendAll(p)
   end)
   return
 end
@@ -89,33 +108,44 @@ net.Receive('propowner', function()
   end
 end)
 
+-- loaded while already in a game (downloaded at runtime, client/addondl.lua): the full list sent when we joined
+-- came before this receiver existed, so ask for it again. Servers without propowner_req don't know the name.
+if cl.state == 'connected' and net.ids['propowner_req'] then
+  pcall(function() net.Start('propowner_req') net.SendToServer() end)
+end
+
 function propowner.ownerOf(pr)
   local id = type(pr) == 'table' and pr.id or pr
   return id and owners[id]
 end
 
--- the prop under your aim (from the eye, or the right hand in VR), or the one your physics gun holds; cached per
--- frame because the physics gun and the tool gun may both ask while the view draws more than once
-local cacheTime, cacheRange, cacheProp
+-- the prop under your aim (from the eye, or the right hand in VR), or the one your physics gun holds, and its
+-- distance from the aim's origin. Cached for the frame (a counter bumped once per lovr.update): the gun's tag, the
+-- VR laser and every view the frame draws (headset eyes, mirrors) share one raycast.
+local frame, cacheFrame, cacheRange, cacheProp, cacheDist = 0, nil, nil, nil, nil
+hook.Add('Think', 'propowner', function() frame = frame + 1 end)
 function propowner.aimed(range)
-  local now = lovr.timer.getTime()
-  if cacheTime == now and cacheRange == range then return cacheProp end
-  cacheTime, cacheRange, cacheProp = now, range, nil
+  if cacheFrame == frame and cacheRange == range then return cacheProp, cacheDist end
+  cacheFrame, cacheRange, cacheProp, cacheDist = frame, range, nil, nil
+  local x, y, z = view.aimOrigin()
   local h = cl.held
   if h and h.mode == 'physgun' and cl.props[h.id] then
-    cacheProp = cl.props[h.id]
-    return cacheProp
+    local pr = cl.props[h.id]
+    cacheProp = pr
+    if pr.rx then cacheDist = math.sqrt((pr.rx - x) ^ 2 + (pr.ry - y) ^ 2 + (pr.rz - z) ^ 2) end
+    return cacheProp, cacheDist
   end
   if not cl.world then return nil end
-  local x, y, z = view.aimOrigin()
   local dx, dy, dz = util.viewDir(input.yaw, input.pitch)
-  local ok, c = pcall(cl.world.raycast, cl.world, x, y, z, x + dx * range, y + dy * range, z + dz * range,
-    'world prop ghost held')
+  local ok, c, _, hx, hy, hz = pcall(cl.world.raycast, cl.world, x, y, z, x + dx * range, y + dy * range,
+    z + dz * range, 'world prop ghost held')
   if ok and c then
     local pr = c:getUserData()
-    if type(pr) == 'table' and pr.id and cl.props[pr.id] == pr then cacheProp = pr end
+    if type(pr) == 'table' and pr.id and cl.props[pr.id] == pr then
+      cacheProp, cacheDist = pr, math.sqrt((hx - x) ^ 2 + (hy - y) ^ 2 + (hz - z) ^ 2)
+    end
   end
-  return cacheProp
+  return cacheProp, cacheDist
 end
 
 -- what the tag says
@@ -141,11 +171,15 @@ local function quad(pass, e, m, x, y, h)
 end
 
 -- the owner tag above the gun drawn at m (the gun's matrix, -Z forward), facing this pass's camera.
--- r, g, b: the gun's accent color. Hidden unless you aim at a prop within range.
+-- r, g, b: the gun's accent color. Hidden unless you aim at a prop within range, and while the pointer is on a menu
+-- panel in front of it.
 local shown, fade, lastDrawn = nil, 0, 0
 function propowner.drawHud(pass, m, range, r, g, b)
-  local pr = not cl.dead and propowner.aimed(range)
+  if cl.dead then return end
+  local pr, dist = propowner.aimed(range)
   if not pr then return end
+  local panel = view.worldui and view.worldui.hoverDistance
+  if panel and (not dist or panel < dist) then return end
   local text = label(pr)
   local name = worldtext.textTexture(text, 64)
   local cap = worldtext.textTexture('owner', 48)

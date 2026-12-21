@@ -119,7 +119,8 @@ GMod-style libraries:
 - A weapon's client `Draw(pass, m, pid, viewmodel)` draws its model at `m`; `viewmodel` is true for your own gun as you
   see it (desktop viewmodel or the VR hand), where `propowner.drawHud(pass, m, range, r, g, b)` (`game/addons/propowner`)
   adds the owner tag of the prop you aim at. In VR, `laserrange` (meters, default 6) and
-  `DrawLaser(pass, x, y, z, dx, dy, dz, len, hit)` (return true) replace the right hand's red laser (the physics gun's).
+  `DrawLaser(pass, x, y, z, dx, dy, dz, len, hit, panel)` (return true; `panel`: it ends on a menu panel) replace the
+  right hand's red laser (the physics gun's).
 - Server addons get the server as the `SV` global: `SV.players`, `SV.props`, `SV.world`, `SV.grab` (carrying props,
   `server/grab.lua`), `SV.damage`, `SV.spawnPlayer`, `SV.addBot`, `SV.removePlayer`, `SV.rcon`, `SV.send`, `SV.broadcast`,
   `SV.msgPrint`, `SV.chatAll`, `SV.findPlayer`, and for props `SV.spawnProp(kind, size, x, y, z, opts)`, `SV.removeProp(prop)`,

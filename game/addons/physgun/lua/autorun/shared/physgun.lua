@@ -207,9 +207,10 @@ hook.Add('PostDrawOpaque', 'physgun', function(pass)
 end)
 
 -- VR: a laser along the aim while the gun holds nothing (holding, the curved beam above shows instead), with a
--- pulsing dot where it hits, bigger on a prop it could grab. Into the open it fades out after 40 m.
+-- pulsing dot where it hits, bigger on a prop it could grab (not when it ends on a menu panel in front of the prop).
+-- Into the open it fades out after 40 m.
 physgun.laserrange = RANGE
-physgun.DrawLaser = function(pass, x, y, z, dx, dy, dz, len, hit)
+physgun.DrawLaser = function(pass, x, y, z, dx, dy, dz, len, hit, panel)
   if holding() then return true end
   local t = lovr.timer.getTime()
   local s = 0.12 -- start at the muzzle, not inside the hand
@@ -222,7 +223,7 @@ physgun.DrawLaser = function(pass, x, y, z, dx, dy, dz, len, hit)
   pass:setColor(0.35, 0.75, 1, 0.22)
   pass:capsule(vec3(sx, sy, sz), vec3(ex, ey, ez), 0.004)
   if hit then
-    local onProp = propowner and propowner.aimed(RANGE)
+    local onProp = not panel and propowner and propowner.aimed(RANGE)
     local pulse = 0.5 + 0.5 * math.sin(t * 8)
     pass:setColor(0.7, 0.92, 1, 1)
     pass:sphere(ex, ey, ez, onProp and 0.016 or 0.01)

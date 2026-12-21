@@ -8,10 +8,13 @@ the camera: on the desktop viewmodel and on the gun in your VR hand. It shows on
 
 The server tells clients who owns each prop: `propowner` messages (u8 full, u16 count, then u16 prop id + u16 owner id
 per prop; owner 0 = no owner / removed). New and removed props are batched per server tick, and a joining player gets
-the whole list. Owners never change after a prop spawns (a player's props leave with them).
+the whole list. A client that downloads this addon while connected missed that list, so its code asks again when it
+loads (`propowner_req`, empty, client to server; answered at most every 5 s). Owners never change after a prop spawns (a
+player's props leave with them).
 
 For weapons: `propowner.drawHud(pass, m, range, r, g, b)` from the weapon's `Draw(pass, m, pid, viewmodel)` when
-`viewmodel` is true; `propowner.ownerOf(prop or id)` and `propowner.aimed(range)` on the client. Server hooks used:
+`viewmodel` is true; `propowner.ownerOf(prop or id)` and `propowner.aimed(range)` (the prop and its distance, one
+raycast a frame) on the client. The tag hides while a menu panel in front of the prop is pointed at. Server hooks used:
 `PropCreated`, `PropRemoved`, `PlayerInitialSpawn`.
 
 No assets: the tag is drawn with the game's own text renderer (`client/worldtext.lua`) and plain planes.

@@ -653,8 +653,8 @@ local function drawHeldWeapon(pass, weaponId, m, pid, viewmodel)
 end
 
 -- VR: both hands (small spheres), the gun in the right one and a laser where it points. A weapon can draw its own
--- laser: laserrange (meters, default 6) and DrawLaser(pass, x, y, z, dx, dy, dz, len, hit) returning true (the
--- physics gun's beam)
+-- laser: laserrange (meters, default 6) and DrawLaser(pass, x, y, z, dx, dy, dz, len, hit, panel) returning true (the
+-- physics gun's beam); panel is true when the laser ends on a menu panel (worldui) rather than the world
 local function drawVRHands(pass)
   local vr = view.vr
   pass:setColor(0.9, 0.75, 0.6)
@@ -676,15 +676,17 @@ local function drawVRHands(pass)
   local x, y, z = right:getPosition()
   local dx, dy, dz = util.viewDir(input.yaw, input.pitch)
   local len = w and w.laserrange or 6
-  local hit = false
+  local hit, panel = false, false
   if cl.world then
     local c, _, hx, hy, hz = cl.world:raycast(x, y, z, x + dx * len, y + dy * len, z + dz * len, 'world prop ghost')
     if c then len, hit = math.sqrt((hx - x) ^ 2 + (hy - y) ^ 2 + (hz - z) ^ 2), true end
   end
   -- ends on a menu panel
-  if view.worldui.hoverDistance and view.worldui.hoverDistance < len then len, hit = view.worldui.hoverDistance, true end
+  if view.worldui.hoverDistance and view.worldui.hoverDistance < len then
+    len, hit, panel = view.worldui.hoverDistance, true, true
+  end
   pass:setShader()
-  if not (w and w.DrawLaser and w.DrawLaser(pass, x, y, z, dx, dy, dz, len, hit)) then
+  if not (w and w.DrawLaser and w.DrawLaser(pass, x, y, z, dx, dy, dz, len, hit, panel)) then
     pass:setColor(1, 0.25, 0.2, 0.8)
     pass:line(x, y, z, x + dx * len, y + dy * len, z + dz * len)
     pass:sphere(x + dx * len, y + dy * len, z + dz * len, 0.012)
