@@ -30,6 +30,25 @@ local isWin = package.config:sub(1, 1) == '\\'
 -- cmd.exe quoting: double quotes; " can't be escaped inside them and %VAR% still expands, so drop both
 local function cmdq(s) return '"' .. tostring(s):gsub('["%%\r\n]', ' ') .. '"' end
 
+-- espeak-ng --stdout can't seek back into a pipe, so its WAV header carries placeholder sizes
+-- (0x7ffff000) and LOVR's loader rejects the file as "Invalid WAV": write the real RIFF and data sizes
+local function le32(n)
+  return string.char(n % 256, math.floor(n / 256) % 256, math.floor(n / 65536) % 256, math.floor(n / 16777216) % 256)
+end
+local function fixWavSizes(data)
+  local p = 13 -- the first chunk after 'RIFF' <size> 'WAVE'
+  while p + 7 <= #data do
+    if data:sub(p, p + 3) == 'data' then
+      return 'RIFF' .. le32(#data - 8) .. data:sub(9, p + 3) .. le32(#data - p - 7) .. data:sub(p + 8)
+    end
+    local a, b, c, d = data:byte(p + 4, p + 7)
+    local size = a + b * 256 + c * 65536 + d * 16777216
+    p = p + 8 + size + size % 2
+  end
+  return data
+end
+tts.fixWavSizes = fixWavSizes
+
 -- run espeak-ng once, return the WAV bytes or nil
 local function synthesize(text, voice)
   if isWin then
@@ -53,7 +72,7 @@ local function synthesize(text, voice)
   local data = h:read('*a')
   h:close()
   if not data or data:sub(1, 4) ~= 'RIFF' then return nil end
-  return data
+  return fixWavSizes(data)
 end
 
 local missing = false
