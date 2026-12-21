@@ -353,7 +353,8 @@ local function drawAvatars(pass, w, h)
   button(pass, list, w - 280, h - 80, 250, 60, 'Close', false, function() worldui.closeAll() end)
   avatarButtons = list
 end
-menus.avatars = worldui.new('avatars', { w = 940, h = 560, draw = drawAvatars, title = 'Avatar',
+-- 620 tall: five rows of models (15) above the colour row
+menus.avatars = worldui.new('avatars', { w = 940, h = 620, draw = drawAvatars, title = 'Avatar',
   click = function(mx, my) clickList(avatarButtons, mx, my) end,
   onClose = function() avatarNames = nil end }) -- listed again next time (addons may have added models)
 

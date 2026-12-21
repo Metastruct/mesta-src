@@ -648,9 +648,10 @@ end
 -- viewmodel: true for your own gun as you see it (first-person viewmodel, or in your VR hand), so weapons can add
 -- a diegetic HUD beside it (addons/propowner)
 -- cl_playercolor tints the default avatar only (other models keep their own colours), part of the way, so its
--- texture still shows; the caller sets the colour back to white after the draw
+-- texture still shows; the caller sets the colour back to white after the draw. An unknown cl_playermodel falls back
+-- to the default model, so this looks at the loaded model, not the name the player asked for.
 local function avatarTint(pass, p)
-  if p.model ~= avatar.default then return end
+  if not p.avatar or p.avatar.e ~= avatar.get(avatar.default) then return end
   local r, g, b = cl.playerColor(p)
   pass:setColor(0.4 + 0.6 * r, 0.4 + 0.6 * g, 0.4 + 0.6 * b)
 end

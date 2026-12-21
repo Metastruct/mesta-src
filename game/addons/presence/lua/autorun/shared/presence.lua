@@ -8,7 +8,8 @@
 -- Convars (client): cl_presence (1) shows others' menus, cl_presence_share (1) tells others about yours.
 -- Net messages (validated and rate limited on the server):
 --   presence_menu    client -> server, reliable: string name ('' = closed), bool pose, then when pose:
---                    float x, y, z (world), qx, qy, qz, qw, width (m), aspect (height / width)
+--                    float x, y, z (world), qx, qy, qz, qw, width (m), aspect (height / width); the server takes
+--                    a pose within 4 m of the eyes, width 0.05-3 m, aspect 0.2-2, height up to 2 m
 --   presence_state   server -> everyone: u16 id, then the same fields
 --   presence_full    server -> a joiner: u16 count, then presence_state's fields count times
 --   presence_cursor  client -> server, unreliable, at most ~12 Hz: u16 u, u16 v (0-65534; 65535 = not pointing)
@@ -47,16 +48,22 @@ if SERVER then
   end
 
   -- printable, at most MAX_NAME bytes, not cut inside a UTF-8 character
+  local function trim(s) return (s:match('^%s*(.-)%s*$')) end
   local function cleanName(s)
-    s = s:gsub('%c', ' '):match('^%s*(.-)%s*$')
+    s = trim(s:gsub('%c', ' '))
     if #s > MAX_NAME then
       s = s:sub(1, MAX_NAME)
       local i = #s
-      while i > 0 and s:byte(i) >= 0x80 and s:byte(i) < 0xC0 do i = i - 1 end -- continuation bytes
-      if i > 0 and s:byte(i) >= 0xC0 then s = s:sub(1, i - 1) end              -- a lead byte whose tail was cut
+      while i > 1 and s:byte(i) >= 0x80 and s:byte(i) < 0xC0 do i = i - 1 end -- back over continuation bytes
+      local b = s:byte(i)
+      -- the character starting at i: its length from the lead byte's high bits; drop it only if it runs past the cut
+      local len = b >= 0xF0 and 4 or b >= 0xE0 and 3 or b >= 0xC0 and 2 or 1
+      if i + len - 1 > #s then s = s:sub(1, i - 1) end
+      s = trim(s)
     end
     return s
   end
+  presence.cleanName = cleanName -- the server's console can check names with it
 
   local function finite(n) return n == n and n > -1e7 and n < 1e7 end
 
@@ -86,8 +93,9 @@ if SERVER then
         local s = ply.state
         local dx, dy, dz = pose[1] - s.x, pose[2] - (s.y + 1.6), pose[3] - s.z
         local ql = math.sqrt(pose[4] ^ 2 + pose[5] ^ 2 + pose[6] ^ 2 + pose[7] ^ 2)
+        -- real menus are under 2 m wide with aspect 0.3-0.7; this bounds the panel's height too
         ok = dx * dx + dy * dy + dz * dz <= MAX_PANEL_DIST ^ 2 and ql > 0.5 and ql < 1.5
-          and pose[8] >= 0.05 and pose[8] <= 3 and pose[9] >= 0.1 and pose[9] <= 10
+          and pose[8] >= 0.05 and pose[8] <= 3 and pose[9] >= 0.2 and pose[9] <= 2 and pose[8] * pose[9] <= 2
         if ok then for i = 4, 7 do pose[i] = pose[i] / ql end end
       end
       if ok and st.name ~= '' then st.pose = pose end
@@ -98,6 +106,9 @@ if SERVER then
   net.Receive('presence_cursor', function(len, ply)
     if not ply or not ply.ready then return end
     local u, v = net.ReadUInt(16), net.ReadUInt(16)
+    -- both "not pointing" or both on the panel (a lone 65535 would draw the dot just off its edge)
+    if u == CURSOR_NONE or v == CURSOR_NONE then u, v = CURSOR_NONE, CURSOR_NONE
+    else u, v = math.max(0, math.min(CURSOR_NONE - 1, u)), math.max(0, math.min(CURSOR_NONE - 1, v)) end
     local st = presence.state[ply.id]
     if not st or st.name == '' then return end -- no menu, no dot
     if not allow(ply.id, 'cursor', 20, 16) then return end
@@ -210,19 +221,25 @@ elseif CLIENT then
   local sent = { key = '', at = 0 }
   local sentCursor = { u = -1, v = -1, at = 0 }
   local function q16(x) return math.max(0, math.min(CURSOR_NONE - 1, math.floor(x * (CURSOR_NONE - 1) + 0.5))) end
-  -- a server without this addon doesn't know the message names: net.Start errors, so wait a while before trying again
-  local failedAt = -1e9
+  -- a server without this addon never registers its message names, so we send nothing there (no net.Start error
+  -- every few seconds in the log); anything else that fails is printed once per connection
+  local function serverHasIt() return net.ids['presence_menu'] ~= nil and net.ids['presence_cursor'] ~= nil end
+  local warned = false
   local function send(fn)
     local ok, err = pcall(fn)
-    if not ok then
-      failedAt = lovr.timer.getTime()
+    if not ok and not warned then
+      warned = true
       print('presence: ' .. tostring(err))
     end
     return ok
   end
 
   hook.Add('Think', 'presence', function()
-    if cl.state ~= 'connected' then sent.key, sentCursor.u = '', -1 return end
+    if cl.state ~= 'connected' or not serverHasIt() then
+      sent.key, sentCursor.u = '', -1
+      if cl.state ~= 'connected' then warned = false end
+      return
+    end
     local name, s, u, v = current()
     if not shareVar:bool() then name = nil end
     name = name and name:sub(1, MAX_NAME) or ''
@@ -235,7 +252,6 @@ elseif CLIENT then
     local key = name
     if pose then for i = 1, 9 do key = key .. string.format(' %.3f', pose[i]) end end
     local now = lovr.timer.getTime()
-    if now - failedAt < 10 then return end
     if key ~= sent.key and now - sent.at >= 0.1 then
       sent.key, sent.at = key, now
       sentCursor.u = -1 -- a new menu: send the dot again
@@ -344,7 +360,10 @@ elseif CLIENT then
           pass:setColor(0.45, 0.75, 1, 0.85)
           pass:plane(mat4(m):scale(w, h, 1), 'line')
           -- the menu's name across the top
+          -- at most 0.09 m tall and 95% of the panel's width (long names on small panels get smaller)
           local th = math.min(0.09, w * 0.075)
+          local te = worldtext.textTexture(o.name)
+          if te and te.w > 0 and th * te.w / te.h > 0.95 * w then th = 0.95 * w * te.h / te.w end
           local tq = side > 0 and q or q * quat(math.pi, 0, 1, 0)
           local t = q * vec3(0, h / 2 - th * 1.1, 0.004 * side)
           worldtext.drawQuat(pass, o.name, x + t.x, y + t.y, z + t.z, th, tq, 1, 1, 1, 0.95)

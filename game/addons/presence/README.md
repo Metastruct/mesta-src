@@ -26,15 +26,17 @@ player's head), facing where they look.
 
 - `presence_menu` (client -> server, reliable, when the menu or its pose changes, at most 10 a second): name, then an
   optional pose. The server cuts the name to 32 bytes (whole UTF-8 characters, no control characters), drops a pose
-  that isn't finite, is more than 4 m from the player's eyes, has a silly size or isn't a rotation, and passes on at
-  most 4 changes a second per player (burst 8; a held-back change goes out later, the newest wins).
+  that isn't finite, is more than 4 m from the player's eyes, isn't a rotation or has a size no menu has (width
+  0.05-3 m, height / width 0.2-2, height up to 2 m), and passes on at most 4 changes a second per player (burst 8; a
+  held-back change goes out later, the newest wins). The menu's name is drawn at most 0.09 m tall and shrinks to fit
+  the panel's width.
 - `presence_state` (server -> everyone), `presence_full` (server -> a joiner: everyone's open menus).
 - `presence_cursor` (client -> server, unreliable): u, v as 16-bit numbers (65535 = not pointing), about 12 a second
   while the pointer moves and twice a second while it rests (so a lost "not pointing" doesn't leave a dot behind;
   others hide a dot that hasn't been heard of for 1.5 s). The server relays it only while the sender has a menu open,
-  to players within 60 m, at most 16 a second (burst 20).
+  to players within 60 m, at most 16 a second (burst 20). If either of u, v is 65535 it relays "not pointing".
 
-A server without this addon doesn't know the message names; the client then stops trying for 10 seconds at a time.
+A server without this addon never registers the message names, so the client sends nothing there (and logs nothing).
 
 ## Avatar pictures (ideas)
 

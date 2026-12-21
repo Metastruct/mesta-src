@@ -160,7 +160,8 @@ GMod-style libraries:
   web port (27018, `server/http.lua` serves `/addons/` and `/assets/` like nginx does). The radio's songs come this way.
 - Menu presence (`game/addons/presence`): an open world panel (`client/worldui.lua`) shows to everyone else as a blue
   panel where it hangs, with its name and a dot where its owner points (`presence_menu` reliable on change,
-  `presence_cursor` unreliable at ~12 Hz; the server checks names, poses and rates and relays). Name a panel with
+  `presence_cursor` unreliable at ~12 Hz; the server checks names, poses (bounded width and height), cursor values and
+  rates and relays; the client sends nothing to a server that never registered the messages). Name a panel with
   `worldui.new(name, { title = 'Settings' })`, keep it private with `presence = false` (the scoreboard, the VR
   keyboard). Menus that aren't world panels call `presence.setMenu('Name')` / `presence.setMenu(nil)` and
   `presence.setCursor(u, v)` (0-1 from the top left, nil = not pointing) on the client.
