@@ -14,6 +14,7 @@ local grab = require 'server.grab'
 local props = require 'shared.props'
 local http = require 'server.http' -- at load time, so server.cfg can set its sv_http_* convars
 local geoip = require 'server.geoip' -- at load time, so server.cfg can set sv_geoip_url
+local playercolor = require 'shared.playercolor'
 
 local sv = {
   players = {},      -- by id
@@ -361,8 +362,11 @@ local function playerInfoMsg(p)
   -- trailing country (ISO alpha-2, '' when unknown) and UTC offset in minutes (-32768 = unknown):
   -- the scoreboard's flag and local time columns. Old clients stop reading after the model and
   -- never see them; a new client on an old server guards on remaining() (no proto bump needed).
+  -- Then cl_playercolor: a flag (1 = set) and r, g, b (0-255), read when 4 bytes remain.
+  local c = p.color
   return W:reset():u8(proto.S_PLAYERINFO):u16(p.id):str(p.name):str(p.model)
-    :str(p.geo and p.geo.country or ''):i16(p.tzOff or -32768):tostring()
+    :str(p.geo and p.geo.country or ''):i16(p.tzOff or -32768)
+    :u8(c and 1 or 0):u8(c and c[1] or 0):u8(c and c[2] or 0):u8(c and c[3] or 0):tostring()
 end
 
 -- a player by id, else by name: exact, then case-insensitive, then the start of a name, then anywhere in it
@@ -885,13 +889,20 @@ end
 
 handlers[proto.C_SETINFO] = function(p, r)
   local key, value = r:str(), r:str()
-  if not allow(p, 'setinfo', 5, 0.5) then return end
+  -- the colour has its own budget: clicking through swatches shouldn't eat the name's
+  if key == 'color' then
+    if not allow(p, 'setcolor', 4, 1) then return end
+  elseif not allow(p, 'setinfo', 5, 0.5) then return end
   if key == 'name' then
     local old = p.name
     p.name = sanitizeName(value)
     if old ~= p.name then chatAll(0, old .. ' is now known as ' .. p.name) end
   elseif key == 'model' then
     p.model = sanitizeModel(value)
+  elseif key == 'color' then
+    -- cl_playercolor, "r g b" (0-1 or 0-255) or #rrggbb; anything else clears it (a colour from the name)
+    local r, g, b = playercolor.parse(value)
+    p.color = r and { r, g, b } or nil
   elseif key == 'tz' then
     -- the player's UTC offset in minutes (their local time on the scoreboard); garbage or absent = unknown
     local n = tonumber(value)

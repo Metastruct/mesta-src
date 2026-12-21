@@ -1,4 +1,4 @@
--- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|rtc
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|playercolor|rtc
 local tests = {}
 
 function tests.level()
@@ -294,6 +294,30 @@ function tests.rtc()
   print('rtc ok')
 end
 
+-- cl_playercolor parsing (shared/playercolor.lua): both ranges, hex, garbage refused
+function tests.playercolor()
+  local pc = require 'shared.playercolor'
+  local function eq(s, r, g, b)
+    local a, b2, c = pc.parse(s)
+    assert(a == r and b2 == g and c == b, ('parse %q: %s %s %s'):format(s, tostring(a), tostring(b2), tostring(c)))
+  end
+  eq('255 128 0', 255, 128, 0)
+  eq('1 0.5 0', 255, 128, 0)
+  eq(' 10, 20 ,30 ', 10, 20, 30)
+  eq('#ff8000', 255, 128, 0)
+  eq('300 0 0', 255, 0, 0)
+  eq('1 1 1', 255, 255, 255)
+  for _, bad in ipairs({ '', '1 2', '1 2 3 4', 'a b c', '-1 0 0', 'nan 0 0', 'inf 0 0', '#ff80', ('9'):rep(80) }) do
+    assert(pc.parse(bad) == nil, 'refuses ' .. bad)
+  end
+  assert(pc.format(pc.parse('0.2 0.4 0.6')) == '51 102 153', 'format')
+  local r, g, b = pc.default('somebody')
+  assert(r >= 0 and r <= 255 and g >= 0 and b <= 255 and select(1, pc.default('somebody')) == r, 'default')
+  local lr, lg, lb = pc.readable(0, 0, 0.3)
+  assert(0.299 * lr + 0.587 * lg + 0.114 * lb >= 0.549, 'readable')
+  print('playercolor ok')
+end
+
 -- the 3D pen's color codec (addons/toolgun, loaded in the test realm too)
 function tests.pen()
   local pen = weapons.byName.toolgun and weapons.byName.toolgun.pen
@@ -473,6 +497,7 @@ return function(which)
       tests.net()
       tests.socket()
       tests.pen()
+      tests.playercolor()
       tests.rtc()
     else
       assert(tests[which], 'no test ' .. which)()

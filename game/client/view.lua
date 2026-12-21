@@ -15,6 +15,7 @@ local footsteps = require 'client.footsteps'
 local shadows = require 'client.shadows'
 local worldtext = require 'client.worldtext'
 local corpses = require 'client.corpses'
+local playercolor = require 'shared.playercolor'
 
 local view = { models = {}, bob = 0, recoil = 0, punch = 0, flash = 0 }
 
@@ -646,6 +647,14 @@ end
 
 -- viewmodel: true for your own gun as you see it (first-person viewmodel, or in your VR hand), so weapons can add
 -- a diegetic HUD beside it (addons/propowner)
+-- cl_playercolor tints the default avatar only (other models keep their own colours), part of the way, so its
+-- texture still shows; the caller sets the colour back to white after the draw
+local function avatarTint(pass, p)
+  if p.model ~= avatar.default then return end
+  local r, g, b = cl.playerColor(p)
+  pass:setColor(0.4 + 0.6 * r, 0.4 + 0.6 * g, 0.4 + 0.6 * b)
+end
+
 local function drawHeldWeapon(pass, weaponId, m, pid, viewmodel)
   local w = weapons.byId[weaponId]
   if not w then return end
@@ -935,7 +944,9 @@ function view.draw(pass, dt)
           avatar.animate(fp, dt, speed, onground, pitch, nil, ducked, true)
           local fm = avatar.poseVR(fp, avatar.matrix(fp, x, y, z, bodyYaw), pose, x, y, z, bodyYaw)
           avatar.hideHead(fp)
+          avatarTint(pass, p)
           pass:draw(fp.model, fm)
+          pass:setColor(1, 1, 1)
           view.vrBodyDrawn = fp.e.rig.rHand ~= nil
         elseif shadowOnly then
           local e = p.avatar.e
@@ -948,7 +959,9 @@ function view.draw(pass, dt)
           if not corpses.enabled() then
             base = mat4(x, y + 0.15, z):rotate(yaw, 0, 1, 0):rotate(-math.pi / 2, 1, 0, 0):translate(0, -0.9, 0)
             local m = mat4(base):rotate(p.avatar.e.forward == 1 and math.pi or 0, 0, 1, 0):scale(p.avatar.e.scale)
+            avatarTint(pass, p)
             pass:draw(p.avatar.model, m)
+            pass:setColor(1, 1, 1)
             p.shadowM = p.shadowM or mat4()
             p.shadowM:set(m)
             p.shadowDrawn = true
@@ -956,9 +969,13 @@ function view.draw(pass, dt)
         else
           if pose then
             base = avatar.poseVR(p.avatar, avatar.matrix(p.avatar, x, y, z, bodyYaw), pose, x, y, z, bodyYaw)
+            avatarTint(pass, p)
             pass:draw(p.avatar.model, base)
+            pass:setColor(1, 1, 1)
           else
+            avatarTint(pass, p)
             base = avatar.draw(pass, p.avatar, x, y, z, yaw)
+            pass:setColor(1, 1, 1)
           end
           p.shadowM = p.shadowM or mat4()
           p.shadowM:set(base)
@@ -1035,8 +1052,10 @@ function view.draw(pass, dt)
     local p, x, y, z = l[1], l[2], l[3], l[4]
     local dist = math.sqrt((x - cx) ^ 2 + (y - cy) ^ 2 + (z - cz) ^ 2)
     local s = 0.18 * math.max(1, dist / 12)
-    local col = p.talking and { 0.5, 1, 0.5 } or { 1, 1, 1 }
-    worldtext.draw(pass, (p.talking and '🔊 ' or '') .. p.name, x, y, z, s, input.yaw, col[1], col[2], col[3], 0.9)
+    -- in the player's colour (cl_playercolor, lightened so it reads), green while they talk
+    local r, g, b = 0.5, 1, 0.5
+    if not p.talking then r, g, b = playercolor.readable(cl.playerColor(p)) end
+    worldtext.draw(pass, (p.talking and '🔊 ' or '') .. p.name, x, y, z, s, input.yaw, r, g, b, 0.9)
   end
 
   -- world UI panels (menus, scoreboard)

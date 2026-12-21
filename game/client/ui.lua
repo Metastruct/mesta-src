@@ -123,6 +123,12 @@ function ui.rect(pass, x, y, w, h, r, g, b, a)
   pass:plane(x + w / 2, y + h / 2, 0, w, h)
 end
 
+-- a filled disc centered at x, y; angle1 / angle2 (radians, 0 = right, pi / 2 = down) draw a slice of it
+function ui.circle(pass, x, y, radius, r, g, b, a, angle1, angle2)
+  pass:setColor(r, g, b, a or 1)
+  pass:circle(x, y, 0, radius, 0, 0, 0, 1, 'fill', angle1 or 0, angle2 or 2 * math.pi, 48)
+end
+
 function ui.line(pass, x1, y1, x2, y2, r, g, b, a)
   pass:setColor(r, g, b, a or 1)
   pass:line(x1, y1, 0, x2, y2, 0)

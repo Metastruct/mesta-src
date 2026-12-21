@@ -158,6 +158,17 @@ GMod-style libraries:
   the replicated `sv_downloadurl` (space separated base URLs; default GitHub's raw files of branch `main` of this repo,
   `https://raw.githubusercontent.com/Metastruct/mesta-src/main/game/`; the http plugin refuses jsDelivr's `repo@branch` URLs), then the server machine's nginx (TCP 27016) and its own
   web port (27018, `server/http.lua` serves `/addons/` and `/assets/` like nginx does). The radio's songs come this way.
+- Menu presence (`game/addons/presence`): an open world panel (`client/worldui.lua`) shows to everyone else as a blue
+  panel where it hangs, with its name and a dot where its owner points (`presence_menu` reliable on change,
+  `presence_cursor` unreliable at ~12 Hz; the server checks names, poses and rates and relays). Name a panel with
+  `worldui.new(name, { title = 'Settings' })`, keep it private with `presence = false` (the scoreboard, the VR
+  keyboard). Menus that aren't world panels call `presence.setMenu('Name')` / `presence.setMenu(nil)` and
+  `presence.setCursor(u, v)` (0-1 from the top left, nil = not pointing) on the client.
+- Player colours: `cl_playercolor` goes to the server as setinfo `color` and comes back in `S_PLAYERINFO` (trailing
+  flag + r, g, b; no protocol bump). `cl.playerColor(p)` (client) gives 0-1 floats, a colour from the name when unset;
+  `shared/playercolor.lua` parses and validates. `menus.drawAvatarBadge(pass, p, x, y, radius)` draws a player's
+  scoreboard picture, `menus.colorSwatches(pass, list, x, y, size, gap)` the swatch row. A convar with
+  `flags = { multiword = true }` takes `name a b c` without quotes.
 - UI in the world: [chui](https://github.com/jmiskovic/chui) is vendored as `require 'lib.thirdparty.chui.chui'` (panels with
   buttons, toggles, sliders, labels). The crosshair is its pointer; set `chui.pointerDown` to choose the press key (the radio
   uses E). Give it its own font (`chui.setFont(lovr.graphics.newFont(32))`): the HUD changes the default font's pixel density.
