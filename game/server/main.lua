@@ -439,10 +439,13 @@ local function onDisconnect(peer)
   if p.collider then p.collider:destroy() end
   con.printf('%s (%d) left', p.name, id)
   hook.Run('PlayerDisconnected', p)
-  -- their props leave with them
-  for i = #sv.props, 1, -1 do
-    local pr = sv.props[i]
-    if pr and pr.owner == p then sv.removeProp(pr) end
+  -- their props leave with them, unless an addon keeps them for a while: addons/propowner sets p.keepProps and
+  -- removes them after sv_prop_autoremove seconds (or gives them back when the player returns)
+  if not p.keepProps then
+    for i = #sv.props, 1, -1 do
+      local pr = sv.props[i]
+      if pr and pr.owner == p then sv.removeProp(pr) end
+    end
   end
   if p.ready then
     broadcast(W:reset():u8(proto.S_PLAYERLEAVE):u16(id):tostring())
@@ -659,7 +662,9 @@ local function fireShot(p, w, ox, oy, oz, dx, dy, dz, range, viewTick)
     damage(hitPlayer, p, math.floor(amount))
   elseif hitCollider then
     kind = 1
-    if grab.propOf(hitCollider) then
+    local hitProp = grab.propOf(hitCollider)
+    -- CanDamageProp(p, prop, weapon): false = the shot doesn't push it (addons/propprotect: someone else's prop)
+    if hitProp and hook.Run('CanDamageProp', p, hitProp, w) ~= false then
       -- melee pushes along the floor (a hit from above would only press the prop into the ground)
       local ix, iy, iz = dx, dy, dz
       if w.melee then

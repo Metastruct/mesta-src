@@ -5,7 +5,9 @@
 --   !bring <name>  bring that player to where you aim
 --   !cleanup [name] remove that player's props and drawings (yours without a name; someone else's needs an admin:
 --                   p.admin, set by a correct rcon_password). Hooks: CanCleanup(p, target) -> false refuses, true
---                   allows (default: your own, or you are an admin); PlayerCleanup(target, by) removes addons' things
+--                   allows (default: your own, or you are an admin); PlayerCleanup(target, by) removes addons' things.
+--                   A name that matches nobody online may be someone who left (FindLeftPlayer hook, addons/propowner):
+--                   an admin cleans that up at once instead of waiting for sv_prop_autoremove
 -- Names: an id, the exact name, or the start or any part of a name (case doesn't matter). A comma in a name is
 -- written \, and a backslash \\ (commas separate arguments: aowl.split).
 -- Addons add commands with aowl.AddCommand(name or { names }, function(p, argString, args) ... end, help).
@@ -131,7 +133,8 @@ end, 'bring <name>: bring that player to where you aim')
 aowl.AddCommand('cleanup', function(p, q)
   local t = p
   if q ~= '' then
-    t = player.Find(nameArg(q))
+    -- FindLeftPlayer(query): a player who left but whose things are still here (addons/propowner's grace)
+    t = player.Find(nameArg(q)) or hook.Run('FindLeftPlayer', nameArg(q))
     if not t then return false, 'No player matches "' .. nameArg(q) .. '"' end
   end
   local allowed = hook.Run('CanCleanup', p, t)
@@ -143,7 +146,8 @@ aowl.AddCommand('cleanup', function(p, q)
     if pr and pr.owner == t then SV.removeProp(pr) n = n + 1 end
   end
   hook.Run('PlayerCleanup', t, p) -- the 3D pen's drawings and anything else an addon owns
-  SV.chatAll(0, ('%s cleaned up %s (%d prop(s))'):format(p.name, t == p and 'their things' or (t.name .. "'s things"), n))
+  local whose = t == p and 'their things' or (t.name .. (t:IsValid() and '' or ' (left)') .. "'s things")
+  SV.chatAll(0, ('%s cleaned up %s (%d prop(s))'):format(p.name, whose, n))
 end, 'cleanup [name]: remove that player\'s props and drawings (yours without a name)')
 
 -- "!cmd args", "/cmd args" or ".cmd args"; unknown commands are left alone (".. hello" is just chat)

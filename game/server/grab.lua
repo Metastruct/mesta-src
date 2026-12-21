@@ -6,6 +6,7 @@
 --
 --   grab.trace(p, range)               -> prop, distance, hit x, y, z   (first thing on the view ray, if a prop)
 --   grab.start(p, prop, mode, opts)    -> true | false, reason        mode 'hands' or 'physgun'; opts.point = {x,y,z}
+--                                         (hooks PhysgunPickup / AllowPlayerPickup(p, prop) may refuse: 'protected')
 --   grab.stop(p, vx, vy, vz)           drop (optionally with a throw velocity)
 --   grab.freeze(prop, frozen)          physics gun freeze / unfreeze
 --   grab.rotate(p, dyaw, dpitch)       turn the held prop (radians, around the view's up / right axis)
@@ -75,6 +76,11 @@ end
 function grab.start(p, pr, mode, opts)
   opts = opts or {}
   if pr.heldBy then return false, 'held by someone else' end
+  -- PhysgunPickup(p, prop) for the physics gun, AllowPlayerPickup(p, prop) for hands: false refuses (GMod's names;
+  -- addons/propprotect: someone else's prop)
+  if hook.Run(mode == 'physgun' and 'PhysgunPickup' or 'AllowPlayerPickup', p, pr) == false then
+    return false, 'protected'
+  end
   local c = pr.collider
   if mode == 'hands' then
     if pr.frozen then return false, 'frozen' end

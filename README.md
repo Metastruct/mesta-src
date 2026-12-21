@@ -119,7 +119,14 @@ distance. `cl_radio_volume` (0.6). A label over the radio says what is playing. 
 Physics gun (slot 1): hold Mouse1 on a prop to grab it, let go to drop it. While holding: hold R and move the mouse to rotate it,
 the wheel pushes it away or pulls it closer, Mouse2 freezes it in place. R on a frozen prop unfreezes it.
 Aim the physics gun or the tool gun at a prop and a small tag beside the gun shows who owns it (their name and player id,
-or "world" for the map's props; `game/addons/propowner`). In VR the physics gun has a blue laser while it holds nothing.
+"(left)" after a player who left, or "world" for the map's props; `game/addons/propowner`). In VR the physics gun has a
+blue laser while it holds nothing.
+
+Your props are protected: others can't physgun, tool, freeze or shoot them around unless you allow it (the owner tag
+turns red when you can't touch a prop; E still works on everything). `!pp friend <name>` lets that player, `!pp physgun`
+lets everyone move them, `!pp all` lets everyone touch them, `!pp none` undoes it (`game/addons/propprotect`). The
+map's props can be moved by anyone but not removed. When you leave, your props wait 3 minutes for you (frozen) and are
+yours again if you come back with the same name; then they are removed.
 
 Binds and archived convars are saved to `config.cfg` in the LÖVR save directory (`bind`, `unbind`, `bindlist`, `binds_default`, `host_writeconfig`).
 

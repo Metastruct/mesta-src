@@ -8,7 +8,8 @@
 --              in chat sets the text; the menu sets size and font
 --   pen:       3D Pen: hold Mouse1 to draw lines in the air or on surfaces (toolgun_pen.lua, README.md)
 -- Selecting a tool or a prop in the menu switches to the Tool Gun.
--- Server hook: CanTool(ply, hit, mode) -- return false to refuse (hit = SV.trace result).
+-- Server hook: CanTool(ply, hit, mode) -- return false to refuse (hit = SV.trace result; addons/propprotect refuses
+-- every tool but the spawner on someone else's prop, and destructive ones on the map's props).
 local proto = require 'shared.proto'
 local props = require 'shared.props'
 
@@ -65,7 +66,10 @@ local toolgun = weapons.Register({
       pass:sphere(mat4(m):translate(0, 0.03, -LENGTH / 2 - 0.03):scale(0.022))
     end
     -- aimed at a prop: who owns it, on a tag beside the gun (addons/propowner)
-    if viewmodel and propowner then propowner.drawHud(pass, m, RANGE, 1, 0.8, 0.4) end
+    -- (red when addons/propprotect keeps the chosen tool off it)
+    if viewmodel and propowner then
+      propowner.drawHud(pass, m, RANGE, 1, 0.8, 0.4, 'tool', tg and tg.clientState and tg.clientState.mode)
+    end
   end,
 
   ViewOffset = function(m, bx, by, recoil)

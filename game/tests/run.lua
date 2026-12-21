@@ -1,4 +1,4 @@
--- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|rtc
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|propprotect|rtc
 local tests = {}
 
 function tests.level()
@@ -305,6 +305,61 @@ function tests.pen()
   print('pen ok')
 end
 
+-- addons/propowner's "same player" match (who gets a left player's props back) and addons/propprotect's rules
+function tests.propprotect()
+  if not propowner or not propprotect then print('propprotect skipped (addons not loaded)') return end
+  local po, pp = propowner, propprotect
+  -- reclaim: same name and address only; bots never; the newest record wins
+  local alice = { name = 'alice', ip = '10.0.0.1', id = 3 }
+  local records = {
+    { name = 'alice', ip = '10.0.0.2', leftAt = 5 },
+    { name = 'alice', ip = '10.0.0.1', leftAt = 1 },
+    { name = 'bob', ip = '10.0.0.1', leftAt = 2 },
+    { name = 'alice', ip = '10.0.0.1', leftAt = 3 },
+  }
+  local rec, i = po.matchLeft(alice, records)
+  assert(rec == records[4] and i == 4, 'reclaim picks the newest record with the same name and IP')
+  assert(not po.matchLeft({ name = 'Alice', ip = '10.0.0.1' }, records), 'names are case sensitive')
+  assert(not po.matchLeft({ name = 'alice', ip = '10.0.0.9' }, records), 'another address is someone else')
+  assert(not po.sameOwner({ name = 'b', ip = 'bot', bot = true }, { name = 'b', ip = 'bot' }), 'bots never match')
+  assert(po.keyOf(nil) == 0 and po.keyOf(alice) == 3, 'owner key: the player id')
+  assert(po.keyOf({ id = 3, leftKey = po.LEFT + 1 }) == po.LEFT + 1, 'owner key: a left player keeps theirs')
+
+  local on = { enabled = true, map = true, hands = false }
+  local bob = { name = 'bob', ip = '10.0.0.5', id = 4 }
+  local admin = { name = 'root', ip = '10.0.0.6', id = 5, admin = true }
+  local function can(p, owner, how, cfg) return (pp.decide(p, owner, how, cfg or on)) end
+  -- your own things, and others' only when they allow it
+  for _, how in ipairs({ 'physgun', 'unfreeze', 'damage', 'tool' }) do
+    assert(can(alice, alice, how), 'own prop: ' .. how)
+    assert(not can(bob, alice, how), 'someone else\'s prop: ' .. how)
+    assert(can(admin, alice, how), 'admins bypass: ' .. how)
+    assert(can(bob, alice, how, { enabled = false, map = true }), 'propprotect_enabled 0: ' .. how)
+  end
+  assert(can(bob, alice, 'use') and can(bob, alice, 'pickup'), 'E and hands work on anything by default')
+  assert(not can(bob, alice, 'pickup', { enabled = true, map = true, hands = true }), 'propprotect_hands 1')
+  local _, why = pp.decide(bob, alice, 'tool', on)
+  assert(why == 'owner', 'refused because of the owner')
+  -- the map's props: moved by anyone, tools refused unless propprotect_map_protect 0
+  assert(can(bob, nil, 'physgun') and can(bob, nil, 'unfreeze') and can(bob, nil, 'use'), 'map props move')
+  _, why = pp.decide(bob, nil, 'tool', on)
+  assert(not can(bob, nil, 'tool') and why == 'world', 'map props are safe from tools')
+  assert(can(bob, nil, 'tool', { enabled = true, map = false }), 'propprotect_map_protect 0')
+  assert(can(admin, nil, 'tool'), 'admins tool map props')
+  -- friends (by name and address, so they survive a reconnect), physgun-only and everyone
+  alice.pp = { friends = { { name = 'bob', ip = '10.0.0.5' } } }
+  assert(can(bob, alice, 'tool') and can({ name = 'bob', ip = '10.0.0.5', id = 9 }, alice, 'physgun'), 'friend')
+  assert(not can({ name = 'bob', ip = '10.0.0.7' }, alice, 'physgun'), 'a friend\'s name from elsewhere is not them')
+  alice.pp = { friends = {}, physgun = true }
+  assert(can(bob, alice, 'physgun') and can(bob, alice, 'unfreeze') and not can(bob, alice, 'tool'), 'physgun only')
+  alice.pp = { friends = {}, all = true }
+  assert(can(bob, alice, 'tool'), 'everyone')
+  -- a player who left: their old table still owns the props, with their settings
+  local gone = { name = 'carol', ip = '10.0.0.8', id = 6, leftKey = po.LEFT + 2 }
+  assert(not can(bob, gone, 'physgun') and can(admin, gone, 'tool'), 'a left player\'s props stay protected')
+  print('propprotect ok')
+end
+
 -- TCP and UDP over loopback with lib/socket.lua (luajitsocket)
 function tests.socket()
   local socket = require 'socket'
@@ -473,6 +528,7 @@ return function(which)
       tests.net()
       tests.socket()
       tests.pen()
+      tests.propprotect()
       tests.rtc()
     else
       assert(tests[which], 'no test ' .. which)()

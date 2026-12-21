@@ -107,10 +107,16 @@ GMod-style libraries:
   `PlayerInitialSpawn`, `PlayerSpawn`, `PlayerDeath`, `PlayerHurt(victim, attacker, amount, health)`, `PlayerSay`,
   `PlayerDisconnected`, `PlayerPickup(p, prop, mode)`, `PlayerDrop(p, prop, thrown)`, `PlayerNoClip(p, desired)`,
   `PlayerSwitchFlashlight(p, enabled)`, `CanTool(p, trace, mode)` (return false to refuse, like GMod), `Tick`,
-  `PropSpawned(prop, entry, p)`, `PropCreated(prop)` (every new prop, from `sv.spawnProp`; `prop.owner` is set),
+  `PropSpawned(prop, entry, p)`, `PropCreated(prop)` (every new prop, from `sv.spawnProp`; `prop.owner` is set: the
+  player, nil for the map's props),
   `PropRemoved(prop)`, `PropsSpawned()` (the map's props were (re)spawned),
   `PlayerCleanup(target, by)` (aowl's `!cleanup`: remove what else the target owns), `CanCleanup(p, target)` (return
-  true or false; default: your own things, or `p.admin`, which a correct `rcon_password` in game sets) (server);
+  true or false; default: your own things, or `p.admin`, which a correct `rcon_password` in game sets),
+  `OwnerExpired({ id, name, player })` (a player who left didn't come back in time: their props are gone, remove what
+  else they own; `addons/propowner`), `OwnerRestored({ id, name, player }, newPlayer)` (they came back in time),
+  `FindLeftPlayer(query)` (a player who left whose props still wait), and the prop protection checks (return false to
+  refuse; `addons/propprotect`): `PhysgunPickup(p, prop)`, `AllowPlayerPickup(p, prop)` (hands), `CanPlayerUnfreeze(p,
+  prop)`, `CanTool(p, trace, mode)`, `CanDamageProp(p, prop, weapon)` (a shot's push) (server);
   `DrawProp(pass, prop, x, y, z, q)` draws props whose `customDraw` is set, `DrawShadowCasters(pass)` (client).
   `view.drawWorld(pass, clip, mirrored)` (`client/view.lua`) draws the world again into another pass (the mirror).
 - Players are GMod-style objects on the server (`FindMetaTable('Player')`): `ply:Nick()`, `ply:UserID()`, `ply:IsBot()`,
@@ -132,7 +138,8 @@ GMod-style libraries:
   screens, the mirror; tools still aim at it). Model props: `SV.spawnProp('model', nil, x, y, z,
   { model = props.model(path, size, com) })` with `props = require 'shared.props'`.
   `SV.propCount(p)`. Each player can spawn `sbox_maxprops` (30) props; `sv_maxprops_total` (250) caps the whole server.
-  A player's props are removed when they leave.
+  A player's props wait `sv_prop_autoremove` seconds (180) after they leave and are theirs again if they come back
+  (`addons/propowner`); others can't touch them unless the owner allows it (`addons/propprotect`, `!pp`).
 - `timer.Simple(delay, fn)`, `timer.Create(name, delay, reps, fn)`, `timer.Remove`, `timer.Adjust`, `timer.Pause`, and the rest of the GMod API.
 - `net` (`shared/net.lua`), modeled on GMod's and Metastruct's net extension: `util.AddNetworkString` (server),
   `net.Start(name[, unreliable])`, `net.Write*`/`net.Read*` (String, UInt, Int, Bool, Bit, Float, Double, Data, Vector, Angle,
