@@ -31,8 +31,9 @@ import fix_glb
 # height is Z and the world's Z is -Y: a vertex (gx, gy, gz) lands at world (gx, gz, -gy) * 0.01.
 CX, CZ = -24.0, 0.0   # lake centre (world x, z) - west of the spawn, clear of the hut and the radio tower
 RADIUS = 12.0          # carve radius = the water disc's radius
-DEPTH = 6.5            # metres the ground is lowered at the centre (deep enough to swim: the
-                       # water ends up ~3.7 m deep, a player floats with head out and can dive)
+DEPTH = 6.5            # metres the ground is lowered at the centre (deep enough to swim: the bed
+                       # ends up at ~-6.5, so the water is ~5.7 m deep there; a player floats with
+                       # head out and can dive)
 MARGIN = 1.5           # refine this far past the rim too, so the edge triangles are small
 MAX_EDGE = 1.0         # longest edge (metres) left in the refined area
 LEVEL = -0.8           # water surface y (the level def's water.level)
@@ -168,7 +169,8 @@ def carve_prim(js, binc, prim):
     else:
         raise SystemExit('refinement did not converge')
 
-    # 2 + 3. new vertices, welded by (position, colour) so the bowl is smooth-shaded, then carved
+    # 2 + 3. new vertices, welded by (position, colour), then carved. The sand keeps its per-face
+    #        colours, so a position can have several vertices; normals() below shades them as one.
     new_pos, new_col = list(pos), list(col) if col else None
     weld = {}
     new_idx = [i for tri in kept for i in tri]
@@ -189,11 +191,40 @@ def carve_prim(js, binc, prim):
     for tri in kept:
         for i in tri:
             assert bowl(pos[i]) == 0.0, 'unrefined vertex inside the bowl'
-    attrs['POSITION'] = fix_glb.append_accessor(js, binc, new_pos, 'VEC3')
+    attrs['POSITION'] = fix_glb.append_accessor(js, binc, new_pos, 'VEC3', bounds=True)
     if new_col is not None:
         attrs['COLOR_0'] = fix_glb.append_accessor(js, binc, new_col, 'VEC3')
+    attrs['NORMAL'] = fix_glb.append_accessor(js, binc, normals(new_pos, new_idx, len(pos)), 'VEC3')
     prim['indices'] = append_indices(js, binc, new_idx)
     return before, len(work)
+
+
+def normals(pos, idx, first_new):
+    """Smooth normals like fix_glb.fix_meshes (area-weighted face normals summed per vertex), except
+    that the new (refined) vertices sum per position: vertices that share a position but not a
+    colour then get the same normal, so the colour changes in the bowl leave no shading seams. The
+    original vertices (index < first_new) keep the normals fix_meshes would give them."""
+    acc = {}
+
+    def key(i):
+        return i if i < first_new else pos[i]
+    for t in range(0, len(idx) - 2, 3):
+        a, b, c = idx[t], idx[t + 1], idx[t + 2]
+        pa, pb, pc = pos[a], pos[b], pos[c]
+        ux, uy, uz = pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]
+        vx, vy, vz = pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]
+        n = (uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx)
+        for k in (a, b, c):
+            s = acc.setdefault(key(k), [0.0, 0.0, 0.0])
+            s[0] += n[0]
+            s[1] += n[1]
+            s[2] += n[2]
+    out = []
+    for i in range(len(pos)):
+        n = acc.get(key(i), (0.0, 0.0, 0.0))
+        length = math.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2) or 1.0
+        out.append((n[0] / length, n[1] / length, n[2] / length))
+    return out
 
 
 def ground_at(tris, x, z):
@@ -222,20 +253,31 @@ def check(js, binc, mesh):
             tri = (pos[idx[t]], pos[idx[t + 1]], pos[idx[t + 2]])
             if min(math.hypot(v[0] - CX, v[2] - CZ) for v in tri) < RADIUS + MARGIN + 2:
                 tris.append(tri)
-    rim = [ground_at(tris, CX + RADIUS * math.cos(a), CZ + RADIUS * math.sin(a))
+
+    def ground(x, z):
+        # nudge once like tests.lake does, then fail clearly instead of comparing None
+        y = ground_at(tris, x, z)
+        if y is None:
+            y = ground_at(tris, x + 0.011, z + 0.013)
+        if y is None:
+            raise SystemExit('no ground at %.2f %.2f near the lake' % (x, z))
+        return y
+    rim = [ground(CX + RADIUS * math.cos(a), CZ + RADIUS * math.sin(a))
            for a in (i * math.pi / 180 for i in range(360))]
-    bed = ground_at(tris, CX, CZ)
+    bed = ground(CX, CZ)
     shore = []
     for i in range(0, 360, 5):
         a = i * math.pi / 180
         r = RADIUS
-        while r > 0 and ground_at(tris, CX + r * math.cos(a), CZ + r * math.sin(a)) > LEVEL:
+        while r > 0 and ground(CX + r * math.cos(a), CZ + r * math.sin(a)) > LEVEL:
             r -= 0.05
         shore.append(r)
     print('rim ground: min %.2f max %.2f (water %.2f); lake bed %.2f; shoreline r %.2f..%.2f'
           % (min(rim), max(rim), LEVEL, bed, min(shore), max(shore)))
     if min(rim) <= LEVEL + 0.1:
         raise SystemExit('the water disc rim is not buried: ground %.2f at the rim' % min(rim))
+    if bed >= LEVEL - 1:
+        raise SystemExit('the lake bed %.2f is not below the surface %.2f' % (bed, LEVEL))
 
 
 def main():

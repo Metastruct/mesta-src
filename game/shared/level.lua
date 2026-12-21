@@ -105,9 +105,14 @@ local function collisionMesh(data, def)
   return verts, indices
 end
 
--- Ray down onto the level mesh to find ground height
+-- Ray down onto the level mesh to find ground height (nil off the map). A vertical ray exactly along a
+-- mesh edge can slip between its two triangles, so a miss is retried once a centimetre to the side.
 local function groundAt(world, x, z)
   local c, shape, px, py, pz = world:raycast(x, 500, z, x, -500, z, 'world')
+  if not c then
+    x, z = x + 0.011, z + 0.013
+    c, shape, px, py, pz = world:raycast(x, 500, z, x, -500, z, 'world')
+  end
   return c and py or nil
 end
 level.groundAt = groundAt

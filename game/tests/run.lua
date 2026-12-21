@@ -35,10 +35,8 @@ function tests.lake()
   local names = {}
   for name, def in pairs(level.defs) do if def.water then names[#names + 1] = name end end
   table.sort(names)
-  -- a vertical ray exactly along a mesh edge can slip between the two triangles: nudge it once
-  local function ground(world, x, z)
-    return level.groundAt(world, x, z) or level.groundAt(world, x + 0.011, z + 0.013)
-  end
+  -- level.groundAt retries a ray that slips between two triangles along their shared edge
+  local ground = level.groundAt
   for _, name in ipairs(names) do
     local info = level.load(name)
     local w = info.water
