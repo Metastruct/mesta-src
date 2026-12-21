@@ -24,6 +24,19 @@ pm.FILTER = 'world prop'
 pm.water = nil
 pm.SWIM = { buoy = 1.3, drag = 2.0, up = 3.0, down = 2.2, speed = 0.5 }
 
+-- Lifts (the vortex addon): upright cylinders { x, y, z (base center), r, h } that float a body up at about
+-- LIFT.up m/s, swirling it around the axis and drawing it gently inward. Also pure math on shared state: the
+-- addon keeps pm.lifts the same on the server and every client. Walking or jumping into one lifts you off; near
+-- the top it throws you outward; holding duck drops you out.
+pm.lifts = {}
+pm.LIFT = { up = 3.0, accel = 3.0, swirl = 2.5, pull = 1.2, fling = 4.0 }
+local function liftAt(s)
+  for _, L in ipairs(pm.lifts) do
+    local dx, dz = s.x - L.x, s.z - L.z
+    if s.y >= L.y - 0.5 and s.y < L.y + L.h and dx * dx + dz * dz < L.r * L.r then return L, dx, dz end
+  end
+end
+
 -- tunables (overridden from replicated convars)
 pm.params = {
   gravity = 16,
@@ -341,6 +354,13 @@ function pm.move(world, s, cmd, dt, p)
   local jump = bit.band(cmd.buttons, proto.IN_JUMP) ~= 0
   local duckHeld = bit.band(cmd.buttons, proto.IN_DUCK) ~= 0
 
+  local lift, ldx, ldz = liftAt(s)
+  if duckHeld then lift = nil end -- duck drops you out
+  if lift and s.onground then
+    s.onground = false
+    s.vy = math.max(s.vy, 1)
+  end
+
   if s.onground then
     if jump and not s.jumpheld then
       s.onground = false
@@ -381,6 +401,22 @@ function pm.move(world, s, cmd, dt, p)
       ay = p.gravity * (pm.SWIM.buoy * sub - 1)
       if jump then s.vy = pm.SWIM.up
       elseif duckHeld then s.vy = -pm.SWIM.down
+      end
+    end
+    if lift then
+      -- ease the vertical speed toward the lift's (gravity is cancelled), swirl around the axis, drift inward
+      local L = pm.LIFT
+      ay = (L.up - s.vy) * L.accel
+      local d = math.sqrt(ldx * ldx + ldz * ldz)
+      if d > 0.05 then
+        -- around the axis at L.swirl m/s and inward at up to L.pull m/s (more at the rim), both eased toward
+        local tx, tz = -ldz / d, ldx / d
+        local nx, nz = -ldx / d, -ldz / d
+        local kt = ((L.swirl - (s.vx * tx + s.vz * tz)) * L.accel) * dt
+        -- near the top the vortex throws you out instead (otherwise you would bob up there forever)
+        local inward = (s.y - lift.y) / lift.h > 0.85 and -L.fling or L.pull * d / lift.r
+        local kn = ((inward - (s.vx * nx + s.vz * nz)) * L.accel) * dt
+        s.vx, s.vz = s.vx + tx * kt + nx * kn, s.vz + tz * kt + nz * kn
       end
     end
     s.vy = s.vy + ay * dt * 0.5
