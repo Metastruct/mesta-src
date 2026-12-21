@@ -46,6 +46,14 @@ end
 
 local MAX_CHAT_LINES = 8
 
+-- Tab cycles where a message goes; the mode stays for the next time chat opens (this session)
+local CHAT_MODES = {
+  { name = 'global', label = 'Say:', prefix = '', r = 1, g = 0.8, b = 0.3 },
+  { name = 'local', label = 'Local:', prefix = '/lo ', r = 0.45, g = 0.9, b = 0.85 },
+  { name = 'tts', label = 'TTS:', prefix = '/tts ', r = 0.85, g = 0.6, b = 1 },
+}
+hud.chatMode = 1
+
 local function lineCount(s)
   local n = 1
   for _ in s:gmatch('\n') do n = n + 1 end
@@ -60,10 +68,14 @@ function hud.keypressed(key)
       return
     end
     local text = hud.chatText:gsub('^%s+', ''):gsub('%s+$', '')
+    -- a message that is itself a command (/lo, /tts, !goto...) goes as typed, whatever the mode
+    if text ~= '' and not text:match('^[!/%.]%a') then text = CHAT_MODES[hud.chatMode].prefix .. text end
     if text ~= '' then cl.say(text) end
     hud.chatOpen = false
   elseif key == 'escape' then
     hud.chatOpen = false
+  elseif key == 'tab' then
+    hud.chatMode = hud.chatMode % #CHAT_MODES + 1
   elseif key == 'backspace' then
     hud.chatText = hud.chatText:sub(1, -2)
     -- strip a dangling utf8 continuation
@@ -148,19 +160,20 @@ local function drawChat(pass, w, h)
   if hud.chatOpen then
     ui.rect(pass, 14, boxTop, 520, boxH, 0, 0, 0, 0.6)
     local caret = math.floor(now * 2) % 2 == 0 and '_' or ''
-    local tx = 22 + ui.textWidth('Say: ', size)
-    ui.text(pass, 'Say:', 22, boxTop + 5, size, 1, 0.8, 0.3, 1)
+    local mode = CHAT_MODES[hud.chatMode]
+    local tx = 22 + ui.textWidth(mode.label .. ' ', size)
+    ui.text(pass, mode.label, 22, boxTop + 5, size, mode.r, mode.g, mode.b, 1)
     for j, line in ipairs(inputLines) do
       ui.text(pass, line .. (j == #inputLines and caret or ''), tx, boxTop + 5 + (j - 1) * lineH, size, 1, 1, 1, 1)
     end
     if #inputLines > 1 or hud.chatText == '' then
-      ui.text(pass, 'Enter: send   Shift+Enter: new line', 534, boxTop + boxH - 16, 13, 0.7, 0.7, 0.7, 0.8, 'right')
+      ui.text(pass, 'Enter: send   Shift+Enter: new line   Tab: global/local/TTS', 534, boxTop + boxH - 16, 13, 0.7, 0.7, 0.7, 0.8, 'right')
     end
     -- typing a local-chat prefix: show who nearby would hear it (addons/localchat); the words
     -- admin's remote-lua uses ("l", "lm") must not trigger this
     local lc = _G.localchat
     local word = hud.chatText:match('^[!/%.]([%a]+)%s')
-    if lc and lc.inRange and (word == 'lo' or word == 'local') then
+    if lc and lc.inRange and (word == 'lo' or word == 'local' or (not word and CHAT_MODES[hud.chatMode].name == 'local')) then
       local names = lc.inRange()
       local text = 'local range hears: ' .. (#names > 0 and table.concat(names, ', ') or 'nobody nearby') .. ' (+you)'
       ui.text(pass, text, w - 20, boxTop + boxH - 16, 14, 0.45, 0.9, 0.85, 0.9, 'right')

@@ -113,7 +113,8 @@ if CLIENT then
     if px then sounds.playFile(path, px, py, pz) else sounds.playFile(path) end
   end
 
-  -- the speaker's voice travels with the line; /tts is not suppressed from chat, it is spoken too
+  -- the speaker's voice travels with the line (spatial, at the speaker); TTS is local: its text goes to
+  -- local chat (addons/localchat) instead of the public chat, when that addon is there
   hook.Add('ChatSend', 'tts', function(text)
     local body = text:match('^[%!/%.]tts%s+(.+)$')
     if not body then return end
@@ -121,6 +122,10 @@ if CLIENT then
     net.WriteString(voiceVar.value or '')
     net.WriteString(body:sub(1, 500))
     net.SendToServer()
+    if _G.localchat then
+      cl.say('/lo ' .. body)
+      return true
+    end
   end)
 
   net.Receive('S_TTS', function()

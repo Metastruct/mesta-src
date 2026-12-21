@@ -9,7 +9,7 @@ local input = require 'client.input'
 local view = require 'client.view'
 local ui = require 'client.ui'
 
-local enabled = con.var({ name = 'cl_minimap', default = 1, flags = { archive = true }, help = 'Draw the minimap' })
+local enabled = con.var({ name = 'cl_minimap', default = 0, flags = { archive = true }, help = 'Draw the minimap (off by default)' })
 local rangeVar = con.var({ name = 'cl_minimap_range', default = 45, min = 10, max = 200, flags = { archive = true }, help = 'Minimap half-range in meters' })
 
 hook.Add('HUDPaint', 'minimap', function(pass, w, h)
