@@ -7,7 +7,8 @@
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
 src="$here/build/imgui-src"
-out="$here/lib/$(uname -s | tr 'A-Z' 'a-z')-$(uname -m | sed 's/aarch64/arm64/;s/x86_64/x64/')"
+# lib/linux-x86_64 or lib/linux-arm64: the names imgui_world.lua's loader probes
+out="$here/lib/$(uname -s | tr 'A-Z' 'a-z')-$(uname -m | sed 's/aarch64/arm64/')"
 mkdir -p "$out"
 if [ ! -d "$src" ]; then
   git clone --depth 1 --recursive https://github.com/sonoro1234/LuaJIT-ImGui.git "$src"
