@@ -7,10 +7,9 @@ testing and the public test server.
 
 | Path | What |
 |---|---|
-| `engine/lovr` | LÖVR, vendored as a git submodule (pinned to the upstream `dev` commit the game is tested with). |
+| `engine/lovr` | Our LÖVR fork (branch `mesta`: upstream `dev` plus our engine commits), a git submodule. |
 | `game/` | The LÖVR project: `main.lua` / `conf.lua` dispatch to the server, client or tests. |
 | `game/lib/` | Realm-agnostic libraries: `buf` (FFI byte buffers), `hook`, `timer` (GMod-style), `addons` (loader), `json`, `credits`, `log`, `socket`. |
-| `engine/patches/` | Small fixes applied to LÖVR at build time (CI and the Linux server build). |
 | `.github/workflows/` | CI: builds, tests and the nightly downloads. |
 | `game/shared/` | Code that runs on both sides: protocol, player movement, level loading, convars, weapons registry. |
 | `game/server/` | Dedicated server: authoritative simulation, snapshots, lag compensation, voice relay, prop carrying (`grab.lua`), REPL, status page and web console (`http.lua`, `web/`). |
@@ -29,7 +28,7 @@ git submodule update --init engine/lovr
 powershell -File tools\build_lovr.ps1
 ```
 
-This applies `engine/patches/*.patch` and builds `engine\lovr\build-win\Release\mesta.exe` (LÖVR named mesta, with
+This builds `engine\lovr\build-win\Release\mesta.exe` (LÖVR named mesta, with
 `engine/mesta.ico`; SteamVR shows that icon and `t.headset.name` from conf.lua). The run scripts fall back to `X:\do\GMod\lovr\build-win\Release\lovr.exe`,
 or use the `LOVR` environment variable when it is set.
 
@@ -198,7 +197,7 @@ The public test server runs on `meta3.duckdns.org` (Debian), as the `srcds` user
   ```
 
   `tools/deploy/install_server.sh` updates `~srcds/mesta`, builds headless LÖVR when the engine commit changed
-  (`tools/build_server_linux.sh`, which applies `engine/patches/*.patch`), writes `game/cfg/server.cfg` with a random
+  (`tools/build_server_linux.sh`), writes `game/cfg/server.cfg` with a random
   `rcon_password` on the first install (not in git), installs `tools/deploy/mesta.service` and the nginx site.
 - Manage it: `ssh root@meta3.duckdns.org systemctl --user -M srcds@ status mesta` (or `restart`, `stop`);
   logs in `~srcds/mesta/logs/server.console.log` and `journalctl _SYSTEMD_USER_UNIT=mesta.service` (as root).

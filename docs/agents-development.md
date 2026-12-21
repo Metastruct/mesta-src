@@ -14,35 +14,26 @@ Back to [AGENTS.md](../AGENTS.md). Full details: [DEVELOPERS.md](../DEVELOPERS.m
   `game/cfg/server.cfg` (it holds the rcon password), and models whose license forbids redistribution (the Toastacuga's
   `.glb`; only its README, LICENSE and `.gitignore` are in git).
 
-## The engine: a submodule plus patch files
+## The engine: our LÖVR fork
 
-- `engine/lovr` is a git submodule of upstream [bjornbytes/lovr](https://github.com/bjornbytes/lovr), branch `dev`,
-  pinned to one commit. We can't push upstream, so **nothing is ever committed inside the submodule**.
-- Our engine changes are patch files in `engine/patches/`, applied in name order to the submodule's working tree at
-  build time:
-  - `0001-headless-modeldata-include.patch`: the headless Linux server build compiles.
-  - `0002-mesta-app-name-and-icon.patch`: `t.headset.name` in `conf.lua` (the name SteamVR shows), and the CMake options
-    `LOVR_ICON` (the executable's icon) and `LOVR_OUTPUT_NAME` (`mesta.exe`).
-- They are applied by `tools/build_lovr.ps1` (Windows), `tools/build_server_linux.sh` (Linux and the public server;
-  it also reverses them first so a new submodule commit checks out cleanly), `.github/workflows/build.yml` (CI) and
-  the manual Linux steps in README.md. Each applies a patch only if `git apply --check` passes, so running them again
-  is safe.
-- In a built checkout the patches are applied, so `git status` shows `m engine/lovr`. That is expected: don't
-  `git add engine/lovr` unless you are deliberately moving to another upstream commit.
-- **Pitfall:** a patch that no longer applies is skipped silently, and the build succeeds without it (SteamVR would show
-  "LÖVR" again, say). After changing the engine or the patches, check that the build log says `applied <name>` or that
-  `git -C engine/lovr apply -R --check ../patches/<name>` passes.
-
-To change the engine:
-
-1. Edit the files in `engine/lovr`.
-2. Save only your files as the next numbered patch, e.g.
-   `git -C engine/lovr diff -- src/foo.c src/foo.h > engine/patches/0003-what-it-does.patch`. A plain `git diff` would
-   also pick up the other patches, which are applied in the same tree.
-3. Rebuild (below) and test. Keep patches small, and write in the patch file's first lines why it exists.
-
-To move to a newer LÖVR: `git -C engine/lovr checkout .`, check out the new commit in the submodule, re-apply the
-patches and fix the ones that fail, then commit the new submodule pointer together with the fixed patches.
+- `engine/lovr` is a git submodule holding our fork of [bjornbytes/lovr](https://github.com/bjornbytes/lovr): branch
+  `mesta` = upstream `dev` plus our own engine commits, one commit per change with the reason in its message:
+  the headless build fix, `t.headset.name` (the name SteamVR shows) with the CMake options `LOVR_ICON` and
+  `LOVR_OUTPUT_NAME` (`mesta.exe`), and the Jolt listener teardown fix. (Before 2026-12-21 these were patch files in
+  `engine/patches/`.)
+- `.gitmodules` names its future home, `https://github.com/Metastruct/mesta-lovr`. Until that exists, each machine
+  overrides the url in its own git config (not committed) with a local repo; `agents_local.md` says which one:
+  `git config submodule.engine/lovr.url <local repo>` in the superproject, and the same url as `origin` inside
+  `engine/lovr`.
+- Engine changes are ordinary commits in `engine/lovr` on branch `mesta`; push them to the fork repo (`origin`), then
+  commit the new submodule pointer in this repo (`git add engine/lovr`) in the same piece of work. A pointer to a
+  commit that only exists on your machine breaks everyone else's checkout, so push the engine first.
+- `git status` showing `m engine/lovr` (lowercase) means uncommitted changes inside the engine; `M engine/lovr`
+  means the submodule is on another commit than the pointer.
+- To take in a newer LÖVR: in `engine/lovr`, `git fetch upstream` (bjornbytes/lovr), `git merge upstream/dev` on
+  `mesta`, fix conflicts, build and test, push, then commit the new pointer here.
+- The build scripts build whatever `engine/lovr` has checked out; they only check the submodule out when it's
+  missing. `tools/deploy/install_server.sh` resets the public server's engine tree to exactly the pinned commit.
 
 ## Building
 

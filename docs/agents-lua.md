@@ -58,7 +58,7 @@ Back to [AGENTS.md](../AGENTS.md). The APIs (hooks, `net`, `SV.*`, timers, conva
   `ffi.C.<symbol>` works (standard LuaJIT behaviour; without a cdef you get "missing declaration for symbol").
   Verified live: `ffi.cdef[[int getpid(void);]]` + `ffi.C.getpid()` returns the pid.
 - Missing in this build: the global `traceback`, `jit.util`, `jit.newversion`. `jit.off`/`jit.on` exist.
-- The engine (`engine/lovr`) is a submodule patched by `engine/patches/`; none of the patches touch text or FFI, so
+- The engine (`engine/lovr`) is our LÖVR fork; none of our engine commits touch text or FFI, so
   anything missing above is stock LÖVR/LuaJIT behaviour, not a project regression.
 
 ## Testing your change

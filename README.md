@@ -49,14 +49,16 @@ sudo apt-get install -y git cmake build-essential libcurl4-openssl-dev xorg-dev 
   libxkbcommon-dev libxkbcommon-x11-dev libxcb-xkb-dev mesa-vulkan-drivers
 git clone -b main --recurse-submodules https://github.com/Metastruct/mesta-src mesta
 cd mesta
-for p in engine/patches/*.patch; do git -C engine/lovr apply "../patches/$(basename "$p")"; done
 cmake -S engine/lovr -B build -D CMAKE_BUILD_TYPE=Release
 cmake --build build -j
 build/bin/lovr game
 ```
 
-`build/bin/lovr game +name yourname` sets your name on the way in. To update later: `git -C engine/lovr checkout .`,
-`git pull`, `git submodule update`, then the patch, `cmake --build build -j` steps again.
+`build/bin/lovr game +name yourname` sets your name on the way in. To update later: `git pull`,
+`git submodule update --recursive`, `cmake --build build -j`.
+
+The engine submodule is our LÖVR fork, [Metastruct/mesta-lovr](https://github.com/Metastruct/mesta-lovr) (branch
+`mesta`). It isn't published yet, so for now building from source works only on the developers' machines.
 
 
 ## Controls (default binds)

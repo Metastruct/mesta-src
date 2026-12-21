@@ -8,21 +8,11 @@
 set -e
 root=$(cd "$(dirname "$0")/.." && pwd)
 src="$root/engine/lovr"
-# undo our engine patches first, so a changed engine commit checks out cleanly (they are applied again below)
-if [ -d "$src/.git" ] || [ -f "$src/.git" ]; then
-  for patch in "$root"/engine/patches/*.patch; do
-    [ -f "$patch" ] && git -C "$src" apply -R --check "$patch" 2>/dev/null && git -C "$src" apply -R "$patch"
-  done
-fi
-git -C "$root" submodule update --init engine/lovr
+# engine/lovr is our LÖVR fork (branch mesta). Only check it out when it isn't there yet: on a dev machine it may be
+# on a branch someone is working on, and this builds whatever is checked out. (install_server.sh moves the server's
+# checkout to the pinned commit itself.)
+[ -f "$src/CMakeLists.txt" ] || git -C "$root" submodule update --init engine/lovr
 git -C "$src" submodule update --init --recursive
-# local fixes for the engine (engine/patches/*.patch), applied once
-for patch in "$root"/engine/patches/*.patch; do
-  [ -f "$patch" ] || continue
-  if git -C "$src" apply --check "$patch" 2>/dev/null; then
-    git -C "$src" apply "$patch" && echo "applied $(basename "$patch")"
-  fi
-done
 mkdir -p "$src/build-server"
 cd "$src/build-server"
 cmake .. -DCMAKE_BUILD_TYPE=Release \

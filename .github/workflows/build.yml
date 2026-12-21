@@ -1,7 +1,7 @@
 # Builds mesta (LÖVR + game) for Windows, runs the headless tests, and publishes the ready-to-run download as the
 # rolling "nightly" prerelease. To save CI minutes it runs only when started by hand (Actions > Build > Run workflow)
 # or when a push makes the old download incompatible: proto.VERSION in game/shared/proto.lua changed, or the engine
-# (engine/lovr, engine/patches) did. The download carries its own copy of game/, so game-only changes reach it at the
+# (engine/lovr, our LÖVR fork) did. The download carries its own copy of game/, so game-only changes reach it at the
 # next build (start one by hand when players should get them). The Linux jobs (server + tests, client) are switched
 # off to save CI minutes: delete their `if: false` lines (and add them back to the nightly's `needs`) to turn them on.
 name: Build
@@ -78,12 +78,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
-      - name: Apply engine patches
-        shell: bash
-        run: for p in engine/patches/*.patch; do git -C engine/lovr apply --check "../patches/$(basename "$p")" 2>/dev/null && git -C engine/lovr apply "../patches/$(basename "$p")"; done; true
       - name: Build LÖVR
         run: |
-          # mesta.exe with the mesta icon (engine/patches/0002: the window, taskbar and SteamVR show it)
+          # mesta.exe with the mesta icon (the fork's LOVR_OUTPUT_NAME / LOVR_ICON: the window, taskbar and SteamVR show it)
           cmake -S engine/lovr -B build -D LOVR_VERSION_HASH=$("${{ github.sha }}".Substring(0, 6)) -D LOVR_OUTPUT_NAME=mesta -D "LOVR_ICON=${{ github.workspace }}/engine/mesta.ico"
           cmake --build build --config Release --parallel
       - name: Tests
@@ -121,8 +118,6 @@ jobs:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
-      - name: Apply engine patches
-        run: for p in engine/patches/*.patch; do git -C engine/lovr apply --check "../patches/$(basename "$p")" 2>/dev/null && git -C engine/lovr apply "../patches/$(basename "$p")"; done; true
       - name: Build LÖVR
         run: |
           cmake -S engine/lovr -B build -D CMAKE_BUILD_TYPE=Release -D LOVR_VERSION_HASH=${GITHUB_SHA::6}

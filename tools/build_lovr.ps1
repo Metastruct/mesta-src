@@ -5,13 +5,10 @@ $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot\.."
 $src = "$root\engine\lovr"
 $cmake = if (Get-Command cmake -ErrorAction SilentlyContinue) { 'cmake' } elseif (Test-Path 'Y:\a\cmake\bin\cmake.exe') { 'Y:\a\cmake\bin\cmake.exe' } else { throw 'cmake not found' }
-git -C $root submodule update --init engine/lovr
+# engine/lovr is our LÖVR fork (branch mesta). Only check it out when it isn't there yet: a developer may be working
+# on a branch in it, and building builds whatever is checked out.
+if (-not (Test-Path "$src\CMakeLists.txt")) { git -C $root submodule update --init engine/lovr }
 git -C $src submodule update --init --recursive
-# our engine patches (engine/patches/*.patch), each applied once
-foreach ($p in Get-ChildItem "$root\engine\patches\*.patch") {
-  cmd /c "git -C `"$src`" apply --check `"$($p.FullName)`" 2>nul" # (cmd: stderr would stop this script)
-  if ($LASTEXITCODE -eq 0) { git -C $src apply $p.FullName; "applied $($p.Name)" }
-}
 New-Item -ItemType Directory -Force "$src\build-win" | Out-Null
 Push-Location "$src\build-win"
 try {

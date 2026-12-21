@@ -1,12 +1,15 @@
 #!/bin/sh
 # Install or update the mesta dedicated server. Run as root on the server (Debian/Ubuntu):
-#   sh install_server.sh /path/to/mesta.bundle [user]
-# The bundle comes from `git bundle create mesta.bundle HEAD main` (or pass a git URL).
+#   sh install_server.sh /path/to/mesta.bundle [user] [/path/to/lovr.bundle]
+# The bundle comes from `git bundle create mesta.bundle HEAD main` (or pass a git URL). The engine (engine/lovr, our
+# LÖVR fork) comes from the third argument when given: a bundle of the fork's branches (`git -C <fork> bundle create
+# lovr.bundle mesta`) or a git URL; without it, from the url in .gitmodules.
 # Sets up: ~user/mesta (git checkout), headless LÖVR build, cfg/server.cfg with a random
 # rcon_password (first install only), a systemd user service with linger, and nginx on TCP 27016.
 set -e
 src=${1:?usage: install_server.sh <bundle-or-url> [user]}
 user=${2:-srcds}
+engine=${3:-}
 home=$(getent passwd "$user" | cut -d: -f6)
 dir="$home/mesta"
 as_user() { runuser -u "$user" -- "$@"; }
@@ -17,7 +20,17 @@ if [ -d "$dir/.git" ]; then
 else
   as_user git clone -q -b main "$src" "$dir"
 fi
-as_user git -C "$dir" submodule set-url engine/lovr https://github.com/bjornbytes/lovr >/dev/null 2>&1 || true
+# the engine: a local url (this deploy's bundle) overrides .gitmodules in the checkout's own git config, and the
+# server's engine tree is reset to exactly the pinned commit (it is a build tree, not a place to edit)
+if [ -n "$engine" ]; then
+  as_user git -C "$dir" config submodule.engine/lovr.url "$engine"
+  [ -e "$dir/engine/lovr/.git" ] && as_user git -C "$dir/engine/lovr" remote set-url origin "$engine"
+fi
+if [ -e "$dir/engine/lovr/.git" ]; then
+  as_user git -C "$dir/engine/lovr" checkout -q -- .
+  [ -n "$engine" ] && as_user git -C "$dir/engine/lovr" fetch -q origin
+fi
+as_user git -C "$dir" submodule update --init engine/lovr
 # the version stamp the server prints at startup and reports via /api/status; written on every deploy,
 # not only when the engine is rebuilt (the engine build below is skipped when its commit is unchanged)
 as_user sh -c "git -C '$dir' rev-parse --short HEAD > '$dir/game/BUILD'"

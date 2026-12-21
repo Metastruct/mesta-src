@@ -6,7 +6,7 @@ architecture: [DEVELOPERS.md](DEVELOPERS.md). Read the guide for what you are ab
 
 | Working on | Read |
 |---|---|
-| the engine (C, CMake), `engine/patches/`, git, branches, CI, builds, running and testing games, the public server | [docs/agents-development.md](docs/agents-development.md) |
+| the engine (C, CMake; our LÖVR fork in `engine/lovr`), git, branches, CI, builds, running and testing games, the public server | [docs/agents-development.md](docs/agents-development.md) |
 | game code: `game/**/*.lua`, addons, netcode, UI, VR | [docs/agents-lua.md](docs/agents-lua.md) |
 | anything under an `assets/` folder: models, avatars, sounds, music, images, fonts; their license `.json` files | [docs/agents-assets.md](docs/agents-assets.md) |
 
