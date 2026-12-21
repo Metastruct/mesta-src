@@ -10,7 +10,8 @@
 -- The HUD, console and chat show only on the desktop window (the mirror), not in the headset.
 -- The avatar: every usercmd carries the head and both hands (cmd.pose, relative to the feet), the server passes them on
 -- in the snapshots, and client/avatar.lua poses the body from them (the body turns with the head, the arms reach the
--- hands). Your own body is drawn in the headset without its head.
+-- hands). Your own body is drawn in the headset without its head. 'hand/left' / 'hand/right' are OpenXR grip poses
+-- (-Z up the handle); the drawn hands turn them so the fingers point forward (client/vrhand.lua, cl_vr_hand_pitch).
 -- Controller buttons (the tables HELD and PRESSED below; README.md "VR" lists them for players):
 --   right trigger   attack                     left trigger   attack2
 --   right grip      use                        left stick     walk; click: run
@@ -29,6 +30,7 @@
 local input = require 'client.input'
 local cl = require 'client.game'
 local pm = require 'shared.pmove'
+local vrhand = require 'client.vrhand'
 
 local vr = {
   enabled = MESTA_VR == true and lovr.headset ~= nil,
@@ -349,7 +351,8 @@ function vr.setViews(pass)
 end
 
 -- simulator: the mouse turns the simulated head (instead of LÖVR's own simulator controls, which use the same keys
--- as the game), and the hands sit in front of it
+-- as the game), and the hands sit in front of it, pointing where the head looks. Their grip poses are tilted from the
+-- aim like a Valve Index's (vrhand.gripFromAim), so the simulator shows what a real controller does to drawn hands.
 if vr.enabled and vr.simulated then
   local simYaw, simPitch = 0, 0
   vr.simHead = { 0, 1.7, 0 } -- tests move it to walk in the "room"
@@ -363,12 +366,12 @@ if vr.enabled and vr.simulated then
     local q = quat(simYaw, 0, 1, 0) * quat(simPitch, 1, 0, 0)
     local head = vec3(vr.simHead[1], vr.simHead[2], vr.simHead[3])
     lovr.headset.setPose('head', head, q)
-    local hp = head + q * vec3(0.15, -0.12, -0.4)
-    lovr.headset.setPose('hand/right', hp, q)
-    lovr.headset.setPose('hand/right/point', hp, q)
-    local lp = head + q * vec3(-0.15, -0.15, -0.35)
-    lovr.headset.setPose('hand/left', lp, q)
-    lovr.headset.setPose('hand/left/point', lp, q)
+    for _, h in ipairs({ { 'hand/right', 0.15, -0.12, -0.4 }, { 'hand/left', -0.15, -0.15, -0.35 } }) do
+      local p = head + q * vec3(h[2], h[3], h[4])
+      lovr.headset.setPose(h[1] .. '/point', p, q)
+      local gx, gy, gz, gq = vrhand.gripFromAim(p.x, p.y, p.z, q, h[1] == 'hand/left')
+      lovr.headset.setPose(h[1], vec3(gx, gy, gz), gq)
+    end
   end
 end
 

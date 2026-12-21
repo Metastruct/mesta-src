@@ -7,6 +7,7 @@ local level = require 'shared.level'
 local vars = require 'shared.vars'
 local sky = require 'client.sky'
 local avatar = require 'client.avatar'
+local vrhand = require 'client.vrhand'
 local input = require 'client.input'
 local cl = require 'client.game'
 local sounds = require 'client.sounds'
@@ -994,11 +995,15 @@ function view.draw(pass, dt)
           p.shadowDrawn = true
           local hand = avatar.handPose(p.avatar, base)
           if pose and not dead and wdef and wdef.name ~= 'hands' then
-            -- VR: in the networked right controller, as its owner sees it (drawVRHands)
-            local q = quat.pack(pose[18], pose[19], pose[20], pose[21])
-            local a, ax, ay, az = q:toangleaxis()
-            drawHeldWeapon(pass, wdef.id, mat4(x + pose[15], y + pose[16], z + pose[17]):rotate(a, ax, ay, az)
-              :translate(0, 0.02, 0.05), id)
+            -- VR: on the right controller's aim pose, as its owner sees it (drawVRHands). The networked pose is the
+            -- grip (its -Z runs up the handle): turn it into the aim like an Index's (client/vrhand.lua)
+            local qx, qy, qz, qw = pose[18], pose[19], pose[20], pose[21]
+            local n = math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
+            if n < 1e-6 then qx, qy, qz, qw, n = 0, 0, 0, 1, 1 end
+            local q = vrhand.aimFromGrip(quat.pack(qx / n, qy / n, qz / n, qw / n))
+            local o = q * vec3(vrhand.AIM[1], vrhand.AIM[2], vrhand.AIM[3])
+            drawHeldWeapon(pass, wdef.id, mat4(x + pose[15] + o.x, y + pose[16] + o.y, z + pose[17] + o.z)
+              :rotate(q):translate(0, 0.02, 0.05), id)
           elseif hand and wdef and wdef.name ~= 'hands' then
             -- undo the model scale for the held item, aim along view
             local hx, hy, hz = hand:getPosition()

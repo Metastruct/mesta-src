@@ -14,6 +14,7 @@
 local ui = require 'client.ui'
 local cl = require 'client.game'
 local vr = require 'client.vr'
+local vrhand = require 'client.vrhand'
 local worldui = require 'client.worldui'
 local weapons = require 'shared.weapons'
 local avatar = require 'client.avatar'
@@ -692,15 +693,16 @@ local function drawWristChat(pass, w, h)
 end
 
 local WRIST_W = 0.2 -- meters
--- on the back of the left wrist (OpenXR grip: +X leaves the left palm, -Z points out of the fist), the text running
--- along the forearm toward the hand, its top away from you when you look at it like a watch
+-- on the back of the left wrist, the text running along the forearm toward the hand, its top away from you when you
+-- look at it like a watch. Placed in the hand frame (client/vrhand.lua: -Z along the fingers, +X leaves the left
+-- palm), which is the controller's grip turned so the fingers point forward, not up the handle
 menus.wristChat = worldui.new('wristchat', { w = 640, h = 380, pinned = true, draw = drawWristChat,
   follow = function(pose)
     if not wristChat:bool() then return nil end
     local x, y, z, qx, qy, qz, qw = vr.worldPose('hand/left')
     if not x then return nil end
-    local angle, ax, ay, az = quat.pack(qx, qy, qz, qw):toangleaxis()
-    pose:identity():translate(x, y, z):rotate(angle, ax, ay, az):translate(-0.05, 0, 0.13)
+    local q = vrhand.fromGrip(quat.pack(qx, qy, qz, qw), true)
+    pose:identity():translate(x, y, z):rotate(q):translate(-0.05, 0, 0.13)
       :rotate(math.pi, 0.70710678, 0, -0.70710678)
     return WRIST_W
   end })

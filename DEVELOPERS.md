@@ -233,7 +233,7 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
 
 - `lovr game --test all`: headless tests (byte buffers, JSON, asset credits, level loading and collision, movement, net library,
   TCP/UDP sockets over loopback, the blink weapon's arc and its server side, the VR quick menu's choice and the holster
-  zone; one alone with `--test blink`, `blink_server`, `quickmenu`, ...). CI runs them on Windows (the Linux CI jobs are switched off to save CI minutes).
+  zone, the VR hand frame; one alone with `--test blink`, `blink_server`, `quickmenu`, `vrhand`, ...). CI runs them on Windows (the Linux CI jobs are switched off to save CI minutes).
 - `powershell -File tools\test_mp.ps1 -Seconds 10 -Bots 2 -BotMode 2 -ViewerArgs "+thirdperson 1 +net_graph 2"`:
   starts a server, bots (`cl_bot 1` wanders, `cl_bot 2` aims and shoots) and a viewer, then saves a screenshot of the viewer.
   Test clients run with `--noconfig`, so they don't read or change your `config.cfg`.
@@ -396,7 +396,13 @@ Priority: keep multiplayer solid first.
   the hips when the headset is below the model's head, and curls the fingers (`vr.fingerCurls`: measured from the
   OpenXR hand skeleton, which SteamVR gives for Index controllers, at least 1/255 so a measured open hand is never all
   zeros, which mean no finger data (addon `vrgestures`); else trigger: index, grip: the others; the curl
-  axis is across each finger in the rest pose; a hand without a ring finger curls its little finger by both). `avatar.fitHeight` scales the model to the player's height (the
+  axis is across each finger in the rest pose; a hand without a ring finger curls its little finger by both). The
+  networked hand orientation is the OpenXR grip pose ('hand/left', -Z up the handle through the fist); the drawn hand
+  is the grip turned by `cl_vr_hand_pitch / yaw / roll` (`client/vrhand.lua`, default -55 degrees: the Index's
+  grip-to-aim turn from SteamVR's render model, so the fingers point along the laser; `--test vrhand`). Aiming, the
+  laser, your held weapon, the pen, the quick menu and the holster keep the raw grip and aim poses; other players'
+  weapons are drawn on their grip turned into an Index aim (`vrhand.aimFromGrip`). The `--vr-sim` hands' grips are
+  tilted from their aims like an Index's, so the simulator shows the same thing. `avatar.fitHeight` scales the model to the player's height (the
   highest the headset has been, sinking 2 mm/s). Your own first-person body is a second copy of the model with
   its head scaled away (one model draws one pose per frame); the full one casts the shadow and shows in mirrors.
   VR input addons: `addons/vr_quickmenu` (double-tap and hold the mic button: six actions around the hand, chosen by
