@@ -19,7 +19,9 @@
 --   right B         reload
 --   left upper face button (Y on Touch, B on Index), or the left menu button (WMR, Touch): main menu
 --   left lower face button (X on Touch, A on Index): mic (+voicerecord: mute / unmute, or push to talk in
---                   voice_mode ptt; client/voice.lua)
+--                   voice_mode ptt; client/voice.lua); double tap and hold: the quick menu (addons/vr_quickmenu)
+--   right grip behind the head: take or holster the weapon kept there (addons/vr_holster)
+-- Addons take a button for themselves with the VRButton hook (see the HELD loop in vr.update).
 -- Valve Index (knuckles) follows VRChat's default Index layout where it fits: right A jumps, left B opens the menu
 -- (VRChat's quick menu), left A toggles the mic. This is from memory of VRChat's SteamVR default bindings, not
 -- checked against a current copy, so treat the mic button in particular as a best guess. Touch gets the same spots
@@ -115,6 +117,11 @@ function vr.handMatrix(device)
   if not m then m = lovr.math.newMat4() hands[device] = m end
   m:set(origin):translate(x, y, z):rotate(angle, ax, ay, az)
   return m
+end
+
+-- a point in the tracking space (the room, as lovr.headset.getPose gives it) in the world
+function vr.roomToWorld(x, y, z)
+  return lovr.math.mat4(origin):translate(x, y, z):getPosition()
 end
 
 -- a device's pose in the world: x, y, z, and the orientation quaternion's x, y, z, w (nil when it isn't tracked)
@@ -239,7 +246,10 @@ function vr.update(dt)
   for i, b in ipairs(HELD) do
     local down = h.isDown(b[1], b[2]) == true
     local key = 'h' .. i
-    if down ~= (was[key] or false) then
+    -- hook VRButton(device, button, down, action): an addon returning true takes this press or release for itself
+    -- (the quick menu takes the mic button's second tap, the holster the right grip behind the head). Take the
+    -- release of a press you took, and only that, or the action stays held.
+    if down ~= (was[key] or false) and hook.Run('VRButton', b[1], b[2], down, b[3]) ~= true then
       input.actions[b[3]] = down or nil
       local c = b[4] and con.cmds[(down and '+' or '-') .. b[3]:sub(2)]
       if c then c.fn({}, '', 'bind') end

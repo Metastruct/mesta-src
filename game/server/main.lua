@@ -347,6 +347,7 @@ function PLAYER:GetMoveType() return self.state and self.state.noclip and MOVETY
 function PLAYER:SetMoveType(mt)
   if self.state then self.state.noclip = mt == MOVETYPE_NOCLIP end
 end
+function PLAYER:SetPos(x, y, z) sv.teleport(self, x, y, z) end
 function PLAYER:ChatPrint(text) sv.chatTo(self, text) end -- in their chat, as a server line
 function PLAYER:Kill() sv.damage(self, self, 1000) end
 local metas = { Player = PLAYER }
@@ -640,6 +641,21 @@ function sv.trace(p, cmd, range)
   if not hit.collider and not hit.player then return nil end
   hit.x, hit.y, hit.z = ox + dx * hit.dist, oy + dy * hit.dist, oz + dz * hit.dist
   return hit
+end
+
+-- Move a player's feet to x, y, z at once (aowl's !goto / !bring, the blink weapon, ply:SetPos). Velocity is zeroed
+-- and a carried prop dropped. Their own client needs nothing more: its next snapshot carries the new position and
+-- prediction replays the unacknowledged usercmds from there (a jump of 2 m or more is not smoothed, it snaps).
+-- Hook PlayerTeleported(p, x, y, z, fromx, fromy, fromz) runs after (addons/blink plays the whoosh there).
+function sv.teleport(p, x, y, z)
+  local s = p.state
+  if not s then return end
+  local fx, fy, fz = s.x, s.y, s.z
+  s.x, s.y, s.z = x, y, z
+  s.vx, s.vy, s.vz = 0, 0, 0
+  s.onground = false
+  if p.held then grab.stop(p) end -- let go of what they carried
+  hook.Run('PlayerTeleported', p, x, y, z, fx, fy, fz)
 end
 
 -- One hitscan of a shot: world + players (lag-compensated rewind), damage / impulse, EV_SHOT

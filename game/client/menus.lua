@@ -390,7 +390,9 @@ local function drawWeapons(pass, w, h)
   ui.text(pass, 'Weapons', 30, 22, 40, 1, 0.8, 0.3, 1)
   local bw, bh, n = 205, 58, 0
   for slot = 1, weapons.SLOT_COUNT do
+    -- hook WeaponHidden(w): true leaves it out (addons/vr_holster: the weapon behind your head)
     for _, wd in ipairs(weapons.slots[slot] or {}) do
+      if hook.Run('WeaponHidden', wd) == true then goto continue end
       local col, row = n % 4, math.floor(n / 4)
       local by = 92 + row * (bh + 12)
       if by + bh <= h - 90 then
@@ -400,6 +402,7 @@ local function drawWeapons(pass, w, h)
         end)
       end
       n = n + 1
+      ::continue::
     end
   end
   button(pass, list, 30, h - 80, 250, 60, 'Back', false, function()

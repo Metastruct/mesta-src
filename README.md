@@ -150,10 +150,24 @@ headset it falls back to a simulated one; `--vr-sim` always uses the simulator (
   Y (or the menu button on the left controller): main menu. X: mic on / off (like K; held to talk with
   `voice_mode ptt`). On Valve Index controllers, which have A and B on both hands, it follows VRChat's Index layout:
   left B opens the main menu, left A turns the mic on and off.
+- Quick menu: tap the mic button (X; Index: left A) twice and hold the second tap. Six labels appear around your hand
+  (Menu up, Mute / Unmute down, Flashlight right, Undo left, Blink forward, Last weapon back); move your hand about
+  9 cm toward one so it lights up and let go to do it, or let go in the middle to cancel. Turning the controller turns
+  the labels so you can read the ones behind. The first tap still switches the mic at once; the second tap switches
+  it back, so a double tap leaves the mic as it was.
+- Blink, the short teleport, rides behind your head: reach behind your head with your right hand (a small tag shows
+  in front of you and the controller buzzes) and squeeze grip to take it; squeeze there again to put it back. Squeeze
+  there while holding another weapon (or let go of grip there) to holster that one instead: the weapon behind your
+  head stays out of the main menu's weapon list (`cl_vr_holster`).
 - A small mic icon low on the left of your view shows the mic: red and crossed out when muted, green and glowing
   while your voice is sent (`voice_icon 0` hides it). The main menu's Mic and Mic mode buttons do the same as X.
 - Your right hand aims: shots, use and picking things up go where its red laser points. Point the laser at the
   radio's or the weather station's panel and press the trigger (or grip) to press a button.
+- Blink (also slot 5 on the desktop): hold the trigger (left click) to aim an arc; a green ring and a ghost of you
+  show where you would land, red with the reason when you can't (too far: 15 m, a wall, no floor, the ceiling too low,
+  no room, or a gap too narrow for the arc). Let go to teleport there; the left trigger (right click) cancels, and so
+  does pointing at a menu panel while you aim. Others hear a whoosh where you leave and
+  where you arrive, also for `!goto` and `!bring` (the player list's Go to and Bring).
 - Walking around your room walks your player too; walls stop you (the view is pushed back).
 - Your avatar follows your head and hands: others (and you, in a mirror) see it look where you look and reach where
   your hands are, and its fingers curl as you pull the trigger (index finger) and grip (the rest). It is scaled to your
@@ -288,6 +302,8 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
   [OpenGameArt](https://opengameart.org/content/crowbar), CC0 (exported from the .blend with Blender).
 - `game/addons/flashlight/assets/sounds/flashlight_on.ogg`, `flashlight_off.ogg`: "Torch Click-Assorted" by TheWoodlandNomad,
   via [Freesound](https://freesound.org/people/TheWoodlandNomad/sounds/363087/), CC0 (on and off clicks cut out, mono).
+- `game/addons/blink/assets/sounds/teleport_out.ogg`, `teleport_in.ogg`: the teleport whooshes, synthesized by
+  `tools/gen_teleport_sounds.py` (band-passed noise and sine glides, no samples), CC0.
 - `game/addons/base_weapons/assets/sounds/pistol_shot.ogg`: "9mm pistol shot" by michorvath, via
   [Freesound](https://freesound.org/people/michorvath/sounds/427592/), CC0 (6 dB quieter). The pistol's gunshot.
 - `game/addons/base_weapons/assets/sounds/pistol_slide.ogg`: Walther PPQ slide pull from [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library)
