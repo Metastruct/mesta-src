@@ -265,6 +265,8 @@ elseif CLIENT then
       end
       for _, g in ipairs(stacks) do
         local yaw = g.face or 0
+        -- seen from behind, the text would read mirrored: turn the bubble to the side you are on
+        if (cx - g.x) * math.sin(yaw) + (cz - g.z) * math.cos(yaw) < 0 then yaw = yaw + math.pi end
         drawStack(pass, font, quat(yaw, 0, 1, 0), math.sin(yaw), math.cos(yaw), g.x, g.y, g.z, lineHeight(g.x, g.y, g.z, g.small), g.items,
           g == typingStack and typing, now, lifetime)
       end
