@@ -32,7 +32,9 @@ if [ -e "$dir/engine/lovr/.git" ]; then
   as_user git -C "$dir/engine/lovr" checkout -q -- .
   [ -n "$engine" ] && as_user git -C "$dir/engine/lovr" fetch -q origin
 fi
-as_user git -C "$dir" submodule update --init engine/lovr
+# protocol.file.allow: git refuses local paths (this deploy's bundle) as submodule sources unless told; a first
+# install clones the engine from there
+as_user git -c protocol.file.allow=always -C "$dir" submodule update --init engine/lovr
 # the version stamp the server prints at startup and reports via /api/status; written on every deploy,
 # not only when the engine is rebuilt (the engine build below is skipped when its commit is unchanged)
 as_user sh -c "git -C '$dir' rev-parse --short HEAD > '$dir/game/BUILD'"
