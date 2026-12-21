@@ -179,7 +179,7 @@ elseif CLIENT then
       -- value the background plane above stacks by, so the text always fits the bubble.
       local n = #lines
       for li, line in ipairs(lines) do
-        local y = yMid + (li - 1 - (n - 1) / 2) * lineH
+        local y = yMid - (li - 1 - (n - 1) / 2) * lineH -- the first line on top
         worldtext.drawQuat(pass, line, x, y, z, lineH, face, 1, 1, 1, fade)
       end
       yBottom = yBottom + bh + 0.5 * lineH
