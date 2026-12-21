@@ -3,6 +3,8 @@
 --                            encoded as JSON plus anything the code printed.
 -- Only works when the server's rcon_password is set and the client's rcon_password matches it.
 -- After 5 wrong passwords a player is locked out for a minute.
+-- A player who gives the right password in game (rcon or lua_run) is an admin until they leave: p.admin = true.
+-- Addons check that (aowl's !cleanup of someone else, the 3D pen erasing anyone's strokes).
 local con = require 'shared.convar'
 local json = require 'lib.json'
 local net = require 'shared.net'
@@ -91,6 +93,10 @@ function admin.checkPassword(p, pass, source)
     return false, 'bad rcon_password'
   end
   fails[ip] = nil
+  if type(p) == 'table' and not p.admin then
+    p.admin = true
+    log.info('%s is an admin now (rcon_password)', tostring(p.name))
+  end
   return true
 end
 local checkPassword = admin.checkPassword

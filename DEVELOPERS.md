@@ -108,7 +108,8 @@ GMod-style libraries:
   `PlayerDisconnected`, `PlayerPickup(p, prop, mode)`, `PlayerDrop(p, prop, thrown)`, `PlayerNoClip(p, desired)`,
   `PlayerSwitchFlashlight(p, enabled)`, `CanTool(p, trace, mode)` (return false to refuse, like GMod), `Tick`,
   `PropSpawned(prop, entry, p)`, `PropRemoved(prop)`, `PropsSpawned()` (the map's props were (re)spawned),
-  `PlayerCleanup(target, by)` (aowl's `!cleanup`: remove what else the target owns) (server);
+  `PlayerCleanup(target, by)` (aowl's `!cleanup`: remove what else the target owns), `CanCleanup(p, target)` (return
+  true or false; default: your own things, or `p.admin`, which a correct `rcon_password` in game sets) (server);
   `DrawProp(pass, prop, x, y, z, q)` draws props whose `customDraw` is set, `DrawShadowCasters(pass)` (client).
   `view.drawWorld(pass, clip, mirrored)` (`client/view.lua`) draws the world again into another pass (the mirror).
 - Players are GMod-style objects on the server (`FindMetaTable('Player')`): `ply:Nick()`, `ply:UserID()`, `ply:IsBot()`,

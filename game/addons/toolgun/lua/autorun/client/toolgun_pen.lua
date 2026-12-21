@@ -385,6 +385,9 @@ local function onDrawn(r)
     freeStroke(s)
     return
   end
+  -- cids wrap: a late reply about an older stroke with this cid, or an id that is another stroke's, isn't about s
+  if s.id and s.id ~= sid then return end
+  if not s.id and byId[sid] and byId[sid] ~= s then return end
   if not s.id then
     s.id = sid
     if removed[sid] then freeStroke(s) return end
@@ -659,10 +662,11 @@ hook.Add('Think', 'toolgun_pen', function()
     resetAll()
     session = cl.connectedAt
   end
-  if not cl.myId then return end
-
+  -- before the early return, so a disconnect while picking a color can't leave turning or the mouse look blocked
   tipPos = nil
   vr.stickBlockers.toolgun_pen = nil
+  if not cl.myId then tool.picking = false return end
+
   if active() then
     local reload = input.down('+reload')
     if reload and not wasReload then toggleErase() end

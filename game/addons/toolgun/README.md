@@ -16,7 +16,7 @@ stroke is a smooth line the server keeps and relays.
 - **VR**: the pen tip is just in front of the right controller; the right trigger draws. Hold the left trigger and
   pick a color on the wheel with the right stick (it doesn't turn you meanwhile).
 - **Erase**: R (VR: B) switches the tip between drawing and erasing. The eraser (a 5 cm ball) removes your strokes it
-  touches; admins (`p.admin = true` on the server, or the server hook `PenIsAdmin(p)` returning true) erase anyone's.
+  touches; admins (`p.admin`, set when a player gives the right `rcon_password` in game) erase anyone's.
 - **Undo**: Z (`undo`) removes your last stroke (strokes share the undo list with props). The menu also has colors,
   widths, Draw/Erase, "Undo last stroke" and "Clear my drawings" (`pen_clear`).
 - **Cleanup**: `!cleanup [name]` (aowl) removes a player's props and drawings; a player's drawings also go when they
@@ -62,7 +62,12 @@ Everything live is unreliable, and loss is repaired by acknowledgements:
 - **Drawing**: the drawer numbers its strokes (cid) and sends points from the first one the server hasn't
   acknowledged (`drawn`); unacknowledged points go again after 0.3 s. The server appends only the next point in order
   (resends of older points are ignored), so a lost message is simply sent again. The final message carries the "last"
-  flag; the stroke is finished when the server has every point up to it.
+  flag; the stroke is finished when the server has every point up to it. A message for a stroke the server hasn't
+  seen start (its first message was lost or overtaken) gets no reply: the drawer sends again from the first point.
+  Only a removed stroke or a refused one (reach, ink, not holding the pen) gets the "closed" reply. Once a stroke is
+  finished and its drawer has gone quiet about it for 10 s, the server forgets its cid (they wrap at 65535); the
+  drawer ignores a reply whose stroke id belongs to another of its strokes. An unfinished stroke whose drawer sends
+  nothing for 60 s counts as finished.
 - **Relaying**: per client the server remembers the version (points, plus one once finished) each stroke has been
   acknowledged at. Every 50 ms it sends each client what it lacks, strokes being drawn first and then the nearest,
   within `sv_pen_rate` (40 000) bytes a second; what it sent less than 0.35 s ago counts as in flight, older
@@ -79,12 +84,15 @@ strokes stay unacknowledged and arrive when the player comes near; strokes a cli
 
 ### Limits
 
-- `sv_pen_maxpoints` (30 000) points per player: past it new points and strokes are refused with a notification
-  ("out of ink"); undo, erase or clear to draw again.
+- `sv_pen_maxpoints` (30 000) points and `sv_pen_maxstrokes` (2000) strokes per player: past them new points and
+  strokes are refused with a notification ("out of ink"); undo, erase or clear to draw again.
 - `sv_pen_maxbytes` (1 000 000): all drawings on the server, counted as 24 bytes per stroke plus 6 per point. Past it
-  the oldest strokes (anyone's) are removed, so a busy server keeps the newest drawings instead of refusing everyone.
-- 300 points a second per drawer (faster points wait and are resent), points within 12 m of the drawer's eye, 4000
-  points per stroke, erasing at most 25 times a second.
+  the player whose drawings take the most bytes loses their oldest strokes first, so a busy server keeps the newest
+  drawings instead of refusing everyone, and one player can't push everyone else's out.
+- 300 points a second per drawer, a new stroke costing 8 of them (faster ones wait and are resent), points within
+  12 m of the drawer's eye, 4000 points per stroke, erasing at most 25 times a second. A stroke has to start with a
+  point. New strokes and erasing need the Tool Gun in pen mode in hand; erasing someone else's strokes needs an admin
+  (`p.admin`: the right `rcon_password` given in game).
 
 ### Transport
 

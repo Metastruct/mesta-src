@@ -15,6 +15,8 @@
 -- client answers with its SDP and candidates. Until that channel is open (or when it fails, closes or does not open
 -- within OPEN_TIMEOUT seconds) messages go over the net library. A server without WebRTC answers "nope".
 -- On the data channel every message starts with the u16 net string id of its channel name.
+-- Limits (server): one hello per player every HELLO_EVERY seconds and MAX_HELLOS in all (more are ignored), at most
+-- MAX_CANDIDATES ICE candidates per link, one remote SDP per link.
 --
 -- Convars: sv_rtc (server, 1 = offer WebRTC), cl_rtc (client, 1 = use WebRTC); 0 forces the net fallback.
 -- sv_rtc_ports "first-last" limits the server's ICE UDP ports (for firewalls; empty = any).
@@ -28,6 +30,10 @@ local net = require 'shared.net'
 local rtcchannel = {
   MAX_SIZE = 1150,      -- bytes per message: one UDP datagram on either transport
   OPEN_TIMEOUT = 10,    -- seconds for the data channel to open before giving up (the net fallback stays)
+  HELLO_EVERY = 5,      -- server: seconds between a player's hellos (each one makes a new peer)
+  MAX_HELLOS = 4,       -- server: hellos per player at most; later ones are ignored (they keep the net fallback)
+  MAX_CANDIDATES = 64,  -- remote ICE candidates per link
+  DRAIN = 3,            -- server: seconds selenite is still pumped after the last link went, so close events finish
   channels = {},        -- lowercase name -> channel
   stats = { rtcOut = 0, rtcIn = 0, netOut = 0, netIn = 0 }, -- messages per path, for tests and rtc_status
 }
@@ -64,7 +70,7 @@ Link.__index = Link
 
 function rtcchannel.newLink(role, signal, onMessage, opts)
   return setmetatable({ role = role, signal = signal, onMessage = onMessage, opts = opts or {}, open = false,
-    failed = false, closed = false, started = now(), pending = {}, remoteSet = false }, Link)
+    failed = false, closed = false, started = now(), pending = {}, candidates = 0, remoteSet = false }, Link)
 end
 
 function Link:fail(why)
@@ -121,6 +127,7 @@ end
 function Link:onSignal(kind, a, b)
   if self.failed then return end
   if kind == K_SDP then
+    if self.remoteSet then return end -- one remote description per link (a new one means a new hello)
     if not self.peer then
       local peer = self:makePeer()
       if not peer then return end
@@ -132,6 +139,8 @@ function Link:onSignal(kind, a, b)
     self.pending = {}
     if b == 'offer' then self.peer:set_local_description('answer') end
   elseif kind == K_CAND then
+    if self.candidates >= rtcchannel.MAX_CANDIDATES then return end
+    self.candidates = self.candidates + 1
     if self.remoteSet then
       self.peer:add_remote_candidate(a, b ~= '' and b or nil)
     else
@@ -239,10 +248,27 @@ end
 if SERVER then
   util.AddNetworkString(SIG)
 
+  -- weak keys: a player's entries go with the player object even when a path below forgets one
+  local wasOpen = setmetatable({}, { __mode = 'k' }) -- player -> the link's open state last logged
+  local hellos = setmetatable({}, { __mode = 'k' })  -- player -> { at = time of the last hello, n = hellos so far }
+  local drainUntil = 0 -- keep pumping selenite until then after the last link went
+
+  local function dropLink(ply)
+    if links[ply] then links[ply]:close() links[ply] = nil drainUntil = now() + rtcchannel.DRAIN end
+    wasOpen[ply] = nil
+  end
+
   net.Receive(SIG, function(len, ply)
     local kind = net.ReadUInt(8)
     if kind == K_HELLO then
-      if links[ply] then links[ply]:close() links[ply] = nil end
+      -- each hello builds a new peer (ports, ICE gathering): at most one every HELLO_EVERY s, MAX_HELLOS in all
+      local h = hellos[ply]
+      local t = now()
+      if h and (t - h.at < rtcchannel.HELLO_EVERY or h.n >= rtcchannel.MAX_HELLOS) then return end
+      h = h or { n = 0 }
+      h.at, h.n = t, h.n + 1
+      hellos[ply] = h
+      dropLink(ply)
       if ply.bot or not rtcchannel.available() then sendSig(ply, K_NOPE) return end
       local pb, pe = portRange()
       local link = rtcchannel.newLink('offer', function(k, a, b)
@@ -256,26 +282,29 @@ if SERVER then
       local link = links[ply]
       if link then link:onSignal(kind, a, b) end
     elseif kind == K_BYE then
-      if links[ply] then links[ply]:close() links[ply] = nil end
+      dropLink(ply)
     end
   end)
 
   hook.Add('PlayerDisconnected', 'rtcchannel', function(ply)
-    if links[ply] then links[ply]:close() links[ply] = nil end
+    dropLink(ply)
+    hellos[ply] = nil
   end)
 
-  local wasOpen = {}
   hook.Add('Tick', 'rtcchannel', function()
-    if not next(links) then return end
-    selenite.pump() -- the client loop pumps selenite; the server's doesn't
     local t = now()
+    if not next(links) and t > drainUntil then return end
+    selenite.pump() -- the client loop pumps selenite; the server's doesn't
     for ply, link in pairs(links) do
       link:update(t)
       if link.open ~= (wasOpen[ply] or false) then
         wasOpen[ply] = link.open
         log('%s: %s', tostring(ply.name), link.open and 'WebRTC data channel open' or ('WebRTC off (' .. tostring(link.why) .. ')'))
       end
-      if link.failed then links[ply] = nil wasOpen[ply] = nil end
+      if link.failed then
+        links[ply], wasOpen[ply] = nil, nil
+        drainUntil = t + rtcchannel.DRAIN
+      end
     end
   end)
 

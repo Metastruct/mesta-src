@@ -261,9 +261,13 @@ end
 
 -- lib/rtcchannel.lua: two WebRTC links (an offerer like the server, an answerer like a client) signaled to each other in
 -- this process; their data channel opens and carries a message each way. Skips without selenite's WebRTC.
+-- The signaling limits are checked without it.
 function tests.rtc()
   local rtcchannel = require 'lib.rtcchannel'
   local selenite = require 'lib.selenite'
+  local capped = rtcchannel.newLink('offer', function() end, function() end)
+  for i = 1, rtcchannel.MAX_CANDIDATES + 50 do capped:onSignal(rtcchannel.K_CAND, 'candidate:' .. i, '0') end
+  assert(#capped.pending == rtcchannel.MAX_CANDIDATES, 'remote candidates are capped')
   if not rtcchannel.available() then print('rtc skipped (no selenite WebRTC here)') return end
   local queue, gotA, gotB = {}, nil, nil
   local a, b

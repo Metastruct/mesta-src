@@ -96,6 +96,7 @@ if SERVER then
 
   -- what a prop is called in notifications ("Undone: Crate")
   local function propName(pr)
+    if pr.isPenStroke then return pr.printName end -- stroke ids aren't prop ids
     if textscreen and textscreen.screens[pr.id] then
       local text = textscreen.screens[pr.id].text:gsub('\n', ' ')
       return 'Text "' .. (#text > 24 and text:sub(1, 22) .. '..' or text) .. '"'
