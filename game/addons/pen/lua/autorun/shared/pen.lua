@@ -59,6 +59,9 @@ pen.HOLD_YAW, pen.HOLD_PITCH = 0.3, 0.14
 -- held in VR: from the controller's grip pose (OpenXR: -Z goes through the closed fist), in grip space
 pen.HOLD_VR = { 0, -0.005, -0.045 }
 pen.HAND_DESKTOP, pen.HAND_LEFT, pen.HAND_RIGHT = 0, 1, 2
+-- how far a usercmd's VR pose may put the head from the feet and a hand from the head (metres): past that the
+-- server doesn't believe it (no grab, the pen held as on the desktop), and pen.poseHand pulls the hand in
+pen.HEAD_REACH, pen.HAND_REACH = 2.5, 1.5
 
 pen.entry = pen.entry or props.add({ name = 'Pen', kind = 'crate', size = pen.SIZE, pen = true })
 
@@ -79,13 +82,32 @@ function pen.handPose(hx, hy, hz, q)
   return hx + o.x, hy + o.y, hz + o.z, q
 end
 
--- a hand's grip pose from a usercmd/snapshot pose (proto.writePose: head, left, right; positions from the feet)
+-- v scaled down to length m at most
+local function clampLen(x, y, z, m)
+  local l = math.sqrt(x * x + y * y + z * z)
+  if l > m then local k = m / l return x * k, y * k, z * k end
+  return x, y, z
+end
+
+-- is this hand of a usercmd/snapshot pose within reach (head near the feet, hand near the head)?
+function pen.handInReach(pose, hand)
+  local b = hand == pen.HAND_LEFT and 7 or 14
+  local hx, hy, hz = pose[1], pose[2], pose[3]
+  if hx * hx + hy * hy + hz * hz > pen.HEAD_REACH * pen.HEAD_REACH then return false end
+  local dx, dy, dz = pose[b + 1] - hx, pose[b + 2] - hy, pose[b + 3] - hz
+  return dx * dx + dy * dy + dz * dz <= pen.HAND_REACH * pen.HAND_REACH
+end
+
+-- a hand's grip pose from a usercmd/snapshot pose (proto.writePose: head, left, right; positions from the feet),
+-- pulled in to pen.HAND_REACH from the head (and the head to pen.HEAD_REACH from the feet)
 function pen.poseHand(pose, hand, fx, fy, fz)
   local b = hand == pen.HAND_LEFT and 7 or 14
   local qx, qy, qz, qw = pose[b + 4], pose[b + 5], pose[b + 6], pose[b + 7]
   local l = math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
   if l < 1e-6 then qx, qy, qz, qw, l = 0, 0, 0, 1, 1 end
-  return fx + pose[b + 1], fy + pose[b + 2], fz + pose[b + 3], quat.pack(qx / l, qy / l, qz / l, qw / l)
+  local hx, hy, hz = clampLen(pose[1], pose[2], pose[3], pen.HEAD_REACH)
+  local dx, dy, dz = clampLen(pose[b + 1] - pose[1], pose[b + 2] - pose[2], pose[b + 3] - pose[3], pen.HAND_REACH)
+  return fx + hx + dx, fy + hy + dy, fz + hz + dz, quat.pack(qx / l, qy / l, qz / l, qw / l)
 end
 
 -- where the tip of a pen at (x, y, z, q) is

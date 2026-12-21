@@ -487,33 +487,44 @@ net.Receive('pen_cmd', function(len, p)
 end)
 
 -- drawings go with their drawer's props: !cleanup (aowl), and some time after the drawer leaves
-hook.Add('PlayerCleanup', 'pen', function(target) pen.removeOwnedBy(target) end)
+hook.Add('PlayerCleanup', 'pen_strokes', function(target) pen.removeOwnedBy(target) end)
 
 -- A player who leaves keeps their drawings for now: they go when the server lets the leaver's props expire (the
--- OwnerExpired hook, info = { id = their old player id, name = their name }), or after sv_pen_leave_keep seconds
--- if that never comes. Strokes of a player who comes back stay the old player's (not reclaimed).
+-- OwnerExpired hook, info = { id = their old player id, name = their name, player = the old player table }), or
+-- after sv_pen_leave_keep seconds if that never comes. Strokes of a player who comes back stay the old player's (not
+-- reclaimed). Player ids are reused, so a leaver is matched by info.player (the very player object), or by id and name
+-- together when the hook doesn't pass the player.
 local leavers = {}     -- { p = the player object, at = when they left }, oldest first (a new player may reuse an id)
 pen.leavers = leavers
-hook.Add('PlayerDisconnected', 'pen', function(p)
+hook.Add('PlayerDisconnected', 'pen_strokes', function(p)
   local st = p.pen
   if not st or st.strokes == 0 then return end
   -- what they were drawing is finished: nobody sends more of it
   local empty = {}
   for _, s in ipairs(list) do
-    if s.owner == p and not s.done then
-      s.done = true
-      s.version = s.count + 1
-      if s.count == 0 then empty[#empty + 1] = s end
+    if s.owner == p then
+      -- the id goes to the next player who joins: they mustn't see these as theirs (the pen menu's count)
+      s.ownerId = 0
+      if not s.done then
+        s.done = true
+        s.version = s.count + 1
+        if s.count == 0 then empty[#empty + 1] = s end
+      end
     end
   end
   if #empty > 0 then removeStrokes(empty) end
-  leavers[#leavers + 1] = { p = p, at = now() }
+  leavers[#leavers + 1] = { p = p, name = p.name, at = now() }
 end)
 
--- remove the drawings of the leaver who had player id `id` (the one who left first, if two had it)
-local function expire(id)
+-- remove the drawings of the leaver `info` names (OwnerExpired's: the player object, or else the old id and name;
+-- the one who left first, if two match)
+local function expire(info)
+  if type(info) ~= 'table' then return 0 end
   for i, l in ipairs(leavers) do
-    if l.p.id == id then
+    local match
+    if info.player then match = l.p == info.player
+    else match = l.p.id == info.id and (info.name == nil or l.name == info.name) end
+    if match then
       table.remove(leavers, i)
       return pen.removeOwnedBy(l.p)
     end
@@ -522,8 +533,8 @@ local function expire(id)
 end
 pen.expireLeaver = expire
 
-hook.Add('OwnerExpired', 'pen', function(info)
-  local n = expire(info and info.id)
+hook.Add('OwnerExpired', 'pen_strokes', function(info)
+  local n = expire(info)
   if n > 0 then con.printf('pen: removed %d stroke(s) of %s, who left', n, tostring(info.name)) end
 end)
 

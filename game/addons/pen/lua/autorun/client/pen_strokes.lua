@@ -712,7 +712,7 @@ function tool.stick()
 end
 
 -- desktop colour wheel: the mouse moves the cursor on the wheel (the view stays still)
-hook.Add('InputMouseApply', 'pen', function(dx, dy)
+hook.Add('InputMouseApply', 'pen_strokes', function(dx, dy)
   if not tool.picking or vr.enabled then return end
   local x, y = tool.cursorX + dx * 0.004, tool.cursorY - dy * 0.004
   local r = math.sqrt(x * x + y * y)
@@ -723,7 +723,7 @@ hook.Add('InputMouseApply', 'pen', function(dx, dy)
 end)
 
 -- the mouse wheel: the width while picking a colour, the distance while drawing in the air
-hook.Add('PlayerBindPress', 'pen', function(cmd)
+hook.Add('PlayerBindPress', 'pen_strokes', function(cmd)
   if not active() or (cmd ~= 'invprev' and cmd ~= 'invnext') then return end
   local d = cmd == 'invprev' and 1 or -1
   if tool.picking then

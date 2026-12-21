@@ -13,7 +13,9 @@ next person. Each stroke is a smooth line the server keeps and relays (the strok
   4 m when you press, the line stays on surfaces; otherwise it hangs in the air `cl_pen_distance` (2 m) ahead (the
   mouse wheel moves it while you draw); a faint line joins the nib to where the ink goes. Hold right click for the
   colour wheel: move the mouse to pick (the ring around it has draw3d's 16 colours), the wheel changes the width.
-  E again (or `pen_drop`) lets go: the pen stays floating there. Switching weapons or dying lets go too.
+  E again (or `pen_drop`) lets go: the pen stays floating there. Switching weapons or dying lets go too. E on a
+  panel under the crosshair (the pen menu, the weather station, the radio: `cl.useBlockers`) clicks the panel and
+  keeps the pen in hand.
 - **VR**: close a hand's grip on a pen to hold it in that hand, nib forward (or point the right hand's laser at it
   and grip); open the grip to let go (`cl_pen_grip_toggle 1`: grip once to hold, again to let go). The trigger of
   that hand draws from the nib. Hold the other hand's trigger for the colour wheel above the nib and pick with the
@@ -29,8 +31,10 @@ next person. Each stroke is a smooth line the server keeps and relays (the strok
   to pick it up draws with them.
 - **Ownership and cleanup**: a stroke belongs to whoever drew it, whichever pen they used. `!cleanup [name]` (aowl)
   removes a player's props and drawings. A player's drawings stay when they leave: a prop protection addon removes
-  them when it gives up that player's things by running the server hook `OwnerExpired({ id = player id, name = name })`;
-  otherwise they go after `sv_pen_leave_keep` (200) seconds. Rejoining doesn't make them yours again. Server console:
+  them when it gives up that player's things by running the server hook `OwnerExpired({ id = player id, name = name,
+  player = the old player table })` (matched by `player`, or else by id and name: ids are reused); otherwise they go
+  after `sv_pen_leave_keep` (200) seconds. Rejoining doesn't make them yours again, and a new player who gets the
+  leaver's id doesn't see them as theirs (they go out with owner id 0). Server console:
   `pen_status`, `pen_clearall`.
 
 Files: `lua/autorun/shared/pen.lua` (constants, colour codec, hold poses, the spawn-list entry),
@@ -56,7 +60,9 @@ Net (reliable):
   2 gone)).
 - `pen_cmd` (client -> server) ops 3 grab (u16 prop id, u8 hand 1|2: a VR grip near the pen), 4 let go (u16 prop id,
   f32 x, y, z, f32 qx, qy, qz, qw), 5 set (u16 rgb565, u8 width mm, u8 flags: 1 erasing; ten times a second at
-  most).
+  most). The server takes 20 grab / set messages a second from a player; letting go is never refused. A VR hand the
+  usercmd puts more than 1.5 m from the head (or a head 2.5 m from the feet: `pen.HAND_REACH`, `pen.HEAD_REACH`)
+  can't grab, and a pen held in it sits where a desktop player would hold it.
 
 ### Drawing and rendering
 

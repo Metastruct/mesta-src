@@ -112,8 +112,9 @@ GMod-style libraries:
   `PlayerCleanup(target, by)` (aowl's `!cleanup`: remove what else the target owns), `CanCleanup(p, target)` (return
   true or false; default: your own things, or `p.admin`, which a correct `rcon_password` in game sets),
   `StartCommand(p, cmd)` (each usercmd before the server runs it: change `cmd.buttons` to hold a player's buttons back,
-  like GMod's), `OwnerExpired({ id, name })` (run it when a player who left has lost their things for good, e.g. from a
-  prop protection addon; the pen removes their drawings then) (server);
+  like GMod's), `OwnerExpired({ id, name, player })` (run it when a player who left has lost their things for good, e.g.
+  from a prop protection addon; `player` is the old player table, the key that tells apart two players who had the
+  same reused id; the pen removes their drawings then) (server);
   `DrawProp(pass, prop, x, y, z, q)` draws props whose `customDraw` is set, `DrawShadowCasters(pass)`,
   `CreateMove(cmd)` (the usercmd just built from input, before it is predicted and sent: change `cmd.buttons`),
   `PreDrawWeapon(playerId, viewmodel)` and `PreDrawLaser(device)` (return true to not draw that player's weapon, or your
@@ -152,6 +153,8 @@ GMod-style libraries:
 - `SkyLighting(L, skyName)` client hook: change this frame's lighting (`L.sun`, `L.sunColor`, `L.skyAmb`, `L.groundAmb`,
   `L.fog`; a copy of the sky's preset). `DrawShadowCasters(pass)` client hook: draw your own geometry into the shadow map.
   `cl.useBlockers[name] = true` (client): your addon takes the E key this frame (a panel under the crosshair).
+  Client code that acts on E itself (not through `IN_USE`, like letting go of a pen) should skip a press while any
+  entry is true.
 - `SetupLights` client hook: add point lights for the frame (`lights[#lights + 1] = { x, y, z, color = {r, g, b}, intensity, range }`, 8 max).
 - `PropSpawned(prop, spawnlistEntry, ply)` server hook: a map prop or a tool gun prop was spawned. Maps list fixed props in
   their level definition (`startProps = { { name = 'Radio', x, z, yaw } }`, by spawn-list name) and static models

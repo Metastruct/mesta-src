@@ -26,8 +26,9 @@ util.AddNetworkString('pen_state')
 util.AddNetworkString('pen_cmd')
 
 pen.MAP = pen.MAP or {
-  -- dunes: beside the weather station (weather addon: the mast at -1.6, -6.2), at chest height
-  dunes = { { -0.95, -5.75, 1.25, 0.25 + math.pi / 2, 'ff0000' } },
+  -- dunes: beside the weather station (weather addon: the mast at -1.6, -6.2, its panel facing the origin), 1.8 m to
+  -- the panel's side, so E on the pen never lands on the panel (and E on the panel never on the pen); chest height
+  dunes = { { 0.15, -6.65, 1.25, 0.25 + math.pi / 2, 'ff0000' } },
 }
 
 local pens = {}      -- prop id -> prop (pr.isPen)
@@ -64,11 +65,12 @@ function pen.holding(p)
   return pr
 end
 
--- where a held pen is (the holder's hand), x, y, z, q; nil if the holder has no state
+-- where a held pen is (the holder's hand), x, y, z, q; nil if the holder has no state. A VR hand the usercmd puts
+-- out of reach of the head (pen.handInReach) holds it where a desktop player would.
 local function holdPose(p, hand)
   local s = p.state
   if not s then return nil end
-  if hand ~= pen.HAND_DESKTOP and p.pose then
+  if hand ~= pen.HAND_DESKTOP and p.pose and pen.handInReach(p.pose, hand) then
     return pen.handPose(pen.poseHand(p.pose, hand, s.x, s.y, s.z))
   end
   return pen.desktopPose(s.x, s.y + pm.eye(s), s.z, p.yaw, p.pitch)
@@ -149,7 +151,7 @@ end
 
 -- the holder's usercmds: no shooting, reloading or using while a pen is in hand (the pen addon's client takes those
 -- buttons too). After letting go, E stays ignored until it is released.
-hook.Add('StartCommand', 'pen', function(p, cmd)
+hook.Add('StartCommand', 'pen_objects', function(p, cmd)
   local b = cmd.buttons or 0
   if pen.holding(p) then
     cmd.buttons = bit.band(b, bit.bnot(proto.IN_ATTACK + proto.IN_ATTACK2 + proto.IN_RELOAD + proto.IN_USE))
@@ -160,7 +162,7 @@ hook.Add('StartCommand', 'pen', function(p, cmd)
 end)
 
 -- E on a pen picks it up (VR: into the right hand, which aims)
-hook.Add('PlayerUse', 'pen', function(p, pr)
+hook.Add('PlayerUse', 'pen_objects', function(p, pr)
   if not pr or not pr.isPen then return end
   local ok, why = pen.grab(p, pr, p.pose and pen.HAND_RIGHT or pen.HAND_DESKTOP)
   if not ok and why == 'held by someone else' then SV.notify(p, 'Someone else is holding that pen', 'error') end
@@ -168,13 +170,13 @@ hook.Add('PlayerUse', 'pen', function(p, pr)
 end)
 
 -- the spawn list's pen: a random colour from the palette, tip away from whoever spawned it
-hook.Add('PropSpawned', 'pen', function(pr, entry, p)
+hook.Add('PropSpawned', 'pen_objects', function(pr, entry, p)
   if not entry or not entry.pen then return end
   if p then pr.collider:setOrientation(p.yaw or 0, 0, 1, 0) end
   pen.setup(pr, pen.hex565(pen.PALETTE[lovr.math.random(9, 15)]))
 end)
 
-hook.Add('PropRemoved', 'pen', function(pr)
+hook.Add('PropRemoved', 'pen_objects', function(pr)
   if not pr.isPen then return end
   local h = pr.penHolder
   if h and h.penHeld == pr then h.penHeld = nil end
@@ -184,7 +186,7 @@ hook.Add('PropRemoved', 'pen', function(pr)
 end)
 
 -- the map's own pens
-hook.Add('PropsSpawned', 'pen', function()
+hook.Add('PropsSpawned', 'pen_objects', function()
   for _, m in ipairs(pen.MAP[SV.level and SV.level.name] or {}) do
     local gy = level.groundAt(SV.world, m[1], m[2]) or 0
     local pr = pen.spawn(m[1], gy + (m[3] or 1.2), m[2], m[4], m[5] and pen.hex565(m[5]))
@@ -192,10 +194,10 @@ hook.Add('PropsSpawned', 'pen', function()
   end
 end)
 
-hook.Add('PlayerDeath', 'pen', function(p) if pen.holding(p) then pen.drop(p) end end)
-hook.Add('PlayerDisconnected', 'pen', function(p) if pen.holding(p) then pen.drop(p) end end)
+hook.Add('PlayerDeath', 'pen_objects', function(p) if pen.holding(p) then pen.drop(p) end end)
+hook.Add('PlayerDisconnected', 'pen_objects', function(p) if pen.holding(p) then pen.drop(p) end end)
 
-hook.Add('PlayerInitialSpawn', 'pen', function(p)
+hook.Add('PlayerInitialSpawn', 'pen_objects', function(p)
   local list = {}
   for _, pr in pairs(pens) do list[#list + 1] = { pr } end
   send(list, p, true)
@@ -228,7 +230,8 @@ hook.Add('Tick', 'pen_objects', function()
   end
 end)
 
--- a player may send 20 grab / drop / set messages a second (a burst of as many)
+-- a player may send 20 grab / set messages a second (a burst of as many). Letting go (op 4) is never refused: a
+-- refused one would leave the server holding the pen for a client that already let go (its buttons stay stripped)
 local function allow(p)
   local t = now()
   local b = p.penBucket or { n = 20, t = t }
@@ -250,11 +253,12 @@ end
 
 -- ops 3, 4 and 5 of pen_cmd (pen_strokes.lua reads the op and passes the rest here)
 function pen.objectCmd(p, op)
-  if not allow(p) then return end
+  if op ~= 4 and not allow(p) then return end
   if op == 3 then
     local id, hand = net.ReadUInt(16), net.ReadUInt(8)
     local pr = pens[id]
     if not pr or (hand ~= pen.HAND_LEFT and hand ~= pen.HAND_RIGHT) or not p.pose or not p.state then return end
+    if not pen.handInReach(p.pose, hand) then return end -- a hand claimed metres from the head
     if pen.holding(p) == pr then -- picked up by E a moment ago: just the hand
       pr.penHand = hand
       announce(pr)

@@ -312,6 +312,12 @@ function tests.pen()
   local pose = { 0, 1.6, 0, 0, 0, 0, 1, -0.2, 1, -0.3, 0, 0, 0, 1, 0.2, 1, -0.3, 0, 0, 0, 1 }
   local hx, hy, hz = pen.poseHand(pose, pen.HAND_RIGHT, 10, 0, 5)
   assert(math.abs(hx - 10.2) + math.abs(hy - 1) + math.abs(hz - 4.7) < 1e-6, 'right hand from the pose')
+  assert(pen.handInReach(pose, pen.HAND_RIGHT) and pen.handInReach(pose, pen.HAND_LEFT), 'hands in reach')
+  -- a hand claimed 30 m away: out of reach, and pulled in to pen.HAND_REACH from the head
+  local far = { 0, 1.6, 0, 0, 0, 0, 1, -0.2, 1, -0.3, 0, 0, 0, 1, 30, 1.6, 0, 0, 0, 0, 1 }
+  assert(not pen.handInReach(far, pen.HAND_RIGHT) and pen.handInReach(far, pen.HAND_LEFT), 'far hand out of reach')
+  hx, hy, hz = pen.poseHand(far, pen.HAND_RIGHT, 0, 0, 0)
+  assert(math.abs(hx - pen.HAND_REACH) + math.abs(hy - 1.6) + math.abs(hz) < 1e-6, 'far hand pulled in')
   print('pen ok')
 end
 

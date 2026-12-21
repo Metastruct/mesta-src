@@ -213,6 +213,12 @@ local function penNear(hand)
   return best
 end
 
+-- does something else take the E key this frame? (client/game.lua's CreateMove reads the same table)
+local function useBlocked()
+  for _, b in pairs(cl.useBlockers) do if b then return true end end
+  return false
+end
+
 hook.Add('Think', 'pen_objects', function()
   checkSession()
 
@@ -234,10 +240,17 @@ hook.Add('Think', 'pen_objects', function()
     if cl.dead or (mineSince and cl.weapon ~= mineSince.weapon) then
       drop = true
     elseif st.hand == pen.HAND_DESKTOP or not vr.enabled then
-      if use and not useWas then drop, eatUse = true, true end -- E again
+      -- E again, unless a world-UI panel or an addon's widget under the crosshair takes this E (cl.useBlockers: the
+      -- pen menu, the weather station): that press clicks the panel and the pen stays in hand
+      if use and not useWas and not useBlocked() then drop, eatUse = true, true end
     else
       local g = c.gripDown(st.hand)
-      if gripToggle:bool() then drop = g and not gripWas[st.hand] else drop = not g end
+      if gripToggle:bool() then
+        -- the right grip is +use: a press that clicks a panel (the other hand's laser on it) doesn't let go
+        drop = g and not gripWas[st.hand] and not (st.hand == pen.HAND_RIGHT and useBlocked())
+      else
+        drop = not g
+      end
     end
     if drop then c.drop() end
   elseif vr.enabled and not cl.dead then
@@ -257,7 +270,7 @@ end)
 
 -- no shooting, reloading or using while a pen is in hand; E that let go of a pen doesn't pick something up; in VR the
 -- right grip on a pen grabs the pen, not what the laser points at
-hook.Add('CreateMove', 'pen', function(cmd)
+hook.Add('CreateMove', 'pen_objects', function(cmd)
   if mine then
     cmd.buttons = bit.band(cmd.buttons, bit.bnot(proto.IN_ATTACK + proto.IN_ATTACK2 + proto.IN_RELOAD + proto.IN_USE))
   elseif eatUse or (vr.enabled and penNear(pen.HAND_RIGHT)) then
@@ -266,17 +279,17 @@ hook.Add('CreateMove', 'pen', function(cmd)
 end)
 
 -- a player holding a pen has put their weapon away
-hook.Add('PreDrawWeapon', 'pen', function(pid)
+hook.Add('PreDrawWeapon', 'pen_objects', function(pid)
   for _, st in pairs(states) do if st.holder == pid and pid ~= 0 then return true end end
 end)
 
 -- the hand holding a pen points no laser
-hook.Add('PreDrawLaser', 'pen', function(device)
+hook.Add('PreDrawLaser', 'pen_objects', function(device)
   local st = mine and states[mine]
   if st and HANDS[st.hand] == device then return true end
 end)
 
-hook.Add('UseHint', 'pen', function(pr)
+hook.Add('UseHint', 'pen_objects', function(pr)
   local st = states[pr.id]
   if not st then return end
   if st.holder ~= 0 then
@@ -304,7 +317,7 @@ function pen.drawModel(pass, m, r, g, b, erase)
   pass:cone(mat4(m):translate(0, 0, -0.066):scale(0.0042, 0.0042, 0.016)) -- nib
 end
 
-hook.Add('DrawProp', 'pen', function(pass, pr, x, y, z, q)
+hook.Add('DrawProp', 'pen_objects', function(pass, pr, x, y, z, q)
   local st = states[pr.id]
   if not st then return end
   local px, py, pz, pq = c.pose(pr)
