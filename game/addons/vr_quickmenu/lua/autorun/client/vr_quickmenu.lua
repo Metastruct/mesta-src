@@ -16,11 +16,12 @@
 --   quickmenu.set(dir, { label = 'Text' or function() return 'Text' end, action = function() ... end })
 --   quickmenu.set(dir, nil)      remove an entry        quickmenu.get(dir) -> entry
 --     dir: '+x', '-x', '+y', '-y', '+z', '-z', or 'right', 'left', 'up', 'down', 'back', 'forward'
---   hook VRQuickMenu(entries): runs each time the menu opens with a copy of the six entries (dir -> entry); change,
---     add or remove entries in it for this opening only (a minigame offering its own actions while it runs)
+--   hook VRQuickMenu(entries): runs each time the menu opens with a copy of the six entries (dir -> entry, each a
+--     copy too); change, add or remove entries in it for this opening only (a minigame offering its own actions)
 --   hook VRQuickMenuChose(dir, entry): after an entry ran
 --   quickmenu.open(device), quickmenu.close(run): open at a hand / close it (run: run the lit entry); tests use them
 --   quickmenu.state: nil, or { dir = the lit direction or nil, ... } while open
+--   quickmenu.pick(...): which direction the hand moved toward (shared/vr_quickmenu_pick.lua, tested headless)
 local vr = require 'client.vr'
 local cl = require 'client.game'
 local voice = require 'client.voice'
@@ -28,19 +29,15 @@ local worldtext = require 'client.worldtext'
 local sounds = require 'client.sounds'
 local notify = require 'client.notify'
 
-quickmenu = {
-  threshold = 0.09, -- meters of hand movement to light a label
-  axisLength = 0.14, -- where the labels sit
-  doubleTap = 0.35, -- seconds from the first tap's release to the second press
-  tapLength = 0.4, -- a first press longer than this is a hold, not a tap
-  entries = {},
-  state = nil,
-}
+-- quickmenu (threshold, DIRS, AXIS, pick) comes from shared/vr_quickmenu_pick.lua, loaded first
+quickmenu.axisLength = 0.14 -- where the labels sit
+quickmenu.doubleTap = 0.35 -- seconds from the first tap's release to the second press
+quickmenu.tapLength = 0.4 -- a first press longer than this is a hold, not a tap
+quickmenu.entries = {}
+quickmenu.state = nil
 
-local DIRS = { '+x', '-x', '+y', '-y', '+z', '-z' }
+local DIRS, AXIS = quickmenu.DIRS, quickmenu.AXIS
 local ALIAS = { right = '+x', left = '-x', up = '+y', down = '-y', back = '+z', forward = '-z' }
-local AXIS = { ['+x'] = { 1, 0, 0 }, ['-x'] = { -1, 0, 0 }, ['+y'] = { 0, 1, 0 }, ['-y'] = { 0, -1, 0 },
-  ['+z'] = { 0, 0, 1 }, ['-z'] = { 0, 0, -1 } }
 local COLOR = { x = { 1, 0.45, 0.4 }, y = { 0.5, 1, 0.5 }, z = { 0.5, 0.7, 1 } }
 
 local function dirName(dir)
@@ -87,7 +84,11 @@ function quickmenu.open(device)
   if not vr.enabled or not lovr.headset.isTracked(device) then return false end
   local x, y, z = lovr.headset.getPose(device)
   local entries = {}
-  for _, d in ipairs(DIRS) do entries[d] = quickmenu.entries[d] end
+  -- copies, so a hook that edits an entry in place changes this opening only
+  for _, d in ipairs(DIRS) do
+    local e = quickmenu.entries[d]
+    entries[d] = e and { label = e.label, action = e.action } or nil
+  end
   hook.Run('VRQuickMenu', entries)
   quickmenu.state = { device = device, x = x, y = y, z = z, entries = entries, dir = nil, opened = lovr.timer.getTime() }
   vibrate(device, 0.25, 0.04)
@@ -120,18 +121,8 @@ local function update()
   if not st then return end
   if not lovr.headset.isTracked(st.device) then return end
   local x, y, z = lovr.headset.getPose(st.device)
-  local dx, dy, dz = x - st.x, y - st.y, z - st.z
-  st.offset = { dx, dy, dz }
-  local q = handQuat(st.device)
-  local best, bestDot = nil, quickmenu.threshold
-  for _, dir in ipairs(DIRS) do
-    if st.entries[dir] then
-      local a = AXIS[dir]
-      local wa = q * vec3(a[1], a[2], a[3])
-      local dot = dx * wa.x + dy * wa.y + dz * wa.z
-      if dot > bestDot then best, bestDot = dir, dot end
-    end
-  end
+  st.offset = { x - st.x, y - st.y, z - st.z }
+  local best = quickmenu.pick(st.x, st.y, st.z, x, y, z, handQuat(st.device), st.entries)
   if best ~= st.dir then
     st.dir = best
     if best then vibrate(st.device, 0.4, 0.03) sounds.play('select') end
@@ -161,11 +152,15 @@ hook.Add('VRButton', 'vr_quickmenu', function(device, button, down, action)
   local now = lovr.timer.getTime()
   if tap and tap.released and now - tap.released <= quickmenu.doubleTap
     and tap.released - tap.pressed <= quickmenu.tapLength then
-    -- the second tap: undo what the first one did to the mic, open the menu at this hand
-    if voice.isMuted() ~= tap.mutedBefore then voice.setMuted(tap.mutedBefore) end
+    -- the second tap: open the menu at this hand and undo what the first tap did to the mic. Its release is taken
+    -- too (taken). If the menu can't open (the hand isn't tracked), it is an ordinary press of the mic.
+    local mutedBefore = tap.mutedBefore
     tap = nil
-    if quickmenu.open(device) then taken = key end
-    return true -- the release is taken too: taken is set, or nothing pressed the mic
+    if quickmenu.open(device) then
+      if voice.isMuted() ~= mutedBefore then voice.setMuted(mutedBefore) end
+      taken = key
+      return true
+    end
   end
   tap = { pressed = now, mutedBefore = voice.isMuted() }
 end)

@@ -18,11 +18,7 @@ local worldtext = require 'client.worldtext'
 local slotVar = con.var({ name = 'cl_vr_holster', default = 'blink', flags = { archive = true },
   help = 'VR: the weapon behind your head ("" for none). Reach behind your head with the right hand and squeeze grip' })
 
-holster = {
-  depth = 0.35, -- meters behind the plane of the face
-  reach = 0.45, -- meters from the head
-  below = 0.25, -- how far below the head (meters) the hand may be
-}
+-- holster (depth, reach, below, zone) comes from shared/vr_holster_zone.lua, loaded first
 
 local HAND = 'hand/right'
 
@@ -40,13 +36,7 @@ function holster.inZone()
   if not h.isTracked('head') or not h.isTracked(HAND) then return false end
   local hx, hy, hz, a, ax, ay, az = h.getPose('head')
   local x, y, z = h.getPose(HAND)
-  local rx, ry, rz = x - hx, y - hy, z - hz
-  local f = quat(a, ax, ay, az) * vec3(0, 0, -1)
-  local fl = math.sqrt(f.x * f.x + f.z * f.z)
-  if fl < 1e-3 then return false end
-  local behind = -(rx * f.x + rz * f.z) / fl
-  return behind > 0.02 and behind < holster.depth and rx * rx + ry * ry + rz * rz < holster.reach ^ 2
-    and ry > -holster.below
+  return holster.zone(hx, hy, hz, quat(a, ax, ay, az), x, y, z)
 end
 
 local function vibrate(strength, duration)

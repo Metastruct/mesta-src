@@ -6,9 +6,12 @@ A short-range teleport weapon (slot 5), and the teleport whoosh for every telepo
 
 - Hold attack (left click, the right VR trigger) to aim. An arc flies from the gun (VR: your hand; desktop: your
   view, drawn from the gun) and lands where you would stand: a green ring and a see-through you. Red, with the reason
-  over a cross, when you can't go there: `too far` (more than 15 m flat from your feet), `wall`, `no floor`,
+  over a cross, when you can't go there: `too far` (more than 15 m flat from your feet), `wall` (also a gap narrower
+  than the arc's 0.3 m ball: a slit between props, under a door), `no floor`,
   `ceiling`, `ceiling too low`, `no room` (the player capsule doesn't fit), `blocked` (the VR hand is through a wall).
-- Let go to teleport. Attack2 (right click, left trigger) while aiming cancels; letting go on red does nothing.
+- Let go to teleport. Attack2 (right click, left trigger) while aiming cancels; letting go on red does nothing. A menu
+  panel coming under the pointer while you hold attack cancels too (the client sends attack2 in the usercmd where the
+  attack bit drops, so the server doesn't take it for a release).
 - 0.6 s cooldown (the arc is grey meanwhile).
 - VR players carry it behind their head (`addons/vr_holster`) and can pick it from the quick menu
   (`addons/vr_quickmenu`).
@@ -16,10 +19,13 @@ A short-range teleport weapon (slot 5), and the teleport whoosh for every telepo
 ## How it works
 
 - `blink.solve(world, feet x, y, z, eye x, y, z, origin x, y, z, dir x, y, z [, pts])` (shared) steps the arc (launch
-  speed `blink.speed` 12 m/s, gravity `blink.gravity` 9.8, `blink.step` s per segment) with raycasts against
-  `world prop`, then checks the landing: a floor (normal up), the range, 1.8 m of headroom, and the standing capsule
+  speed `blink.speed` 12 m/s, gravity `blink.gravity` 9.8, `blink.step` s per segment), sweeping a ball of
+  `blink.radius` (0.15 m) along each segment and from the eye to the hand against `world prop` (a 0-width ray could
+  thread a slit that walking can't), then checks the landing: a floor (normal up), the range, 1.8 m of headroom, and the standing capsule
   of `shared/pmove.lua` nudged out of a nearby wall (at most 0.45 m) and then not overlapping anything. Returns
-  `ok, x, y, z, why, points`. `game/tests/run.lua` (`--test blink`) covers each reason.
+  `ok, x, y, z, why, points`. `game/tests/run.lua` (`--test blink`) covers each reason and a 2 cm slit;
+  `--test blink_server` drives the weapon's `OnCmd` with a fake player and usercmds (release, cooldown, attack2,
+  a stale press, a red release, `CanBlink`).
 - Server authoritative, no protocol change: releasing attack is a button edge in the usercmd. The weapon's `OnCmd`
   arms on the press and, on the release, runs `blink.solve` from the server's own state with that usercmd's aim, then
   `SV.teleport`. The client never predicts the jump; its next snapshot has the new position and prediction replays

@@ -20,7 +20,8 @@ chooses.
 The first tap mutes or unmutes at once, as always: no delay is added to the mic. A second press within 0.35 s of a
 short (under 0.4 s) first tap opens the menu instead of reaching the mic, and puts the mic back the way it was before
 the first tap. So a double tap never leaves the mic changed. In push to talk the first tap talks while it is held,
-like any tap; the held second press never transmits.
+like any tap; the held second press never transmits. If the menu can't open (the left hand isn't tracked), the
+second press is an ordinary press of the mic.
 
 ## API (client)
 
@@ -31,7 +32,8 @@ quickmenu.set('up', nil)                                                       -
 quickmenu.get('forward')
 -- directions: '+x', '-x', '+y', '-y', '+z', '-z' or right, left, up, down, back, forward
 
--- change the entries for one opening only (a minigame offering its own actions while it runs)
+-- change the entries for one opening only (a minigame offering its own actions while it runs); the table and each
+-- entry in it are copies, so editing them in place doesn't change the defaults
 hook.Add('VRQuickMenu', 'mygame', function(entries)
   entries['+z'] = { label = 'Give up', action = function() ... end }
 end)
@@ -41,5 +43,8 @@ hook.Add('VRQuickMenuChose', 'mygame', function(dir, entry) end) -- after an ent
 Tuning: `quickmenu.threshold` (0.09 m), `quickmenu.axisLength`, `quickmenu.doubleTap`, `quickmenu.tapLength`.
 `quickmenu.open(device)` / `quickmenu.close(run)` open and close it directly (tests); `quickmenu.state` is set
 while it is open (`dir` is the lit direction).
+
+`quickmenu.pick(sx, sy, sz, x, y, z, q, entries [, threshold])` is the choice itself, a pure function in
+`lua/autorun/shared/vr_quickmenu_pick.lua` (client and headless tests, not the server; `--test quickmenu`).
 
 It takes the mic button through the `VRButton` hook of `client/vr.lua`. Only in VR; there is no desktop version.

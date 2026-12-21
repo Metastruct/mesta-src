@@ -152,7 +152,8 @@ headset it falls back to a simulated one; `--vr-sim` always uses the simulator (
   radio's or the weather station's panel and press the trigger (or grip) to press a button.
 - Blink (also slot 5 on the desktop): hold the trigger (left click) to aim an arc; a green ring and a ghost of you
   show where you would land, red with the reason when you can't (too far: 15 m, a wall, no floor, the ceiling too low,
-  no room). Let go to teleport there; the left trigger (right click) cancels. Others hear a whoosh where you leave and
+  no room, or a gap too narrow for the arc). Let go to teleport there; the left trigger (right click) cancels, and so
+  does pointing at a menu panel while you aim. Others hear a whoosh where you leave and
   where you arrive, also for `!goto` and `!bring` (the player list's Go to and Bring).
 - Walking around your room walks your player too; walls stop you (the view is pushed back).
 - Your avatar follows your head and hands: others (and you, in a mirror) see it look where you look and reach where

@@ -19,5 +19,7 @@ Weapons are selected with `cl.setWeapon`, the same path as the weapon menu, so t
 Only the right hand holds weapons in mesta, so only the right hand reaches the holster. Desktop players have no
 holster: the blink weapon is in the weapon list like any other.
 
-API (client): `holster.weapon()`, `holster.set(name)`, `holster.inZone()`, `holster.act()`; hook
+API (client): `holster.weapon()`, `holster.set(name)`, `holster.inZone()`, `holster.act()`,
+`holster.zone(head x, y, z, head quat, hand x, y, z)` (the slot test as a pure function, in
+`lua/autorun/shared/vr_holster_zone.lua`; `--test quickmenu` checks it); hook
 `VRHolster(what, w)` after a take (`'take'`), put back (`'back'`) or swap (`'swap'`).

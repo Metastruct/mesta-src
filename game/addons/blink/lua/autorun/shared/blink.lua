@@ -1,7 +1,8 @@
 -- blink: a short-range teleport weapon. Hold attack (left click, the right VR trigger) to aim: an arc flies from the
 -- gun (VR: the hand; desktop: the view) to where you would land, with a ring and a ghost of you standing there.
 -- Green: you can go there; red: you can't (too far, no floor, a wall, the ceiling too low, no room to stand), with the
--- reason written above the marker. Release to teleport, attack2 (right click, left trigger) while aiming cancels.
+-- reason written above the marker. Release to teleport, attack2 (right click, left trigger) while aiming cancels, and
+-- so does a menu panel coming under the pointer while attack is held (the client sends attack2 in that usercmd).
 -- Range: BLINK.range m (15) measured flat from your feet, then BLINK.cooldown s (0.6) before the next one.
 --
 -- Server authoritative: releasing attack is a button edge in the usercmd; the weapon's OnCmd on the server runs the
@@ -22,9 +23,32 @@ blink = {
   step = 0.035,    -- seconds per arc segment
   maxSteps = 90,
   cooldown = 0.6,
+  radius = 0.15,   -- the arc is a ball this wide, not a line: it can't thread a slit between props or under a door
 }
 
 local HALF = pm.HEIGHT / 2
+
+-- the ball swept along the arc, one per world (like pm.capsule)
+local balls = setmetatable({}, { __mode = 'k' })
+local function ball(world)
+  local b = balls[world]
+  if not b then b = lovr.physics.newSphereShape(blink.radius) balls[world] = b end
+  return b
+end
+
+-- sweep the ball from a to b: nil, or the contact point, the surface normal (facing back along the sweep) and how
+-- far along (0..1) the ball got
+local function sweep(world, x, y, z, nx, ny, nz)
+  local c, _, hx, hy, hz, hnx, hny, hnz, _, frac = world:shapecast(ball(world), x, y, z, nx, ny, nz, 0, 0, 1, 0,
+    pm.FILTER)
+  if not c then return nil end
+  -- mesh triangle normals can face either way: make it face back along the sweep
+  if hnx * (nx - x) + hny * (ny - y) + hnz * (nz - z) > 0 then hnx, hny, hnz = -hnx, -hny, -hnz end
+  local l = math.sqrt(hnx * hnx + hny * hny + hnz * hnz)
+  if l > 1e-6 then hnx, hny, hnz = hnx / l, hny / l, hnz / l end
+  return hx, hy, hz, hnx, hny, hnz, frac or 0
+end
+blink.sweep = sweep
 
 -- would a standing player with feet at x, y, z overlap the world or a prop?
 local function blocked(world, x, y, z)
@@ -46,7 +70,8 @@ local function standAt(world, x, y, z)
 end
 
 -- The arc from (ox, oy, oz) along the unit vector (dx, dy, dz), for a player whose feet are at (fx, fy, fz) and eye
--- at (ex, ey, ez) (the arc must start on this side of a wall: the hand can poke through one). pts (optional) gets
+-- at (ex, ey, ez) (the arc must start on this side of a wall: the hand can poke through one). Each segment, and the
+-- eye to the hand, sweeps a ball of blink.radius, so a gap narrower than that stops it. pts (optional) gets
 -- the arc as x, y, z triples for drawing. Returns ok, x, y, z (feet where you land, or where the arc ends when not
 -- ok), why (nil when ok), the number of points.
 function blink.solve(world, fx, fy, fz, ex, ey, ez, ox, oy, oz, dx, dy, dz, pts)
@@ -56,7 +81,7 @@ function blink.solve(world, fx, fy, fz, ex, ey, ez, ox, oy, oz, dx, dy, dz, pts)
     n = n + 1
   end
   add(ox, oy, oz)
-  if (ox - ex) ^ 2 + (oy - ey) ^ 2 + (oz - ez) ^ 2 > 1e-4 and world:raycast(ex, ey, ez, ox, oy, oz, pm.FILTER) then
+  if (ox - ex) ^ 2 + (oy - ey) ^ 2 + (oz - ez) ^ 2 > 1e-4 and sweep(world, ex, ey, ez, ox, oy, oz) then
     return false, ox, oy, oz, 'blocked', n
   end
   local vx, vy, vz = dx * blink.speed, dy * blink.speed, dz * blink.speed
@@ -67,11 +92,9 @@ function blink.solve(world, fx, fy, fz, ex, ey, ez, ox, oy, oz, dx, dy, dz, pts)
     local nvy = vy - blink.gravity * h
     local nx, ny, nz = x + vx * h, y + (vy + nvy) * 0.5 * h, z + vz * h
     vy = nvy
-    local c, _, hx, hy, hz, hnx, hny, hnz = world:raycast(x, y, z, nx, ny, nz, pm.FILTER)
-    if c then
+    local hx, hy, hz, hnx, hny, hnz = sweep(world, x, y, z, nx, ny, nz)
+    if hx then
       add(hx, hy, hz)
-      -- mesh triangle normals can face either way: make it face back along the arc
-      if hnx * (nx - x) + hny * (ny - y) + hnz * (nz - z) > 0 then hnx, hny, hnz = -hnx, -hny, -hnz end
       if (hx - fx) ^ 2 + (hz - fz) ^ 2 > maxR * maxR then return false, hx, hy, hz, 'too far', n end
       if hny < 0.7 then return false, hx, hy, hz, hny < -0.3 and 'ceiling' or 'wall', n end
       local sx, sy, sz = standAt(world, hx, hy, hz)
@@ -155,11 +178,18 @@ if CLIENT then
   -- the current preview, for tests and addons: { ok, x, y, z, why, n } while aiming, else nil
   blink.preview = nil
 
-  local function attackDown()
-    if cl.attackEnabled == false then return false end
-    for _, b in pairs(cl.attackBlockers) do if b then return false end end
-    return input.down('+attack')
+  -- the buttons as the usercmd will carry them: a world UI panel under the pointer (cl.attackBlockers) or
+  -- cl.attackEnabled == false keeps both out of it (client/game.lua makeCmd)
+  local function blocked()
+    if cl.attackEnabled == false then return true end
+    for _, b in pairs(cl.attackBlockers) do if b then return true end end
+    return false
   end
+  local function attackDown() return not blocked() and input.down('+attack') end
+  local function attack2Down() return not blocked() and input.down('+attack2') end
+  -- set when the aim is cancelled while attack is still held (a panel took the button): the attack bit drops from
+  -- the usercmd, which the server would take for a release, so the next usercmd also carries attack2 (a cancel)
+  local sendCancel = false
 
   -- where the aim starts and points, as the server will see it
   local function aim()
@@ -180,7 +210,11 @@ if CLIENT then
     local down = cl.weapon == w.id and not cl.dead and attackDown()
     if cl.weapon ~= w.id or cl.dead then armed = false end
     if down and not wasDown then armed = true end
-    if armed and input.down('+attack2') then armed = false end
+    if armed and attack2Down() then armed = false end
+    if armed and not down and input.down('+attack') and cl.weapon == w.id and not cl.dead then
+      -- still held, but the usercmd won't say so: cancel here and on the server
+      armed, sendCancel = false, true
+    end
     if armed and not down then
       -- released: the server decides; remember it for the cooldown shading
       if blink.preview and blink.preview.ok and lovr.timer.getTime() >= lastBlink + blink.cooldown then
@@ -197,6 +231,13 @@ if CLIENT then
     local cooling = lovr.timer.getTime() < lastBlink + blink.cooldown
     local dist = math.sqrt((x - ex) ^ 2 + (y - ey) ^ 2 + (z - ez) ^ 2)
     blink.preview = { ok = ok, x = x, y = y, z = z, why = why, n = n, cooling = cooling, dist = dist }
+  end)
+
+  -- Think runs before this frame's usercmds are made, so the cancel goes out in the same usercmd as the dropped bit
+  hook.Add('Tick', 'blink', function(cmd)
+    if not sendCancel then return end
+    sendCancel = false
+    cmd.buttons = bit.bor(cmd.buttons, proto.IN_ATTACK2)
   end)
 
   -- VR: the arc replaces the laser while aiming
@@ -271,9 +312,11 @@ if CLIENT then
   hook.Add('HUDPaint', 'blink', function(pass, wd, ht)
     if cl.weapon ~= w.id or cl.dead then return end
     local pv = blink.preview
-    local text = 'Hold left click to aim the blink, release to teleport'
-    if pv and pv.ok then text = 'Release: blink there    right click: cancel'
-    elseif pv then text = "Can't blink there: " .. tostring(pv.why) .. '    right click: cancel' end
+    local attack, cancel = 'left click', 'right click'
+    if vr.enabled then attack, cancel = 'the trigger', 'left trigger' end
+    local text = 'Hold ' .. attack .. ' to aim the blink, release to teleport'
+    if pv and pv.ok then text = 'Release: blink there    ' .. cancel .. ': cancel'
+    elseif pv then text = "Can't blink there: " .. tostring(pv.why) .. '    ' .. cancel .. ': cancel' end
     ui.text(pass, text, wd / 2, ht - 120, 16, 0.6, 1, 0.75, 0.8, 'center')
   end)
 end

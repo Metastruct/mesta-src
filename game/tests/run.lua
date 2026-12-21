@@ -1,4 +1,4 @@
--- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|blink|rtc
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|blink|blink_server|quickmenu|rtc
 local tests = {}
 
 function tests.level()
@@ -340,8 +340,123 @@ function tests.blink()
   local dx, dy, dz = su.viewDir(0, 0)
   ok, _, _, _, why = blink.solve(world, 0, 0, -29.3, 0, 1.62, -29.6, 0, 1.62, -30.6, dx, dy, dz)
   assert(not ok and why == 'blocked', 'blocked expected, got ' .. tostring(why))
+  -- a slit 2 cm wide between two blocks: a line fits through it, the arc's ball must not
+  box(59.49, 2.5, -5, 1, 5, 0.5)
+  box(60.51, 2.5, -5, 1, 5, 0.5)
+  assert(not world:raycast(60, 1, 0, 60, 1, -10, 'world prop'), 'the slit must let a line through')
+  ok, _, _, _, why = try(60, 0, 60, 1.62, 0, 0, 0)
+  assert(not ok and why == 'wall', 'aimed through a 2 cm slit: wall expected, got ' .. tostring(why))
+  -- and the hand poked through the slit from the eye
+  ok, _, _, _, why = blink.solve(world, 60, 0, -4.2, 60, 1.62, -4.4, 60, 1.62, -5.6, dx, dy, dz)
+  assert(not ok and why == 'blocked', 'hand through the slit: blocked expected, got ' .. tostring(why))
   world:destroy()
   print('blink ok')
+end
+
+-- the blink weapon's server side: its OnCmd with a fake player and usercmds against a test world (arm on the press,
+-- teleport on the release, attack2 cancels, the cooldown, a stale press, a red release, CanBlink)
+function tests.blink_server()
+  if not blink or not blink.weapon then print('blink_server skipped (blink addon not loaded)') return end
+  local proto = require 'shared.proto'
+  local w = blink.weapon
+  local world = lovr.physics.newWorld({ tags = { 'world', 'prop', 'player' }, staticTags = { 'world' }, maxColliders = 16 })
+  local S = 100
+  world:newMeshCollider({ -S, 0, -S, S, 0, -S, S, 0, S, -S, 0, S }, { 1, 3, 2, 1, 4, 3 }):setTag('world')
+  local moves, failed = {}, {}
+  local sv = { world = world }
+  function sv.teleport(p, x, y, z)
+    local s = p.state
+    moves[#moves + 1] = { x, y, z, s.x, s.y, s.z }
+    s.x, s.y, s.z, s.vx, s.vy, s.vz = x, y, z, 0, 0, 0
+  end
+  local p = { state = { x = 0, y = 0, z = 0, vx = 0, vy = 0, vz = 0, onground = true }, simTime = 100 }
+  local last = 0
+  local function cmd(buttons, pitch, gap)
+    p.simTime = p.simTime + (gap or 1 / 66)
+    local c = { buttons = buttons, yaw = 0, pitch = pitch or 0, forward = 0, side = 0 }
+    local pressed = bit.band(buttons, bit.bnot(last))
+    last = buttons
+    w.OnCmd(p, c, 1 / 66, pressed, sv)
+  end
+  local A, A2 = proto.IN_ATTACK, proto.IN_ATTACK2
+  hook.Add('BlinkFailed', 'test', function(_, why) failed[#failed + 1] = why end)
+  -- press, hold, release: one teleport forward along -Z, from where they stood
+  cmd(A) cmd(A) assert(#moves == 0, 'holding must not teleport')
+  cmd(0)
+  local m = moves[1]
+  assert(#moves == 1 and m[3] < -2 and m[3] > -15 and math.abs(m[2]) < 0.1, 'release should teleport forward')
+  assert(m[4] == 0 and m[6] == 0, 'teleport gets the from position')
+  -- again at once: the cooldown refuses it
+  cmd(A) cmd(0)
+  assert(#moves == 1, 'the cooldown must refuse a second blink')
+  -- after the cooldown it works again
+  cmd(0, 0, blink.cooldown) cmd(A) cmd(0)
+  assert(#moves == 2, 'after the cooldown a blink works')
+  -- attack2 while aiming cancels: the release then does nothing
+  cmd(0, 0, 1) cmd(A) cmd(A + A2) cmd(A) cmd(0)
+  assert(#moves == 2, 'attack2 must cancel')
+  -- attack2 in the very usercmd the attack bit drops in (the client's cancel when a panel takes the button)
+  cmd(A) cmd(A2) cmd(0)
+  assert(#moves == 2, 'attack2 with the dropped attack bit must cancel')
+  -- a press, then a gap in the usercmds (another weapon meanwhile): the old press doesn't count
+  cmd(A) cmd(0, 0, 1)
+  assert(#moves == 2, 'a stale press must not teleport')
+  -- released on red (aimed up, too far): no teleport, BlinkFailed says why
+  cmd(0, 0, 1) cmd(A, 0.75) cmd(0, 0.75)
+  assert(#moves == 2 and failed[#failed] == 'too far', 'a red release must not teleport: ' .. tostring(failed[#failed]))
+  -- CanBlink can refuse
+  hook.Add('CanBlink', 'test', function() return false end)
+  cmd(0, 0, 1) cmd(A) cmd(0)
+  assert(#moves == 2, 'CanBlink false must refuse')
+  hook.Remove('CanBlink', 'test')
+  cmd(0, 0, 1) cmd(A) cmd(0)
+  assert(#moves == 3, 'a blink after CanBlink was removed')
+  -- dead players don't blink
+  p.state.dead = true
+  cmd(0, 0, 1) cmd(A) cmd(0)
+  assert(#moves == 3, 'the dead must not blink')
+  hook.Remove('BlinkFailed', 'test')
+  world:destroy()
+  print('blink_server ok')
+end
+
+-- the VR quick menu's choice (which label the hand moved toward) and the VR holster's slot behind the head, both pure
+-- functions of poses (addons/vr_quickmenu, addons/vr_holster shared files; loaded in the test realm too)
+function tests.quickmenu()
+  if not quickmenu or not quickmenu.pick then print('quickmenu skipped (vr_quickmenu addon not loaded)') return end
+  local all = { ['+x'] = 1, ['-x'] = 1, ['+y'] = 1, ['-y'] = 1, ['+z'] = 1, ['-z'] = 1 }
+  local id = quat()
+  local function pick(x, y, z, q, entries) return quickmenu.pick(1, 1.2, -0.3, 1 + x, 1.2 + y, -0.3 + z, q or id, entries or all) end
+  assert(pick(0, 0, 0) == nil, 'not moved: nothing')
+  assert(pick(0.05, 0, 0) == nil, 'under the threshold: nothing')
+  assert(pick(0.1, 0, 0) == '+x' and pick(-0.1, 0, 0) == '-x', 'right / left')
+  assert(pick(0, 0.1, 0) == '+y' and pick(0, -0.1, 0) == '-y', 'up / down')
+  assert(pick(0, 0, -0.1) == '-z' and pick(0, 0, 0.1) == '+z', 'forward / back')
+  assert(pick(0.1, 0.06, 0) == '+x', 'diagonal: the longer axis wins')
+  -- the controller turned 90 degrees left: its +X points along the room's -Z
+  local left = quat(math.pi / 2, 0, 1, 0)
+  assert(pick(0, 0, -0.1, left) == '+x' and pick(0.1, 0, 0, left) == '+z', 'axes follow the controller')
+  -- rolled 90 degrees: its +Y points along the room's -X
+  local roll = quat(math.pi / 2, 0, 0, 1)
+  assert(pick(-0.1, 0, 0, roll) == '+y', 'rolled: up is the old left')
+  -- only directions with an entry can light
+  local some = { ['+x'] = 1 }
+  assert(pick(-0.1, 0, 0, id, some) == nil and pick(0.1, 0, 0, id, some) == '+x', 'directions without an entry')
+  assert(quickmenu.pick(0, 0, 0, 0.05, 0, 0, id, all, 0.04) == '+x', 'a threshold argument')
+
+  if holster and holster.zone then
+    local hx, hy, hz = 0.3, 1.6, -0.2
+    local function zone(x, y, z, q) return holster.zone(hx, hy, hz, q or id, hx + x, hy + y, hz + z) end
+    assert(zone(0, 0, 0.2), 'behind the head (facing -Z)')
+    assert(not zone(0, 0, -0.2), 'in front of the face')
+    assert(not zone(0, 0, 0.5), 'too far behind')
+    assert(not zone(0, -0.4, 0.2), 'too low')
+    assert(not zone(0.45, 0, 0.2), 'too far to the side')
+    local back = quat(math.pi, 0, 1, 0) -- facing +Z
+    assert(zone(0, 0, -0.2, back) and not zone(0, 0, 0.2, back), 'turned around')
+    assert(not zone(0, 0, 0.2, quat(math.pi / 2, 1, 0, 0)), 'looking straight up: no behind')
+  end
+  print('quickmenu ok')
 end
 
 -- TCP and UDP over loopback with lib/socket.lua (luajitsocket)
@@ -513,6 +628,8 @@ return function(which)
       tests.socket()
       tests.pen()
       tests.blink()
+      tests.blink_server()
+      tests.quickmenu()
       tests.rtc()
     else
       assert(tests[which], 'no test ' .. which)()

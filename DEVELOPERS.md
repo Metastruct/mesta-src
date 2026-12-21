@@ -177,7 +177,8 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
 ## Testing
 
 - `lovr game --test all`: headless tests (byte buffers, JSON, asset credits, level loading and collision, movement, net library,
-  TCP/UDP sockets over loopback). CI runs them on Windows (the Linux CI jobs are switched off to save CI minutes).
+  TCP/UDP sockets over loopback, the blink weapon's arc and its server side, the VR quick menu's choice and the holster
+  zone; one alone with `--test blink`, `blink_server`, `quickmenu`, ...). CI runs them on Windows (the Linux CI jobs are switched off to save CI minutes).
 - `powershell -File tools\test_mp.ps1 -Seconds 10 -Bots 2 -BotMode 2 -ViewerArgs "+thirdperson 1 +net_graph 2"`:
   starts a server, bots (`cl_bot 1` wanders, `cl_bot 2` aims and shoots) and a viewer, then saves a screenshot of the viewer.
   Test clients run with `--noconfig`, so they don't read or change your `config.cfg`.
@@ -327,7 +328,8 @@ Priority: keep multiplayer solid first.
   VR input addons: `addons/vr_quickmenu` (double-tap and hold the mic button: six actions around the hand, chosen by
   moving the hand; `quickmenu.set(dir, { label, action })`, hook `VRQuickMenu(entries)` to change them for one
   opening) and `addons/vr_holster` (a weapon behind the head, the blink weapon at first: grip there takes or holsters;
-  `cl_vr_holster`). Both take buttons with the `VRButton` hook. `vr.roomToWorld(x, y, z)` puts a tracking-space
+  `cl_vr_holster`). Both take buttons with the `VRButton` hook. Their pose maths (`quickmenu.pick`, `holster.zone`) are
+  pure functions in each addon's `shared/` file (not run on the server), so `--test quickmenu` checks them headless. `vr.roomToWorld(x, y, z)` puts a tracking-space
   point in the world.
   Pinned world panels (`follow`) carry the wrist chat; the keyboard panel types into `hud.chatText` (and sets
   `hud.vrTyping`, so live chat bubbles show it). Still missing:
