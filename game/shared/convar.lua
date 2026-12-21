@@ -1,5 +1,5 @@
 -- Console variables + commands, shared by client and server (Source-style).
---   con.var{ name=, default=, help=, flags={archive=true, replicated=true, ...}, min=, max=, onchange=fn,
+--   con.var{ name=, default=, help=, flags={archive=true, replicated=true, multiword=true, ...}, min=, max=, onchange=fn,
 --            choices={'a', 'b', ...}, labels={ on=, off=, invert= } }
 --     choices: the values a menu cycles through (e.g. the settings panel). labels: what the settings panel shows for
 --     a 0/1 var instead of on / off, and invert = true colors the on state red (voice_mute: muted / mic on).
@@ -196,7 +196,8 @@ function con.execOne(stmt, source)
         return
       end
       local args = con.split(rest)
-      var:set(args[1] or rest)
+      -- a multiword var takes the whole line, quoted or not: cl_playercolor 255 128 0
+      if var.flags.multiword and #args > 1 then var:set(table.concat(args, ' ')) else var:set(args[1] or rest) end
     end
     return
   end

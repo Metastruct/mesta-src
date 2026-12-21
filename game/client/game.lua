@@ -17,6 +17,7 @@ local footsteps = require 'client.footsteps'
 local avatar = require 'client.avatar'
 local props = require 'shared.props'
 local sounds = require 'client.sounds'
+local playercolor = require 'shared.playercolor'
 
 local cl = {
   state = 'disconnected',
@@ -56,6 +57,9 @@ local cl_extrapolate = con.var({ name = 'cl_extrapolate_amount', default = 0.25,
 local cl_showerror = con.var({ name = 'cl_showerror', default = 0, help = 'Print prediction errors' })
 local nameVar = con.var({ name = 'name', default = 'player', flags = { archive = true }, help = 'Your name' })
 local modelVar = con.var({ name = 'cl_playermodel', default = 'cosmicperson', flags = { archive = true }, help = 'Player model (see models)' })
+-- your colour (name tag, scoreboard avatar, the default avatar's tint): "r g b", 0-1 or 0-255; empty = one from your name
+local colorVar = con.var({ name = 'cl_playercolor', default = '', flags = { archive = true, multiword = true },
+  help = 'Your colour: "r g b" (0-1 or 0-255) or #rrggbb; empty = from your name' })
 local rconPassword = con.var({ name = 'rcon_password', default = '', help = 'Password for rcon' })
 local fakelag = con.var({ name = 'net_fakelag', default = 0, help = 'Simulated extra latency in ms (both ways)' })
 local fakeloss = con.var({ name = 'net_fakeloss', default = 0, help = 'Simulated packet loss % for unreliable traffic' })
@@ -146,6 +150,20 @@ end
 cl.setInfo = setInfo
 nameVar.onchange = function(v) setInfo('name', v.value) end
 modelVar.onchange = function(v) setInfo('model', v.value) end
+-- the colour goes out a moment after the last change (clicking through swatches sends one update)
+local function sendColor()
+  local r, g, b = playercolor.parse(colorVar.value)
+  setInfo('color', r and playercolor.format(r, g, b) or '')
+end
+colorVar.onchange = function() timer.Create('cl_playercolor', 0.4, 1, sendColor) end
+
+-- a player's colour as 0-1 floats: the one they set, else one from their name
+function cl.playerColor(p)
+  local c = p and p.color
+  if c then return c[1] / 255, c[2] / 255, c[3] / 255 end
+  local r, g, b = playercolor.default(p and p.name or '')
+  return r / 255, g / 255, b / 255
+end
 
 -- this machine's UTC offset in minutes (positive = east of UTC): the scoreboard shows every
 -- player's local time, and a player's own clock is the only honest source for their offset
@@ -202,6 +220,7 @@ handlers[proto.S_WELCOME] = function(r)
   cl.state = 'connected'
   cl.connectedAt = lovr.timer.getTime()
   setInfo('tz', tostring(tzOffsetMinutes())) -- for the scoreboard's local time column
+  if colorVar.value ~= '' then sendColor() end
   cl.estTick = tick
   cl.cmdSeq, cl.cmds = 0, {}
   con.printf('Connected to "%s" (map %s, tickrate %d, you are #%d)', cl.hostname, levelName, cl.tickrate, cl.myId)
@@ -236,6 +255,10 @@ handlers[proto.S_PLAYERINFO] = function(r)
   if r:remaining() >= 2 then
     local tz = r:i16()
     p.tzOff = tz > -32768 and tz or nil
+  end
+  if r:remaining() >= 4 then -- cl_playercolor: a flag, then r, g, b (0-255)
+    local has, cr, cg, cb = r:u8(), r:u8(), r:u8(), r:u8()
+    p.color = has == 1 and { cr, cg, cb } or nil
   end
   if oldModel ~= p.model or not p.avatar then p.avatar, p.fpAvatar = avatar.new(p.model), nil end
 end

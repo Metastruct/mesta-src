@@ -14,6 +14,9 @@
 -- clicks and survives closeAll and walk-away: the mediaplayer addon's control bar, hung under its prop.
 -- Pinned screens are moved again right before they are drawn (head-locked ones would lag a frame behind otherwise).
 -- headsetOnly = true draws a screen only in the VR headset's pass (not in photos, mirrors or the desktop window).
+-- title = 'Settings' names the menu for others (addons/presence shows a blue panel with it in front of you and
+-- where you point on it); presence = false keeps a screen private (the scoreboard, the VR keyboard). Pinned and
+-- attached screens are never shown.
 -- An unpinned screen closes itself when you walk farther than cl_menu_close_dist away from it (it is placed once
 -- in the world where you opened it and stays there); pinned screens follow you instead.
 local ui = require 'client.ui'
@@ -47,6 +50,7 @@ function worldui.new(name, opts)
     scroll = opts.scroll, -- function(pixels): the VR right stick's up/down while pointing at the panel
     onOpen = opts.onOpen, onClose = opts.onClose, open = false, pose = lovr.math.newMat4(), placed = false, width = WIDTH_VR,
     pinned = opts.pinned, attached = opts.attached, follow = opts.follow, headsetOnly = opts.headsetOnly,
+    title = opts.title, presence = opts.presence,
   }
   worldui.screens[name] = s
   return s

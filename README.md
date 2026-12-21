@@ -220,7 +220,11 @@ Selected convars:
 - View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `r_shadows`, `r_shadowmapsize`, `r_shadowdist`, `r_shadow_near`, `r_shadow_bias`, `r_shadow_debug` (tints the cascades), `r_shadow_self`, `r_mirror_scale`, `r_mirror_dist`, `r_mirror_probe`, `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`, `r_decals` (bullet holes, 128)
 - Voice: `voice_mode` (toggle, ptt or open), `voice_mute`, `voice_icon`, `voice_enable`, `voice_scale`, `voice_loopback`, `voice_threshold`, `voice_spatial`, `voice_devices` (`voice_openmic 1`, the old open mic, now sets `voice_mode open`)
 - Sky: `sky <name>`, `sky_list`, `sky_reload` (`shaders/sky/*.glsl` hot reloads)
-- Player: `name`, `cl_playermodel`, `models`, `model <name>`
+- Player: `name`, `cl_playermodel`, `models`, `model <name>`, `cl_playercolor "r g b"` (0-1 or 0-255, or `#rrggbb`;
+  empty picks one from your name; also swatches under Avatar in the main menu and in Settings): your name tag, your
+  picture on the scoreboard and the default avatar's tint
+- Menu presence (`game/addons/presence`): others see a blue panel with the name of the menu you have open and a dot
+  where you point on it. `cl_presence_share 0` keeps your menus to yourself, `cl_presence 0` hides other people's.
 
 ## Known bugs
 

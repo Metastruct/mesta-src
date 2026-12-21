@@ -2,8 +2,10 @@
 --   gamemenu (C on the desktop, Y, left B (Index) or the menu button on the left VR controller): weapons, the tool
 --   menu, players, the avatar picker (every model in assets/avatars and addons' assets/avatars; sets cl_playermodel),
 --   acts (act <name>).
---   +showscores (hold Tab): the scoreboard. Clicking a player opens their menu: goto, bring (aowl) and how far away
---   they are.
+--   +showscores (hold Tab): the scoreboard, each player with a picture in their colour (cl_playercolor, a disc with
+--   their initial). Clicking a player opens their menu: goto, bring (aowl) and how far away they are.
+--   The avatar picker and the cl_playercolor row in Settings have colour swatches.
+--   Panels' titles (title = ...) are what other players see on your blue presence panel (addons/presence).
 --   VR: the chat on the back of the left wrist (cl_vr_wristchat, a button in the main menu), and a keyboard panel to
 --   type chat with the laser (main menu: Type chat). It types into hud.chatText like the desktop chat box, so the
 --   live chat bubbles show it.
@@ -19,6 +21,7 @@ local anims = require 'client.anims'
 local hud = require 'client.hud'
 local notify = require 'client.notify'
 local voice = require 'client.voice'
+local playercolor = require 'shared.playercolor'
 
 local menus = {}
 
@@ -39,6 +42,53 @@ local function clickList(list, mx, my)
   for _, b in ipairs(list) do
     if mx >= b.x and mx <= b.x + b.w and my >= b.y and my <= b.y + b.h then notify.click() b.fn() return true end
   end
+end
+
+---------------------------------------------------------------------------
+-- a player's picture: a disc in their colour (cl_playercolor) with the first letter of their name, or a head and
+-- shoulders when the name starts with a sign. Drawn from shapes, so it costs nothing to send (see addons/presence's
+-- README for how uploaded pictures could replace it).
+---------------------------------------------------------------------------
+function menus.drawAvatarBadge(pass, p, cx, cy, radius)
+  local r, g, b = cl.playerColor(p)
+  ui.circle(pass, cx, cy, radius + 2, 0, 0, 0, 0.55)
+  ui.circle(pass, cx, cy, radius, r, g, b, 1)
+  -- dark marks on a light disc, light ones on a dark disc
+  local light = 0.299 * r + 0.587 * g + 0.114 * b > 0.6
+  local fr, fg, fb = 1, 1, 1
+  if light then fr, fg, fb = 0.1, 0.1, 0.12 end
+  local name = p.name or ''
+  local first = name:match('^[\192-\247][\128-\191]*') or name:sub(1, 1)
+  if first:match('^%w$') or #first > 1 then
+    ui.text(pass, first:upper(), cx, cy + radius * 0.05, radius * 1.25, fr, fg, fb, 1, 'center', 'middle')
+  else
+    ui.circle(pass, cx, cy - radius * 0.25, radius * 0.32, fr, fg, fb, 0.92)
+    ui.circle(pass, cx, cy + radius * 0.72, radius * 0.58, fr, fg, fb, 0.92, math.pi, 2 * math.pi)
+  end
+end
+
+-- cl_playercolor's swatches in a row from x, y (the settings row and the avatar menu): the first one is "auto" (the
+-- colour from your name, marked A), the current choice has a white frame. Adds their clicks to list.
+function menus.colorSwatches(pass, list, x, y, size, gap)
+  local var = con.get('cl_playercolor')
+  if not var then return x end
+  local cr, cg, cb = playercolor.parse(var:get())
+  local mx, my = ui.mouse()
+  local function swatch(r, g, b, value, selected, mark)
+    local hover = mx >= x and mx <= x + size and my >= y and my <= y + size
+    if selected or hover then ui.rect(pass, x - 3, y - 3, size + 6, size + 6, 1, 1, 1, selected and 1 or 0.5) end
+    ui.rect(pass, x, y, size, size, r / 255, g / 255, b / 255, 1)
+    if mark then ui.text(pass, mark, x + size / 2, y + size / 2, size * 0.6, 0.1, 0.1, 0.12, 1, 'center', 'middle') end
+    list[#list + 1] = { x = x, y = y, w = size, h = size, fn = function() var:set(value) end }
+    x = x + size + gap
+  end
+  local me = cl.players[cl.myId]
+  local ar, ag, ab = playercolor.default(me and me.name or (con.get('name') and con.get('name'):get()) or '')
+  swatch(ar, ag, ab, '', not cr, 'A')
+  for _, c in ipairs(playercolor.SWATCHES) do
+    swatch(c[1], c[2], c[3], playercolor.format(c[1], c[2], c[3]), cr == c[1] and cg == c[2] and cb == c[3])
+  end
+  return x
 end
 
 ---------------------------------------------------------------------------
@@ -92,10 +142,12 @@ local function drawScores(pass, w, h)
     end
     -- the country flag (assets/flags/<cc>.png, FamFamFam) when the server knows where they are
     local flag = p.country and p.country ~= '' and ('assets/flags/' .. p.country:lower() .. '.png') or nil
-    if flag then ui.image(pass, flag, 24, y + 5, 32, 22) end
+    menus.drawAvatarBadge(pass, p, 42, y + 16, 17)
+    if flag then ui.image(pass, flag, 70, y + 5, 32, 22) end
+    local nr, ng, nb = playercolor.readable(cl.playerColor(p))
     local nameText = (p.talking and '🔊 ' or '') .. p.name
-    local nameX = flag and 68 or 24
-    ui.text(pass, nameText, nameX, y, 30, 1, 1, 1, 1)
+    local nameX = flag and 114 or 70
+    ui.text(pass, nameText, nameX, y, 30, nr, ng, nb, 1)
     -- what they are busy with (PlayerActivity hook: the reserve addon's "in <minigame>"), right-aligned before the
     -- time column and cut with '...' so it never runs into a long name
     local act = hook.Run('PlayerActivity', p)
@@ -110,7 +162,7 @@ local function drawScores(pass, w, h)
   ui.text(pass, 'click a player for goto and bring', w / 2, h - 30, 20, 0.6, 0.6, 0.6, 1, 'center')
   scoreButtons = rows
 end
-menus.scores = worldui.new('scores', { w = 1000, h = 640, draw = drawScores,
+menus.scores = worldui.new('scores', { w = 1000, h = 640, draw = drawScores, presence = false,
   click = function(mx, my) clickList(scoreButtons, mx, my) end })
 con.cmd('+showscores', function() worldui.open(menus.scores) end, 'Scoreboard (hold Tab)')
 con.cmd('-showscores', function() worldui.close(menus.scores) end)
@@ -149,7 +201,7 @@ local function drawPlayer(pass, w, h)
   button(pass, list, w - 280, h - 80, 250, 60, 'Close', false, function() worldui.closeAll() end)
   playerButtons = list
 end
-menus.player = worldui.new('player', { w = 740, h = 320, draw = drawPlayer,
+menus.player = worldui.new('player', { w = 740, h = 320, draw = drawPlayer, title = 'Players',
   click = function(mx, my) clickList(playerButtons, mx, my) end })
 function menus.openPlayer(id, from)
   playerId = id
@@ -232,7 +284,7 @@ local function drawMain(pass, w, h)
   end, 'menu.micmode')
   mainButtons = list
 end
-menus.main = worldui.new('main', { w = 940, h = 450, draw = drawMain,
+menus.main = worldui.new('main', { w = 940, h = 450, draw = drawMain, title = 'Menu',
   click = function(mx, my) clickList(mainButtons, mx, my) end })
 
 ---------------------------------------------------------------------------
@@ -289,7 +341,7 @@ local function drawKeyboard(pass, w, h)
   button(pass, list, x0, y + kh + gap, 3 * kw + 2 * gap, 56, 'Close', false, function() worldui.close(menus.keyboard) end)
   kbButtons = list
 end
-menus.keyboard = worldui.new('keyboard', { w = 1200, h = 560, draw = drawKeyboard,
+menus.keyboard = worldui.new('keyboard', { w = 1200, h = 560, draw = drawKeyboard, presence = false, -- typing has its chat bubble
   click = function(mx, my) clickList(kbButtons, mx, my) end,
   onOpen = function() hud.vrTyping = true end, onClose = function() hud.vrTyping = false end })
 
@@ -309,11 +361,14 @@ local function drawAvatars(pass, w, h)
   for i, n in ipairs(avatarNames) do
     local col, row = (i - 1) % 3, math.floor((i - 1) / 3)
     local by = 92 + row * (bh + 12)
-    if by + bh > h - 90 then break end
+    if by + bh > h - 140 then break end
     button(pass, list, 30 + col * (bw + 15), by, bw, bh, prettyName(n), n == current, function()
       con.exec('cl_playermodel ' .. n)
     end)
   end
+  -- cl_playercolor: the name tag, the scoreboard picture and this default avatar's tint
+  ui.text(pass, 'Colour', 30, h - 126, 26, 1, 1, 1, 1)
+  menus.colorSwatches(pass, list, 140, h - 130, 36, 8)
   button(pass, list, 30, h - 80, 250, 60, 'Back', false, function()
     worldui.close(menus.avatars)
     worldui.open(menus.main, menus.avatars)
@@ -321,7 +376,8 @@ local function drawAvatars(pass, w, h)
   button(pass, list, w - 280, h - 80, 250, 60, 'Close', false, function() worldui.closeAll() end)
   avatarButtons = list
 end
-menus.avatars = worldui.new('avatars', { w = 940, h = 560, draw = drawAvatars,
+-- 620 tall: five rows of models (15) above the colour row
+menus.avatars = worldui.new('avatars', { w = 940, h = 620, draw = drawAvatars, title = 'Avatar',
   click = function(mx, my) clickList(avatarButtons, mx, my) end,
   onClose = function() avatarNames = nil end }) -- listed again next time (addons may have added models)
 
@@ -353,7 +409,7 @@ local function drawWeapons(pass, w, h)
   button(pass, list, w - 280, h - 80, 250, 60, 'Close', false, function() worldui.closeAll() end)
   weaponButtons = list
 end
-menus.weapons = worldui.new('weapons', { w = 940, h = 560, draw = drawWeapons,
+menus.weapons = worldui.new('weapons', { w = 940, h = 560, draw = drawWeapons, title = 'Weapons',
   click = function(mx, my) clickList(weaponButtons, mx, my) end })
 
 -- acts (addons/acts: act dance, ...)
@@ -381,7 +437,7 @@ local function drawActs(pass, w, h)
   button(pass, list, w - 280, h - 80, 250, 60, 'Close', false, function() worldui.closeAll() end)
   actButtons = list
 end
-menus.acts = worldui.new('acts', { w = 940, h = 560, draw = drawActs,
+menus.acts = worldui.new('acts', { w = 940, h = 560, draw = drawActs, title = 'Acts',
   click = function(mx, my) clickList(actButtons, mx, my) end })
 
 ---------------------------------------------------------------------------
@@ -499,6 +555,8 @@ local function drawSettings(pass, w, h)
         setSel = i v:set(tostring(math.floor(v:num() / setStep(v) + 0.5) * setStep(v) + setStep(v)))
       end }
     else
+      -- your colour gets swatches next to its value (click one, or edit the "r g b" text)
+      if v.name == 'cl_playercolor' then menus.colorSwatches(pass, list, w - 760, ry, 30, 6) end
       ui.text(pass, '"' .. v.value .. '"', w - 320, ry, 24, 0.8, 0.7, 0.9, 1)
       list[#list + 1] = { x = w - 350, y = ry - 4, w = 330, h = 40, fn = function()
         setSel = i setEdit = v.value
@@ -527,7 +585,7 @@ local function settingsScroll(pixels)
   setScroll = math.max(0, setScroll + pixels / 46)
 end
 
-menus.settings = worldui.new('settings', { w = 1200, h = 760, draw = drawSettings, click = settingsClick,
+menus.settings = worldui.new('settings', { w = 1200, h = 760, draw = drawSettings, click = settingsClick, title = 'Settings',
   scroll = settingsScroll,
   onClose = function() setEdit, setSel, setScroll = nil, 1, 0 end })
 
