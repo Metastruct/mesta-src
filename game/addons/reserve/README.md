@@ -44,4 +44,8 @@ and the client's `PlayerActivity(p)`, which the name tags and scoreboard use.
 - `reserve_set` (server -> everyone): u16 player id, str name (`''` = free), str label
 - `reserve_full` (server -> joiner): u16 count, then `reserve_set`'s fields x n
 
+The client's mirror (`reserve.byId`) is dropped on disconnect (`ClientDisconnected`) and only shown for the
+connection it came from, so a server without this addon never shows the last server's labels. The scoreboard cuts a
+long label with `...` before it reaches the name.
+
 The headless test is `mesta.exe game --test reserve`.

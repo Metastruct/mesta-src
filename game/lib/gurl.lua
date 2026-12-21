@@ -20,7 +20,7 @@
 -- characters is refused (a parser that reads the host differently from curl must not get past the list);
 -- trusted hosts replace gurl's sv_downloadurl lookup; Dropbox links also get dl=1 and dropbox.com without www;
 -- GitHub blob links go to raw.githubusercontent.com (allowlisted) instead of github.com/.../raw/ (not allowlisted),
--- and repository names may contain '-' and '.'.
+-- and repository names may contain '-' and '.'; tts.cyzon.us's pattern gets its dots escaped (PATTERN_FIXES).
 local gurl = {}
 
 gurl.TYPE_SIMPLE, gurl.TYPE_PATTERN, gurl.TYPE_BLACKLIST = 1, 2, 3
@@ -29,9 +29,14 @@ gurl.TYPE_SIMPLE, gurl.TYPE_PATTERN, gurl.TYPE_BLACKLIST = 1, 2, 3
 local function patternSafe(s) return (s:gsub('[%(%)%.%%%+%-%*%?%[%]%^%$]', '%%%0')) end
 local function trim(s) return (s:gsub('^%s+', ''):gsub('%s+$', '')) end
 
+-- upstream patterns with an unescaped '.', which matches any character: tts.cyzon.us also let tts-cyzon.us (anyone
+-- can register that) through. Fixed here so the vendored list stays upstream's file.
+local PATTERN_FIXES = { ['tts.cyzon.us/(.+)'] = 'tts%.cyzon%.us/(.+)' }
+
 local whitelist, blacklist = {}, {}
 for _, entry in ipairs(require 'lib.thirdparty.gurl.url_whitelist') do
   local typ, txt = entry[1], entry[2]
+  if typ == gurl.TYPE_PATTERN then txt = PATTERN_FIXES[txt] or txt end
   if typ == gurl.TYPE_SIMPLE then
     whitelist[#whitelist + 1] = '^' .. patternSafe(txt) .. '/.*'
   elseif typ == gurl.TYPE_PATTERN then

@@ -211,6 +211,15 @@ elseif CLIENT then
   ---------------------------------------------------------------------------
   -- client: mirror the server's reservations, show them on name tags and the scoreboard
   ---------------------------------------------------------------------------
+  -- the mirror belongs to one connection: player ids are reused by the next server (which may not even run this
+  -- addon), so it is dropped on disconnect and is only good for the cl.myId it was filled under
+  local cl = require 'client.game'
+  local mirroredFor = nil -- cl.myId the mirror was filled for
+  local function ownMirror()
+    if mirroredFor ~= cl.myId then reserve.byId, mirroredFor = {}, cl.myId end
+  end
+  hook.Add('ClientDisconnected', 'reserve', function() reserve.byId, mirroredFor = {}, nil end)
+
   local function readSet()
     local id = net.ReadUInt(16)
     local name = net.ReadString()
@@ -227,13 +236,14 @@ elseif CLIENT then
       end
     end
   end
-  net.Receive('reserve_set', readSet)
+  net.Receive('reserve_set', function() ownMirror() readSet() end)
   net.Receive('reserve_full', function()
-    reserve.byId = {}
+    reserve.byId, mirroredFor = {}, cl.myId
     for _ = 1, net.ReadUInt(16) do readSet() end
   end)
 
   hook.Add('PlayerActivity', 'reserve', function(p)
+    if cl.state ~= 'connected' or mirroredFor ~= cl.myId then return end
     local e = reserve.byId[idOf(p) or -1]
     if e then return e.label end
   end)

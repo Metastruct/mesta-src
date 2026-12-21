@@ -159,6 +159,8 @@ mouse cursor points at them while they are open and the view stays still).
 
 Convars work like Source/GMod: they have a help text, flags (`archive`, `replicated`, `readonly`), and optional min and max values.
 The server sends replicated convars to clients (`sv_gravity`, `sv_speed`, `sv_tickrate`, `sv_skyname`, `sv_cheats`, ...).
+A server can't change your own settings this way: a name the game declares as a client setting (`cl_*`, `name`, ...) is
+ignored with a console line.
 Useful commands: `help <name>`, `find <text>`, `cvarlist`, `cmdlist`, `lua <code>`, `= <expr>` (client REPL), `lua_sv` / `rcon` (server, needs `rcon_password`).
 
 Remote Lua, like GMod:
@@ -186,7 +188,9 @@ Drive, Steam, Reddit, ...) and the server you are on, because fetching a URL sho
 else stays a dark panel that names its host, with a notice. `url_allow <host>` trusts one more host (saved;
 `url_allow` alone lists them, `url_disallow <host>` undoes it), `cl_allow_any_url 1` loads everything (also in the
 settings menu, for VR), and `url_test <url>` shows what a link turns into and whether it would load. Share links become
-direct downloads, e.g. `https://www.dropbox.com/scl/fi/<id>/<name>?rlkey=...&dl=0` loads the file itself.
+direct downloads, e.g. `https://www.dropbox.com/scl/fi/<id>/<name>?rlkey=...&dl=0` loads the file itself. Movies
+from hosts other than the server's play as single files (mp4, mkv/webm, ogg, mp3, ...), not HLS/DASH playlists, whose
+parts could come from any host. Redirects are followed, wherever they lead.
 
 Selected convars:
 

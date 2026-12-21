@@ -23,7 +23,8 @@ Floating images in the world, GMod's PhoSpawna style.
 ## Safe hosts
 
 The server turns share links into direct downloads (`lib/gurl.lua`: Dropbox `scl/fi/...?rlkey=...&dl=0`, Google
-Drive, GitHub blob pages, ...) and tells the spawner when the host is not on gurl's safe list. Each client fetches a
+Drive, GitHub blob pages, ...) and tells the spawner when the host is not on gurl's safe list (its own photo and
+download hosts count as safe). Each client fetches a
 picture only from a safe host, the game server's own hosts, or one it allowed (`client/urls.lua`: `url_allow <host>`,
 `cl_allow_any_url 1`), because the host sees the IP of everyone who loads it. A blocked picture stays a dark panel
 that names its host, with a one-time notice; allowing the host loads it. Chat pictures (`client/chatimg.lua`) go

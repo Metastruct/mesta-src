@@ -16,7 +16,9 @@ local photo_store = {}
 
 local uploadsVar = con.var({ name = 'sv_photos_uploads', default = 1, help = 'Allow players to upload photos to the server (JWT-signed, stored content-addressed)' })
 local secretVar = con.var({ name = 'sv_photo_secret', default = '', help = 'JWT signing secret for photo uploads (empty = a random one per boot)' })
-local publicVar = con.var({ name = 'sv_photo_public', default = '', flags = { replicated = true }, help = 'Public base URL clients use for photo uploads/fetches (set this behind nginx); empty = derive from sv_http_ip/port. Replicated: clients trust its host for pictures (client/urls.lua)' })
+local publicVar = con.var({ name = 'sv_photo_public', default = '', help = 'Public base URL clients use for photo uploads/fetches (set this behind nginx); empty = derive from sv_http_ip/port' })
+-- what publicBase() gives, kept in sync below and replicated: clients trust its host for pictures (client/urls.lua)
+local baseVar = con.var({ name = 'sv_photo_base', default = '', flags = { replicated = true }, help = 'The photo URL base clients use (read-only: follows sv_photo_public, sv_http_ip, sv_http_port)' })
 
 local MAX_UPLOAD = 4 * 1024 * 1024 -- 4 MiB per image
 photo_store.MAX_UPLOAD = MAX_UPLOAD
@@ -111,6 +113,34 @@ function photo_store.publicBase()
   local port = (con.vars.sv_http_port and con.vars.sv_http_port:int()) or 27018
   if ip == '*' or ip == '0.0.0.0' then ip = '127.0.0.1' end
   return string.format('http://%s:%d', ip, port)
+end
+
+-- sv_photo_base follows publicBase(); setting it by hand is undone at once
+local syncing = false
+local SOURCES = { sv_photo_public = true, sv_http_ip = true, sv_http_port = true, sv_photo_base = true }
+local function syncBase()
+  if syncing then return end
+  syncing = true
+  baseVar:set(photo_store.publicBase())
+  syncing = false
+end
+table.insert(con.changeHooks, function(v) if SOURCES[v.name] then syncBase() end end)
+syncBase()
+
+-- the hosts every client trusts on this server besides gurl's list (client/urls.lua): for the spawner warnings
+function photo_store.trustedHosts()
+  local gurl = require 'lib.gurl'
+  local set = {}
+  local function add(s)
+    for word in tostring(s or ''):gmatch('%S+') do
+      local h = gurl.host(word)
+      if h then set[h] = true end
+    end
+  end
+  add(photo_store.publicBase())
+  add(publicVar.value)
+  add(con.vars.sv_downloadurl and con.vars.sv_downloadurl.value)
+  return set
 end
 
 ---------------------------------------------------------------------------

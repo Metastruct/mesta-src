@@ -342,6 +342,7 @@ function tests.gurl()
   assert(not allowed('file:///c:/a.png') and not allowed('ftp://i.imgur.com/a.png'), 'http(s) only')
   assert(not allowed('https://i.imgur.com/a b.png') and not allowed('https://i.imgur.com/a\n.png'), 'whitespace')
   assert(not allowed(nil) and not allowed(42))
+  assert(allowed('https://tts.cyzon.us/tts?text=hi') and not allowed('https://tts-cyzon.us/a.png'), 'dots in patterns are dots')
   -- trusted hosts (the game server, sv_downloadurl): exact host, any port
   local trusted = { ['meta3.duckdns.org'] = true }
   assert(allowed('http://meta3.duckdns.org:27018/photos/ab.jpg', trusted) and not allowed('http://x.meta3.duckdns.org/a.png', trusted))

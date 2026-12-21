@@ -160,11 +160,21 @@ GMod-style libraries:
   Google Drive, GitHub, GitLab, OneDrive, Pastebin) into direct downloads, `gurl.check(url, trustedHosts)` says whether a
   host is on gurl's safe list (vendored in `lib/thirdparty/gurl/url_whitelist.lua`; update it from upstream), and the
   shared hook `CanAccessUrl(url)` can decide first (true/false). On the client, `urls.allowed(url)` adds the game
-  server's own hosts (its address, `sv_downloadurl`, `sv_photo_public`), `cl_url_allow` / `url_allow` and
+  server's own hosts while connected (its address, `sv_downloadurl`, and `sv_photo_base`: the server keeps this
+  replicated var equal to `photo_store.publicBase()`, so the derived `sv_http_ip:sv_http_port` URL counts too; cleared
+  on disconnect), `cl_url_allow` / `url_allow` and
   `cl_allow_any_url`; `urls.notifyBlocked(url, what)` shows the one-time notice, and the client hook
   `URLPolicyChanged()` runs when the user changes either convar, so blocked things can retry. Anything that fetches a
   URL someone else chose must go through it: the photos addon (`photos.requestURL`, also the chat's pictures) and the
-  media player do; the server transforms `!photo` / `!movie` links and tells the spawner when a host is not safe.
+  media player do; the server transforms `!photo` / `!movie` links and tells the spawner when a host is not safe
+  (`photo_store.trustedHosts()`: its own photo and download hosts count as safe). Only the URL is checked and
+  redirects are followed. Video: `video.create{ restricted = true }` / `video.probe(src, cb, true)` give ffmpeg
+  `video.RESTRICT_ARGS` (http(s) only, single-file containers, no HLS/DASH/concat that fetch more URLs); the media
+  player sets it for every host but the game server's (`urls.isServerHost(url)`).
+- `ClientDisconnected()` client hook: the client left a server or is about to connect to one; drop what you mirrored
+  from it (the reserve addon's labels, `sv_photo_base`). Replicated convars (`S_CONVAR`): the client accepts a value
+  only for a convar declared `replicated` or a name it does not know (created then, never archived); a server can't
+  set a client convar such as `cl_allow_any_url`.
 - `SetupLights` client hook: add point lights for the frame (`lights[#lights + 1] = { x, y, z, color = {r, g, b}, intensity, range }`, 8 max).
 - `PropSpawned(prop, spawnlistEntry, ply)` server hook: a map prop or a tool gun prop was spawned. Maps list fixed props in
   their level definition (`startProps = { { name = 'Radio', x, z, yaw } }`, by spawn-list name) and static models

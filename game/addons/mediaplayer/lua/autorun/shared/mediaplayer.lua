@@ -9,6 +9,8 @@
 -- Links: the server turns share links into direct downloads (lib/gurl.lua) and warns the spawner about hosts
 -- that are not on gurl's safe list; a client plays only safe hosts, the game server and hosts it allowed
 -- (client/urls.lua: url_allow <host>, cl_allow_any_url 1). A blocked movie's bar says so; allowing starts it.
+-- Movies from any host but the game server's play as single files only (video.RESTRICT_ARGS: no HLS/DASH
+-- playlists or concat lists, whose segments could sit on any host).
 --
 -- Net: movie_set (server -> everyone) u16 prop id, str url ('' = gone), float width;
 --      movie_full (server -> joiner) u16 count, then movie_set's fields x n.
@@ -93,7 +95,8 @@ if SERVER then
     if pr then
       SV.msgPrint(p, 'Movie spawned as prop #' .. pr.id .. ' (physics gun moves it, Remover/Z removes it)')
       local d = movies[pr.id]
-      if d and not gurl.check(d.url) then
+      -- the server's own photo and download hosts play for everyone (client/urls.lua), like the safe list
+      if d and not gurl.check(d.url, require('server.photo_store').trustedHosts()) then
         local host = gurl.host(d.url) or '?'
         SV.msgPrint(p, host .. ' is not a safe host: others see the movie only after url_allow ' .. host
           .. ' or cl_allow_any_url 1')
@@ -251,8 +254,11 @@ elseif CLIENT then
     end
     local v = videoLib()
     if not v then return end
+    -- someone else's link: no playlists (HLS/DASH/concat fetch more URLs, on any host), unless the server serves it
+    local restricted = not urls.isServerHost(url)
     local rec = v.create({
       src = url, w = width, audio = true, drawn = true, -- the prop's DrawProp hook draws the video
+      restricted = restricted,
       posFn = function() -- keep the audio source on the prop, wherever the physics gun takes it
         local pr = cl.props[id]
         if not pr or not pr.collider or pr.collider:isDestroyed() then return nil end
@@ -265,7 +271,7 @@ elseif CLIENT then
     v.probe(url, function(sec) -- ffprobe on a thread; nil when the duration is unknown (live streams)
       local d = mediaplayer.byProp[id]
       if d then d.duration = sec end
-    end)
+    end, restricted)
     ensureScreen(id)
   end
 

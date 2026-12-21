@@ -104,7 +104,8 @@ if SERVER then
     if pr then
       SV.msgPrint(p, 'Photo spawned as prop #' .. pr.id .. ' (physics gun moves it, Remover/Z removes it)')
       local d = photos.byProp[pr.id]
-      if d and not gurl.check(d.url) then
+      -- the server's own photo and download hosts load for everyone (client/urls.lua), like the safe list
+      if d and not gurl.check(d.url, require('server.photo_store').trustedHosts()) then
         local host = gurl.host(d.url) or '?'
         SV.msgPrint(p, host .. ' is not a safe image host: others see the photo only after url_allow ' .. host
           .. ' or cl_allow_any_url 1 (imgur, Discord, Dropbox, GitHub and other big hosts just work)')
