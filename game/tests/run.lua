@@ -1,4 +1,4 @@
--- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|rtc
 local tests = {}
 
 function tests.level()
@@ -259,6 +259,52 @@ function tests.net()
   print('net ok')
 end
 
+-- lib/rtcchannel.lua: two WebRTC links (an offerer like the server, an answerer like a client) signaled to each other in
+-- this process; their data channel opens and carries a message each way. Skips without selenite's WebRTC.
+-- The signaling limits are checked without it.
+function tests.rtc()
+  local rtcchannel = require 'lib.rtcchannel'
+  local selenite = require 'lib.selenite'
+  local capped = rtcchannel.newLink('offer', function() end, function() end)
+  for i = 1, rtcchannel.MAX_CANDIDATES + 50 do capped:onSignal(rtcchannel.K_CAND, 'candidate:' .. i, '0') end
+  assert(#capped.pending == rtcchannel.MAX_CANDIDATES, 'remote candidates are capped')
+  if not rtcchannel.available() then print('rtc skipped (no selenite WebRTC here)') return end
+  local queue, gotA, gotB = {}, nil, nil
+  local a, b
+  a = rtcchannel.newLink('offer', function(k, x, y) queue[#queue + 1] = { b, k, x, y } end, function(m) gotA = m end)
+  b = rtcchannel.newLink('answer', function(k, x, y) queue[#queue + 1] = { a, k, x, y } end, function(m) gotB = m end)
+  local function pump(cond, seconds)
+    local deadline = lovr.timer.getTime() + seconds
+    while not cond() and lovr.timer.getTime() < deadline do
+      selenite.pump()
+      local q = queue
+      queue = {}
+      for _, e in ipairs(q) do e[1]:onSignal(e[2], e[3], e[4]) end
+      lovr.timer.sleep(0.005)
+    end
+    return cond()
+  end
+  assert(a:start(), 'offer failed: ' .. tostring(a.why))
+  assert(pump(function() return a.open and b.open end, 10), 'data channel did not open: ' .. tostring(a.why or b.why))
+  assert(a:send('\0ping\255') and b:send('pong'), 'send failed')
+  assert(pump(function() return gotA and gotB end, 5), 'messages not received')
+  assert(gotB == '\0ping\255' and gotA == 'pong', 'payloads differ')
+  a:close() b:close()
+  assert(not a:send('x'), 'a closed link must not send')
+  print('rtc ok')
+end
+
+-- the 3D pen's color codec (addons/toolgun, loaded in the test realm too)
+function tests.pen()
+  local pen = weapons.byName.toolgun and weapons.byName.toolgun.pen
+  if not pen then print('pen skipped (toolgun addon not loaded)') return end
+  assert(pen.rgb565(1, 1, 1) == 65535 and pen.rgb565(0, 0, 0) == 0, 'rgb565 ends')
+  local r, g, b = pen.from565(pen.rgb565(1, 0.5, 0))
+  assert(r == 1 and math.abs(g - 0.5) < 0.01 and b == 0, 'rgb565 round trip')
+  assert(pen.bytes(10) == pen.HEADER_BYTES + 60, 'stroke size')
+  print('pen ok')
+end
+
 -- TCP and UDP over loopback with lib/socket.lua (luajitsocket)
 function tests.socket()
   local socket = require 'socket'
@@ -426,6 +472,8 @@ return function(which)
       tests.opus()
       tests.net()
       tests.socket()
+      tests.pen()
+      tests.rtc()
     else
       assert(tests[which], 'no test ' .. which)()
     end

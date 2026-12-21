@@ -6,6 +6,7 @@
 --   nocollide: click two props so they pass through each other; right click makes a prop collide again
 --   text:      click to place floating text (addons/textscreen); right click a text to restyle it. !text <words>
 --              in chat sets the text; the menu sets size and font
+--   pen:       3D Pen: hold Mouse1 to draw lines in the air or on surfaces (toolgun_pen.lua, README.md)
 -- Selecting a tool or a prop in the menu switches to the Tool Gun.
 -- Server hook: CanTool(ply, hit, mode) -- return false to refuse (hit = SV.trace result).
 local proto = require 'shared.proto'
@@ -19,7 +20,7 @@ local RANGE = 200
 local TOOLS = {
   { id = 'remove', name = 'Remover', help = 'Click: remove a prop. Players are killed.' },
   { id = 'spawn', name = 'Prop Spawner', help = 'Click: spawn the chosen prop.  Z: undo.' },
-  { id = 'pen', name = '3D Pen', help = 'Hold Mouse1: draw a stroke of welded beads.  Right click: clear the stroke.  Z: undo.' },
+  { id = 'pen', name = '3D Pen', help = 'Hold Mouse1: draw.  Hold right click: color wheel (wheel: width).  R: draw/erase.  Z: undo.' },
   { id = 'weld', name = 'Weld', help = 'Click two props (or a prop, then the world).  Right click: unweld.' },
   { id = 'rope', name = 'Rope', help = 'Click two props: they dangle on a rope (max length = their spacing).  Right click: cut.' },
   { id = 'hinge', name = 'Hinge', help = 'Click two props: they hinge about the line between them.  Right click: cut.' },
@@ -56,6 +57,13 @@ local toolgun = weapons.Register({
       pass:setColor(0.9, 0.7, 0.3)
       pass:box(mat4(m):translate(0, 0.02, -0.1):scale(0.05, 0.06, 0.24))
     end
+    -- the 3D pen shows its color as a bead at the muzzle (toolgun_pen.lua sets penTip on the client)
+    local tg, r, g, b = weapons.byName.toolgun, nil, nil, nil
+    if tg and tg.penTip then r, g, b = tg.penTip(pid) end
+    if r then
+      pass:setColor(r, g, b)
+      pass:sphere(mat4(m):translate(0, 0.03, -LENGTH / 2 - 0.03):scale(0.022))
+    end
     -- aimed at a prop: who owns it, on a tag beside the gun (addons/propowner)
     if viewmodel and propowner then propowner.drawHud(pass, m, RANGE, 1, 0.8, 0.4) end
   end,
@@ -78,6 +86,7 @@ if SERVER then
     p.tool = p.tool or { mode = 'spawn', prop = 2, undo = {} }
     return p.tool
   end
+  toolgun.toolOf = toolOf -- the 3D pen puts its strokes on the same undo list
 
   net.Receive('toolgun_set', function(len, p)
     local mode, prop = net.ReadString(), net.ReadUInt(16)
@@ -85,16 +94,11 @@ if SERVER then
     if toolById[mode] then t.mode = mode end
     if PROPS[prop] then t.prop = prop end
     t.weldFirst, t.nocollideFirst, t.constFirst = nil, nil, nil
-    if mode == 'pen' then
-      local sp, sz = net.ReadFloat(), net.ReadFloat()
-      -- the global util here is net.lua's bare table (no clamp), so clamp by hand
-      if sp and sp > 0 then t.penSpacing = math.max(0.05, math.min(2, sp)) end
-      if sz and sz > 0 then t.penSize = math.max(0.05, math.min(2.5, sz)) end
-    end
   end)
 
   -- what a prop is called in notifications ("Undone: Crate")
   local function propName(pr)
+    if pr.isPenStroke then return pr.printName end -- stroke ids aren't prop ids
     if textscreen and textscreen.screens[pr.id] then
       local text = textscreen.screens[pr.id].text:gsub('\n', ' ')
       return 'Text "' .. (#text > 24 and text:sub(1, 22) .. '..' or text) .. '"'
@@ -141,7 +145,7 @@ if SERVER then
       local pr = table.remove(t.undo)
       if not pr.removed then
         local name = propName(pr)
-        SV.removeProp(pr)
+        if pr.undoRemove then pr.undoRemove(pr) else SV.removeProp(pr) end -- pen strokes remove themselves
         SV.notify(p, 'Undone: ' .. name, 'undo')
         return
       end
@@ -149,74 +153,6 @@ if SERVER then
     SV.notify(p, 'Nothing to undo', 'error')
   end
   net.Receive('toolgun_undo', function(len, p) undo(p) end)
-
-  ---------------------------------------------------------------------------
-  -- 3D pen: hold the fire button to draw a stroke of small welded beads. The first bead of a
-  -- stroke is welded to the world, so the stroke keeps its shape in the air; the beads are
-  -- welded to each other in order, and neighbouring beads do not collide (they overlap).
-  -- Right click clears the current stroke, Z (the tool gun's undo) takes back the last bead.
-  ---------------------------------------------------------------------------
-  local pm = require 'shared.pmove'
-  local PEN_RANGE = 60 -- how far a stroke reaches onto what you aim at; beyond that it draws in the air
-
-  local function penCmd(p, t, cmd, sv, primary, secondary)
-    t.penSpacing = math.max(0.05, math.min(2, t.penSpacing or 0.25))
-    t.penSize = math.max(0.05, math.min(2.5, t.penSize or 0.3))
-    if secondary then
-      if t.penStroke then
-        local n = 0
-        for _, pr in ipairs(t.penStroke) do
-          if not pr.removed then sv.removeProp(pr) n = n + 1 end
-        end
-        sv.notify(p, ('Pen: cleared %d bead(s)'):format(n), 'cleanup')
-      end
-      t.penStroke, t.penLast, t.penWas = nil, nil, false
-      return
-    end
-    if not primary then
-      t.penWas = false -- the pen is up: the next press starts a new stroke
-      return
-    end
-    if not t.penWas then t.penStroke = {} end -- a new press lifts the pen off the paper
-    t.penWas = true
-    local ox, oy, oz = pm.aimOrigin(p.state, cmd)
-    -- util.viewDir(yaw, pitch), inlined: the global util in an addon is net.lua's bare table
-    local cp = math.cos(cmd.pitch)
-    local dx, dy, dz = -math.sin(cmd.yaw) * cp, math.sin(cmd.pitch), -math.cos(cmd.yaw) * cp
-    local hit = sv.trace(p, cmd, PEN_RANGE)
-    local x, y, z
-    if hit then
-      local off = t.penSize * 0.25 -- sit the bead slightly inside the surface it touches
-      x, y, z = hit.x + hit.nx * off, hit.y + hit.ny * off, hit.z + hit.nz * off
-    else
-      local d = t.penAir or 3 -- drawing in the air: a fixed distance in front of the eye
-      x, y, z = ox + dx * d, oy + dy * d, oz + dz * d
-    end
-    if t.penLast then
-      local ex, ey, ez = x - t.penLast[1], y - t.penLast[2], z - t.penLast[3]
-      if ex * ex + ey * ey + ez * ez < t.penSpacing * t.penSpacing then return end
-    end
-    if t.penBlocked then return end
-    local pr, err = sv.spawnProp('ball', t.penSize, x, y, z, { owner = p })
-    if not pr then
-      t.penBlocked = true -- the prop limit is reached: stop drawing until the pen is lifted
-      sv.notify(p, err, 'error')
-      return
-    end
-    pr.printName = 'Pen'
-    local stroke = t.penStroke
-    local prev = stroke[#stroke]
-    if prev then
-      sv.weld(pr, prev)
-      sv.nocollide(pr, prev) -- neighbouring beads overlap; they must not fight each other
-    else
-      sv.weld(pr, nil) -- anchor the first bead of the stroke to the world
-    end
-    stroke[#stroke + 1] = pr
-    t.penLast = { x, y, z }
-    t.undo[#t.undo + 1] = pr
-    if #t.undo > 50 then table.remove(t.undo, 1) end
-  end
 
   local function effect(p, hit)
     -- the shot event draws a tracer on every client (kind 3 = tool beam: no gunshot sound)
@@ -229,12 +165,7 @@ if SERVER then
     if p.state.dead then return end
     local t = toolOf(p)
     local primary, secondary = has(pressed, proto.IN_ATTACK), has(pressed, proto.IN_ATTACK2)
-    if t.mode == 'pen' then
-      -- the pen draws while the button is HELD, but OnCmd's pressed is edge-only (the server
-      -- masks out what was already down), so read the held buttons off the cmd itself
-      penCmd(p, t, cmd, sv, has(cmd.buttons, proto.IN_ATTACK), has(cmd.buttons, proto.IN_ATTACK2))
-      return
-    end
+    if t.mode == 'pen' then return end -- the client draws and streams its strokes (toolgun_pen.lua)
     if not primary and not secondary then return end
     local hit = sv.trace(p, cmd, RANGE)
     if not hit then return end
@@ -341,18 +272,15 @@ if CLIENT then
   local view = require 'client.view'
   local worldui = require 'client.worldui'
 
-  local state = { mode = 'spawn', prop = 2, penSpacing = 0.25, penSize = 0.3 }
+  local state = { mode = 'spawn', prop = 2 }
   toolgun.clientState = state -- the chosen tool and prop (for addons and debugging)
   local menu = { open = false, openedAt = 0, used = false, buttons = {}, scroll = 0, maxScroll = 0 }
+  toolgun.menuState = menu
 
   local function send()
     net.Start('toolgun_set')
     net.WriteString(state.mode)
     net.WriteUInt(state.prop, 16)
-    if state.mode == 'pen' then
-      net.WriteFloat(state.penSpacing)
-      net.WriteFloat(state.penSize)
-    end
     net.SendToServer()
   end
   local sentOnce = false
@@ -616,25 +544,10 @@ if CLIENT then
         ui.text(pass, 'Attach: click a text, then the prop it should follow (or the world to detach it). Shift+click does the same.',
           x1, y0 + 254, 16, 0.7, 0.7, 0.7, 1)
       end
-    elseif state.mode == 'pen' then
+    elseif state.mode == 'pen' and toolgun.penMenu then
       ui.text(pass, '3D Pen settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
       ui.text(pass, tool.help, x1, y0 + 8, 18, 0.9, 0.9, 0.9, 1)
-      ui.text(pass, 'Bead spacing:', x1, y0 + 60, 20, 1, 1, 1, 1)
-      local spacings = { 0.1, 0.25, 0.5, 1.0 }
-      for i, s in ipairs(spacings) do
-        button(pass, list, x1 + 180 + (i - 1) * 90, y0 + 46, 80, 32, tostring(s), math.abs(state.penSpacing - s) < 1e-3,
-          { action = function() state.penSpacing = s send() end })
-      end
-      ui.text(pass, 'Bead size:', x1, y0 + 126, 20, 1, 1, 1, 1)
-      local sizes = { 0.1, 0.2, 0.35, 0.6 }
-      for i, s in ipairs(sizes) do
-        button(pass, list, x1 + 180 + (i - 1) * 90, y0 + 112, 80, 32, tostring(s), math.abs(state.penSize - s) < 1e-3,
-          { action = function() state.penSize = s send() end })
-      end
-      ui.text(pass, 'The first bead of every stroke is welded to the world, so a stroke holds its shape in the air.',
-        x1, y0 + 180, 16, 0.7, 0.7, 0.7, 1)
-      ui.text(pass, 'Aim at a surface to draw on it; aim at nothing to draw in the air, 3 m ahead.',
-        x1, y0 + 206, 16, 0.7, 0.7, 0.7, 1)
+      toolgun.penMenu(pass, list, x1, y0 + 46, button) -- toolgun_pen.lua (client)
     else
       ui.text(pass, tool.name .. ' settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
       ui.text(pass, tool.help, x1, y0 + 8, 18, 0.9, 0.9, 0.9, 1)
@@ -667,6 +580,7 @@ if CLIENT then
       local tool = TOOLS[toolById[state.mode]]
       local label = tool.name
       if state.mode == 'spawn' then label = label .. ': ' .. PROPS[state.prop].name end
+      if state.mode == 'pen' and toolgun.penLabel then label = label .. ': ' .. toolgun.penLabel() end
       ui.text(pass, label, w / 2, h - 120, 22, 1, 0.85, 0.5, 1, 'center', 'top')
       ui.text(pass, tool.help .. '   Hold Q: tool menu', w / 2, h - 94, 16, 0.85, 0.85, 0.85, 0.9, 'center', 'top')
     end

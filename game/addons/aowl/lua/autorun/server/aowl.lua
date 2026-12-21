@@ -1,8 +1,11 @@
--- aowl: Administration, Oversight, and World Logistics. Chat commands for admins (for now anyone can use them).
+-- aowl: Administration, Oversight, and World Logistics. Chat commands for admins (anyone may use most of them).
 -- A command starts with !, / or . ("!goto bob", "/goto bob", ".goto bob"); the message still shows in chat.
 --   !goto <name>   teleport behind that player
 --   !goto x,y,z    teleport to those coordinates (meters; cl_showpos shows yours)
 --   !bring <name>  bring that player to where you aim
+--   !cleanup [name] remove that player's props and drawings (yours without a name; someone else's needs an admin:
+--                   p.admin, set by a correct rcon_password). Hooks: CanCleanup(p, target) -> false refuses, true
+--                   allows (default: your own, or you are an admin); PlayerCleanup(target, by) removes addons' things
 -- Names: an id, the exact name, or the start or any part of a name (case doesn't matter). A comma in a name is
 -- written \, and a backslash \\ (commas separate arguments: aowl.split).
 -- Addons add commands with aowl.AddCommand(name or { names }, function(p, argString, args) ... end, help).
@@ -124,6 +127,24 @@ aowl.AddCommand('bring', function(p, q)
   teleport(t, x, (gy or y) + 0.05, z)
   SV.chatAll(0, p.name .. ' brought ' .. (t == p and 'themself' or t.name))
 end, 'bring <name>: bring that player to where you aim')
+
+aowl.AddCommand('cleanup', function(p, q)
+  local t = p
+  if q ~= '' then
+    t = player.Find(nameArg(q))
+    if not t then return false, 'No player matches "' .. nameArg(q) .. '"' end
+  end
+  local allowed = hook.Run('CanCleanup', p, t)
+  if allowed == nil then allowed = t == p or p.admin == true end
+  if not allowed then return false, "Only admins can clean up someone else's things" end
+  local n = 0
+  for i = #SV.props, 1, -1 do
+    local pr = SV.props[i]
+    if pr and pr.owner == t then SV.removeProp(pr) n = n + 1 end
+  end
+  hook.Run('PlayerCleanup', t, p) -- the 3D pen's drawings and anything else an addon owns
+  SV.chatAll(0, ('%s cleaned up %s (%d prop(s))'):format(p.name, t == p and 'their things' or (t.name .. "'s things"), n))
+end, 'cleanup [name]: remove that player\'s props and drawings (yours without a name)')
 
 -- "!cmd args", "/cmd args" or ".cmd args"; unknown commands are left alone (".. hello" is just chat)
 hook.Add('PlayerSay', 'aowl', function(p, text)
