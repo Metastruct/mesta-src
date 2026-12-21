@@ -6,7 +6,6 @@
 --   nocollide: click two props so they pass through each other; right click makes a prop collide again
 --   text:      click to place floating text (addons/textscreen); right click a text to restyle it. !text <words>
 --              in chat sets the text; the menu sets size and font
---   pen:       3D Pen: hold Mouse1 to draw lines in the air or on surfaces (toolgun_pen.lua, README.md)
 -- Selecting a tool or a prop in the menu switches to the Tool Gun.
 -- Server hook: CanTool(ply, hit, mode) -- return false to refuse (hit = SV.trace result).
 local proto = require 'shared.proto'
@@ -20,7 +19,6 @@ local RANGE = 200
 local TOOLS = {
   { id = 'remove', name = 'Remover', help = 'Click: remove a prop. Players are killed.' },
   { id = 'spawn', name = 'Prop Spawner', help = 'Click: spawn the chosen prop.  Z: undo.' },
-  { id = 'pen', name = '3D Pen', help = 'Hold Mouse1: draw.  Hold right click: color wheel (wheel: width).  R: draw/erase.  Z: undo.' },
   { id = 'weld', name = 'Weld', help = 'Click two props (or a prop, then the world).  Right click: unweld.' },
   { id = 'rope', name = 'Rope', help = 'Click two props: they dangle on a rope (max length = their spacing).  Right click: cut.' },
   { id = 'hinge', name = 'Hinge', help = 'Click two props: they hinge about the line between them.  Right click: cut.' },
@@ -57,13 +55,6 @@ local toolgun = weapons.Register({
       pass:setColor(0.9, 0.7, 0.3)
       pass:box(mat4(m):translate(0, 0.02, -0.1):scale(0.05, 0.06, 0.24))
     end
-    -- the 3D pen shows its color as a bead at the muzzle (toolgun_pen.lua sets penTip on the client)
-    local tg, r, g, b = weapons.byName.toolgun, nil, nil, nil
-    if tg and tg.penTip then r, g, b = tg.penTip(pid) end
-    if r then
-      pass:setColor(r, g, b)
-      pass:sphere(mat4(m):translate(0, 0.03, -LENGTH / 2 - 0.03):scale(0.022))
-    end
     -- aimed at a prop: who owns it, on a tag beside the gun (addons/propowner)
     if viewmodel and propowner then propowner.drawHud(pass, m, RANGE, 1, 0.8, 0.4) end
   end,
@@ -86,7 +77,7 @@ if SERVER then
     p.tool = p.tool or { mode = 'spawn', prop = 2, undo = {} }
     return p.tool
   end
-  toolgun.toolOf = toolOf -- the 3D pen puts its strokes on the same undo list
+  toolgun.toolOf = toolOf -- the 3D pen (addons/pen) puts its strokes on the same undo list
 
   net.Receive('toolgun_set', function(len, p)
     local mode, prop = net.ReadString(), net.ReadUInt(16)
@@ -165,7 +156,6 @@ if SERVER then
     if p.state.dead then return end
     local t = toolOf(p)
     local primary, secondary = has(pressed, proto.IN_ATTACK), has(pressed, proto.IN_ATTACK2)
-    if t.mode == 'pen' then return end -- the client draws and streams its strokes (toolgun_pen.lua)
     if not primary and not secondary then return end
     local hit = sv.trace(p, cmd, RANGE)
     if not hit then return end
@@ -353,7 +343,9 @@ if CLIENT then
           pass:setViewPose(1, mat4():target(vec3(dx / len * d, dy / len * d, dz / len * d), vec3(0, 0, 0), vec3(0, 1, 0)))
           pass:setProjection(1, mat4():perspective(fov, 1, 0.01, 0))
           pass:setShader(thumbShader)
-          if e.model then
+          if e.thumb then
+            e.thumb(pass) -- an addon draws its own (the pen: addons/pen)
+          elseif e.model then
             view.drawPropModel(pass, props.model(e.model, e.size, e.com), mat4())
           elseif e.kind == 'ball' then
             pass:setColor(0.85, 0.25, 0.2)
@@ -544,10 +536,6 @@ if CLIENT then
         ui.text(pass, 'Attach: click a text, then the prop it should follow (or the world to detach it). Shift+click does the same.',
           x1, y0 + 254, 16, 0.7, 0.7, 0.7, 1)
       end
-    elseif state.mode == 'pen' and toolgun.penMenu then
-      ui.text(pass, '3D Pen settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
-      ui.text(pass, tool.help, x1, y0 + 8, 18, 0.9, 0.9, 0.9, 1)
-      toolgun.penMenu(pass, list, x1, y0 + 46, button) -- toolgun_pen.lua (client)
     else
       ui.text(pass, tool.name .. ' settings', x1, y0 - 36, 22, 1, 0.8, 0.3, 1)
       ui.text(pass, tool.help, x1, y0 + 8, 18, 0.9, 0.9, 0.9, 1)
@@ -580,7 +568,6 @@ if CLIENT then
       local tool = TOOLS[toolById[state.mode]]
       local label = tool.name
       if state.mode == 'spawn' then label = label .. ': ' .. PROPS[state.prop].name end
-      if state.mode == 'pen' and toolgun.penLabel then label = label .. ': ' .. toolgun.penLabel() end
       ui.text(pass, label, w / 2, h - 120, 22, 1, 0.85, 0.5, 1, 'center', 'top')
       ui.text(pass, tool.help .. '   Hold Q: tool menu', w / 2, h - 94, 16, 0.85, 0.85, 0.85, 0.9, 'center', 'top')
     end

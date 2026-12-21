@@ -649,6 +649,8 @@ end
 local function drawHeldWeapon(pass, weaponId, m, pid, viewmodel)
   local w = weapons.byId[weaponId]
   if not w then return end
+  -- hook PreDrawWeapon(pid, viewmodel): return true to hide a player's weapon (they hold a pen instead: addons/pen)
+  if hook.Run('PreDrawWeapon', pid, viewmodel) == true then return end
   if w.Draw then w.Draw(pass, m, pid, viewmodel) end
 end
 
@@ -672,6 +674,8 @@ local function drawVRHands(pass)
     drawHeldWeapon(pass, cl.weapon, mat4(right):translate(0, 0.02, 0.05), cl.myId, true)
   end
   if cl.dead then return end
+  -- hook PreDrawLaser(device): return true for no laser from that hand (it holds a pen: addons/pen)
+  if hook.Run('PreDrawLaser', 'hand/right') == true then return end
   -- laser: to whatever it hits (or 6 m, or the weapon's laserrange)
   local x, y, z = right:getPosition()
   local dx, dy, dz = util.viewDir(input.yaw, input.pitch)

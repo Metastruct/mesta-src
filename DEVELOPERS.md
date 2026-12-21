@@ -110,8 +110,14 @@ GMod-style libraries:
   `PropSpawned(prop, entry, p)`, `PropCreated(prop)` (every new prop, from `sv.spawnProp`; `prop.owner` is set),
   `PropRemoved(prop)`, `PropsSpawned()` (the map's props were (re)spawned),
   `PlayerCleanup(target, by)` (aowl's `!cleanup`: remove what else the target owns), `CanCleanup(p, target)` (return
-  true or false; default: your own things, or `p.admin`, which a correct `rcon_password` in game sets) (server);
-  `DrawProp(pass, prop, x, y, z, q)` draws props whose `customDraw` is set, `DrawShadowCasters(pass)` (client).
+  true or false; default: your own things, or `p.admin`, which a correct `rcon_password` in game sets),
+  `StartCommand(p, cmd)` (each usercmd before the server runs it: change `cmd.buttons` to hold a player's buttons back,
+  like GMod's), `OwnerExpired({ id, name })` (run it when a player who left has lost their things for good, e.g. from a
+  prop protection addon; the pen removes their drawings then) (server);
+  `DrawProp(pass, prop, x, y, z, q)` draws props whose `customDraw` is set, `DrawShadowCasters(pass)`,
+  `CreateMove(cmd)` (the usercmd just built from input, before it is predicted and sent: change `cmd.buttons`),
+  `PreDrawWeapon(playerId, viewmodel)` and `PreDrawLaser(device)` (return true to not draw that player's weapon, or your
+  VR hand's laser; the pen hides them while it is held) (client).
   `view.drawWorld(pass, clip, mirrored)` (`client/view.lua`) draws the world again into another pass (the mirror).
 - Players are GMod-style objects on the server (`FindMetaTable('Player')`): `ply:Nick()`, `ply:UserID()`, `ply:IsBot()`,
   `ply:Alive()`, `ply:Health()`, `ply:GetPos()`, `ply:Kill()`, `ply:ChatPrint(text)`, `ply:SetMoveType(MOVETYPE_NOCLIP)` /
@@ -132,7 +138,7 @@ GMod-style libraries:
   screens, the mirror; tools still aim at it). Model props: `SV.spawnProp('model', nil, x, y, z,
   { model = props.model(path, size, com) })` with `props = require 'shared.props'`.
   `SV.propCount(p)`. Each player can spawn `sbox_maxprops` (30) props; `sv_maxprops_total` (250) caps the whole server.
-  A player's props are removed when they leave.
+  A player's props are removed when they leave (their pen drawings stay until `OwnerExpired` or `sv_pen_leave_keep`).
 - `timer.Simple(delay, fn)`, `timer.Create(name, delay, reps, fn)`, `timer.Remove`, `timer.Adjust`, `timer.Pause`, and the rest of the GMod API.
 - `net` (`shared/net.lua`), modeled on GMod's and Metastruct's net extension: `util.AddNetworkString` (server),
   `net.Start(name[, unreliable])`, `net.Write*`/`net.Read*` (String, UInt, Int, Bool, Bit, Float, Double, Data, Vector, Angle,

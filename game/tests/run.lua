@@ -294,14 +294,24 @@ function tests.rtc()
   print('rtc ok')
 end
 
--- the 3D pen's color codec (addons/toolgun, loaded in the test realm too)
+-- the 3D pen's colour codec and hold poses (addons/pen, loaded in the test realm too)
 function tests.pen()
-  local pen = weapons.byName.toolgun and weapons.byName.toolgun.pen
-  if not pen then print('pen skipped (toolgun addon not loaded)') return end
+  local pen = _G.pen
+  if not pen then print('pen skipped (pen addon not loaded)') return end
   assert(pen.rgb565(1, 1, 1) == 65535 and pen.rgb565(0, 0, 0) == 0, 'rgb565 ends')
   local r, g, b = pen.from565(pen.rgb565(1, 0.5, 0))
   assert(r == 1 and math.abs(g - 0.5) < 0.01 and b == 0, 'rgb565 round trip')
   assert(pen.bytes(10) == pen.HEADER_BYTES + 60, 'stroke size')
+  assert(#pen.PALETTE == 16 and pen.hex565('ffffff') == 65535, 'palette')
+  -- a desktop holder looking down -Z: the pen is ahead, to the right and below the eye, its tip pointing ahead
+  local x, y, z, q = pen.desktopPose(0, 1.6, 0, 0, 0)
+  assert(x > 0.1 and y < 1.5 and z < -0.3, 'desktop hold pose')
+  local tx, ty, tz = pen.tipOf(x, y, z, q)
+  assert(tz < z and math.abs(math.sqrt((tx - x) ^ 2 + (ty - y) ^ 2 + (tz - z) ^ 2) - pen.TIP) < 1e-4, 'tip')
+  -- a VR hand from a usercmd pose (head, left, right; from the feet)
+  local pose = { 0, 1.6, 0, 0, 0, 0, 1, -0.2, 1, -0.3, 0, 0, 0, 1, 0.2, 1, -0.3, 0, 0, 0, 1 }
+  local hx, hy, hz = pen.poseHand(pose, pen.HAND_RIGHT, 10, 0, 5)
+  assert(math.abs(hx - 10.2) + math.abs(hy - 1) + math.abs(hz - 4.7) < 1e-6, 'right hand from the pose')
   print('pen ok')
 end
 

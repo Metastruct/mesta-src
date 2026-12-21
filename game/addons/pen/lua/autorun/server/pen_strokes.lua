@@ -1,8 +1,4 @@
--- Tool Gun "3D Pen": line drawing in the air and on surfaces, like the VRChat pens or the SteamVR Home marker.
--- This file: the shared wire format and the server (which owns every stroke). The client half (drawing input, the
--- color wheel, the stroke meshes) is autorun/client/toolgun_pen.lua. README.md in this addon describes the format,
--- the sync and the limits.
---
+-- 3D pen, server: the strokes (the pens themselves are pen_objects.lua; the wire format is also in README.md).
 -- The server owns all strokes and relays them; clients never talk to each other. Live data goes over pen_live, an
 -- unreliable channel (lib/rtcchannel.lua: a WebRTC data channel when both ends have selenite, else unreliable net
 -- messages). Loss is repaired by acknowledgements: the drawer resends points until the server acks them, the server
@@ -16,50 +12,23 @@
 --               u8 flags (1 = finished), u16 start, u8 n, n x i16 xyz mm
 --     2 drawn:  u16 cid, u32 stroke id (0 = refused), u16 points accepted, u8 flags (1 = closed: stop sending)
 --   pen_rm (reliable, server -> clients): u16 n, n x u32 stroke ids that are gone
---   pen_cmd (reliable, client -> server): u8 op: 1 erase (f32 x y z), 2 clear my drawings
--- Server hooks: PlayerCleanup(target, by) removes the target's drawings (aowl's !cleanup runs it). Admins (p.admin,
--- set by a correct rcon_password: server/admin.lua) erase anyone's strokes.
--- New strokes and erasing need the Tool Gun in pen mode in hand; resends of a stroke already started don't.
+--   pen_cmd (reliable, client -> server): u8 op: 1 erase (f32 x y z), 2 clear my drawings; 3-5 are the pens'
+--     (pen_objects.lua)
+-- A stroke belongs to whoever drew it, whichever pen they drew it with. Server hooks: PlayerCleanup(target, by)
+-- removes the target's drawings (aowl's !cleanup runs it). Admins (p.admin, set by a correct rcon_password:
+-- server/admin.lua) erase anyone's strokes. A player who leaves keeps their drawings until their props expire (the
+-- OwnerExpired(info) hook, info.id = their old player id), or sv_pen_leave_keep seconds if that hook never comes.
+-- New strokes and erasing need a pen in hand (pen.holding); resends of a stroke already started don't.
 -- Convars: sv_pen_radius (20 m: strokes farther away from a player aren't sent to them), sv_pen_rate (bytes a second
 -- of stroke data per client), sv_pen_maxbytes (all drawings on the server), sv_pen_maxpoints and sv_pen_maxstrokes
--- (per player).
-local proto = require 'shared.proto'
+-- (per player), sv_pen_leave_keep (seconds a leaver's drawings stay at most).
 local buf = require 'lib.buf'
 local rtcchannel = require 'lib.rtcchannel'
-
-local toolgun = weapons.byName.toolgun
-local pen = {
-  Q = 0.001,              -- position quantum: 1 mm, i16 offsets from the stroke origin (+-32.7 m)
-  MAX_STROKE_POINTS = 4000,
-  MAX_OFFSET = 30,        -- metres from the origin before the client starts a continuation stroke
-  MAX_REC_POINTS = 150,   -- points in one record (a record fits one datagram)
-  HEADER_BYTES = 24,      -- what a stroke costs besides its points (the limits count 6 bytes a point on top)
-  ERASE_RADIUS = 0.05,
-  WIDTHS = { 3, 6, 10, 16, 25, 40 }, -- millimetres (u8 on the wire, 1..255)
-  REACH = 12,             -- metres from the drawer's eye a point may be (desktop surfaces up to 6 m, slack for lag)
-}
-toolgun.pen = pen
-
-function pen.rgb565(r, g, b)
-  local function c(v, m) return math.max(0, math.min(m, math.floor(v * m + 0.5))) end
-  return c(r, 31) * 2048 + c(g, 63) * 32 + c(b, 31)
-end
-
-function pen.from565(v)
-  return math.floor(v / 2048) % 32 / 31, math.floor(v / 32) % 64 / 63, v % 32 / 31
-end
-
-function pen.bytes(count) return pen.HEADER_BYTES + 6 * count end
-
-if not SERVER then return end
-
----------------------------------------------------------------------------
--- server
----------------------------------------------------------------------------
 local pm = require 'shared.pmove'
+
+local pen = _G.pen
 local live = rtcchannel.channel('pen_live')
-util.AddNetworkString('pen_rm')
-util.AddNetworkString('pen_cmd')
+util.AddNetworkString('pen_rm') -- (pen_cmd: pen_objects.lua)
 
 local radiusVar = con.var({ name = 'sv_pen_radius', default = 20, min = 1, max = 1000,
   help = '3D pen: strokes within this many metres of a player are streamed to them' })
@@ -71,6 +40,8 @@ local maxPointsVar = con.var({ name = 'sv_pen_maxpoints', default = 30000, min =
   help = '3D pen: points per player; past this their new strokes are refused' })
 local maxStrokesVar = con.var({ name = 'sv_pen_maxstrokes', default = 2000, min = 10, max = 100000,
   help = '3D pen: strokes per player; past this their new strokes are refused' })
+local leaveKeepVar = con.var({ name = 'sv_pen_leave_keep', default = 200, min = 0, max = 86400,
+  help = '3D pen: seconds a player\'s drawings stay after they leave, unless the OwnerExpired hook removes them sooner' })
 
 local strokes = {}     -- id -> stroke
 local list = {}        -- strokes, oldest first
@@ -112,10 +83,8 @@ end
 local function isAdmin(p) return p.admin == true end
 pen.isAdmin = isAdmin
 
--- new strokes and erasing need the Tool Gun in pen mode in hand
-local function holdingPen(p)
-  return p.weapon == toolgun.id and toolgun.toolOf ~= nil and toolgun.toolOf(p).mode == 'pen'
-end
+-- new strokes and erasing need a pen in hand (pen_objects.lua)
+local function holdingPen(p) return pen.holding(p) ~= nil end
 pen.holdingPen = holdingPen
 
 local function eyeOf(p)
@@ -276,9 +245,13 @@ local function onPoints(p, r)
     pen.totalBytes = pen.totalBytes + s.bytes
     st.strokes, st.bytes = st.strokes + 1, st.bytes + s.bytes
     st.cids[cid], st.cidAt[cid] = s, t
-    local tool = toolgun.toolOf(p)
-    tool.undo[#tool.undo + 1] = s
-    if #tool.undo > 50 then table.remove(tool.undo, 1) end
+    -- strokes share the Tool Gun's undo list (Z) with props
+    local tg = weapons.byName.toolgun
+    if tg and tg.toolOf then
+      local tool = tg.toolOf(p)
+      tool.undo[#tool.undo + 1] = s
+      if #tool.undo > 50 then table.remove(tool.undo, 1) end
+    end
   end
   if s.done then sendDrawn(p, cid, s, 1) return end
   local ex, ey, ez = eyeOf(p)
@@ -444,7 +417,7 @@ end
 pen.sweepCids = sweepCids
 
 local acc, sweepAt = 0, 0
-hook.Add('Tick', 'toolgun_pen', function(dt)
+hook.Add('Tick', 'pen_strokes', function(dt)
   acc = acc + dt
   if acc < SYNC_DT then return end
   acc = 0
@@ -495,6 +468,7 @@ end
 
 net.Receive('pen_cmd', function(len, p)
   local op = net.ReadUInt(8)
+  if op >= 3 then return pen.objectCmd(p, op) end -- grab, drop, colour: pen_objects.lua
   local st = penOf(p)
   if op == 1 then
     local x, y, z = net.ReadFloat(), net.ReadFloat(), net.ReadFloat()
@@ -512,9 +486,58 @@ net.Receive('pen_cmd', function(len, p)
   end
 end)
 
--- drawings go with their owner's props: !cleanup (aowl) and leaving the server
-hook.Add('PlayerCleanup', 'toolgun_pen', function(target) pen.removeOwnedBy(target) end)
-hook.Add('PlayerDisconnected', 'toolgun_pen', function(p) pen.removeOwnedBy(p) end)
+-- drawings go with their drawer's props: !cleanup (aowl), and some time after the drawer leaves
+hook.Add('PlayerCleanup', 'pen', function(target) pen.removeOwnedBy(target) end)
+
+-- A player who leaves keeps their drawings for now: they go when the server lets the leaver's props expire (the
+-- OwnerExpired hook, info = { id = their old player id, name = their name }), or after sv_pen_leave_keep seconds
+-- if that never comes. Strokes of a player who comes back stay the old player's (not reclaimed).
+local leavers = {}     -- { p = the player object, at = when they left }, oldest first (a new player may reuse an id)
+pen.leavers = leavers
+hook.Add('PlayerDisconnected', 'pen', function(p)
+  local st = p.pen
+  if not st or st.strokes == 0 then return end
+  -- what they were drawing is finished: nobody sends more of it
+  local empty = {}
+  for _, s in ipairs(list) do
+    if s.owner == p and not s.done then
+      s.done = true
+      s.version = s.count + 1
+      if s.count == 0 then empty[#empty + 1] = s end
+    end
+  end
+  if #empty > 0 then removeStrokes(empty) end
+  leavers[#leavers + 1] = { p = p, at = now() }
+end)
+
+-- remove the drawings of the leaver who had player id `id` (the one who left first, if two had it)
+local function expire(id)
+  for i, l in ipairs(leavers) do
+    if l.p.id == id then
+      table.remove(leavers, i)
+      return pen.removeOwnedBy(l.p)
+    end
+  end
+  return 0
+end
+pen.expireLeaver = expire
+
+hook.Add('OwnerExpired', 'pen', function(info)
+  local n = expire(info and info.id)
+  if n > 0 then con.printf('pen: removed %d stroke(s) of %s, who left', n, tostring(info.name)) end
+end)
+
+local leaveCheckAt = 0
+hook.Add('Tick', 'pen_leavers', function()
+  local t = now()
+  if t - leaveCheckAt < 1 or #leavers == 0 then return end
+  leaveCheckAt = t
+  while leavers[1] and t - leavers[1].at > leaveKeepVar:num() do
+    local l = table.remove(leavers, 1)
+    local n = pen.removeOwnedBy(l.p)
+    if n > 0 then con.printf('pen: removed %d stroke(s) of %s, who left %d s ago', n, tostring(l.p.name), t - l.at) end
+  end
+end)
 
 con.cmd('pen_status', function()
   local owners = {}

@@ -1,15 +1,20 @@
--- Tool Gun "3D Pen", client half (the wire format and the server are in autorun/shared/toolgun_pen.lua).
+-- 3D pen, client: drawing with the pen you hold, and everyone's strokes (the pens themselves are pen_objects.lua; the
+-- wire format and the server are in autorun/server/pen_strokes.lua and README.md).
 --   Desktop: hold Mouse1 to draw. The line goes onto the surface you aim at when it is closer than 4 m when you
 --   start (and stays on surfaces), else it hangs in the air cl_pen_distance metres ahead (the wheel changes that
---   while drawing). Hold right click for the color wheel: move the mouse to pick, the wheel changes the width.
---   VR: the pen tip is at the right controller; hold the left trigger and pick a color with the right stick.
+--   while drawing). Hold right click for the colour wheel: move the mouse to pick (the ring around it has draw3d's
+--   16 colours), the wheel changes the width.
+--   VR: the trigger of the hand holding the pen draws from its tip. Hold the other hand's trigger for the colour
+--   wheel above the tip and pick with the right stick (pushed all the way out: the ring of 16 colours).
 --   R (VR: B) toggles erasing: the tip removes your strokes it touches (an admin's removes anyone's). Z undoes your
---   last stroke. The tool menu (Q) has colors, widths, erase, undo and "clear my drawings".
+--   last stroke. Q while holding a pen (VR: the main menu's "Tools & props") opens the pen menu: colours, widths,
+--   draw/erase, undo, "clear my drawings", let go.
+-- The colour, width and erasing belong to the pen (pen_objects.lua sends them to the server; everyone sees the tip).
 -- Strokes are smoothed while drawing (a short low-pass on the tip, points only after a minimum distance, nearly
 -- straight runs merged into one segment) and drawn as camera-facing ribbons through a centripetal Catmull-Rom spline,
 -- built into one Mesh per 64 segments of a stroke; a vertex shader turns each ribbon toward the eye (each eye in VR).
--- Convars: cl_pen_color (hex rrggbb), cl_pen_width (mm), cl_pen_distance (m), cl_pen_drawdist (m: farther strokes
--- aren't drawn). Commands: pen_clear (your drawings), pen_erase (toggle erasing).
+-- Convars: cl_pen_distance (m), cl_pen_drawdist (m: farther strokes aren't drawn). Commands: pen_clear (your
+-- drawings), pen_erase (toggle erasing), pen_drop (let go).
 local cl = require 'client.game'
 local input = require 'client.input'
 local view = require 'client.view'
@@ -18,16 +23,13 @@ local su = require 'shared.util'
 local buf = require 'lib.buf'
 local rtcchannel = require 'lib.rtcchannel'
 local vr = require 'client.vr'
+local worldui = require 'client.worldui'
 local ffi = require 'ffi'
 
-local toolgun = weapons.byName.toolgun
-local pen = toolgun.pen
-local state = toolgun.clientState
+local pen = _G.pen
 local live = rtcchannel.channel('pen_live')
 local Q = pen.Q
 
-local colorVar = con.var({ name = 'cl_pen_color', default = 'e8402a', flags = { archive = true }, help = '3D pen color (hex rrggbb)' })
-local widthVar = con.var({ name = 'cl_pen_width', default = 10, min = 1, max = 255, flags = { archive = true }, help = '3D pen width in millimetres' })
 local distVar = con.var({ name = 'cl_pen_distance', default = 2, min = 0.3, max = 8, flags = { archive = true },
   help = '3D pen: how far ahead the pen draws in the air (desktop)' })
 local drawDistVar = con.var({ name = 'cl_pen_drawdist', default = 200, min = 10, max = 5000, flags = { archive = true },
@@ -81,26 +83,57 @@ local function wheelPos(r, g, b)
   return math.cos(a) * rad, math.sin(a) * rad
 end
 
-local function parseHex(s)
-  local r, g, b = tostring(s):match('^#?(%x%x)(%x%x)(%x%x)$')
-  if not r then return 0.9, 0.25, 0.16 end
-  return tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255
-end
+local parseHex = pen.parseHex
 
--- the pen color as it goes over the wire (RGB565), so what you see is what everyone sees
+-- the held pen's colour as it goes over the wire (RGB565), so what you see is what everyone sees
 local function penColor()
-  local c = pen.rgb565(parseHex(colorVar.value))
+  local _, st = pen.cl.mine()
+  local c = st and st.color or pen.COLOR
   return c, pen.from565(c)
 end
 
-local function setColor(r, g, b)
-  colorVar:set(('%02x%02x%02x'):format(math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5)))
+local function setColor(r, g, b) pen.cl.set(pen.rgb565(r, g, b)) end
+
+local function penWidth()
+  local _, st = pen.cl.mine()
+  return math.max(1, math.min(255, math.floor((st and st.width or pen.WIDTH) + 0.5)))
 end
 
-local function penWidth() return math.max(1, math.min(255, math.floor(widthVar:num() + 0.5))) end
+local function setWidth(mm) pen.cl.set(nil, mm) end
 
-local SWATCHES = { 'e8402a', 'ff9a1f', 'ffe23a', '6fdc3c', '1fb86b', '33d6e8', '2f7cf0', '7a4cf0', 'e85cd0',
-  'ffffff', '8a8a8a', '101010' }
+local function erasing()
+  local _, st = pen.cl.mine()
+  return st ~= nil and st.erase == true
+end
+
+-- around the wheel: draw3d's 16 colours (pen.PALETTE), picked by angle where the cursor is past SWATCH_FROM
+local SWATCH_R, SWATCH_FROM, CURSOR_MAX = 1.22, 1.08, 1.36
+local function swatchAt(x, y)
+  local n = #pen.PALETTE
+  local a = math.atan2(y, x) / (2 * math.pi) % 1
+  return math.floor(a * n + 0.5) % n + 1
+end
+local function swatchPos(i)
+  local a = (i - 1) / #pen.PALETTE * 2 * math.pi
+  return math.cos(a) * SWATCH_R, math.sin(a) * SWATCH_R
+end
+
+-- pick from the wheel at cursor x, y (the disk is radius 1, the swatch ring around it)
+local function pickAt(x, y)
+  if x * x + y * y >= SWATCH_FROM * SWATCH_FROM then
+    pen.cl.set(pen.hex565(pen.PALETTE[swatchAt(x, y)]))
+  else
+    setColor(wheelColor(x, y))
+  end
+end
+
+-- the cursor for the current colour: on its swatch, or where the wheel has it
+local function cursorFor(c565)
+  for i, hex in ipairs(pen.PALETTE) do
+    if pen.hex565(hex) == c565 then return swatchPos(i) end
+  end
+  return wheelPos(pen.from565(c565))
+end
 
 ---------------------------------------------------------------------------
 -- strokes (client copies)
@@ -494,7 +527,7 @@ end
 ---------------------------------------------------------------------------
 -- drawing input
 ---------------------------------------------------------------------------
-local tool = { erase = false, picking = false, cursorX = 0, cursorY = 0 }
+local tool = { picking = false, cursorX = 0, cursorY = 0 }
 pen.tool = tool
 
 local function blockedByUI()
@@ -502,20 +535,37 @@ local function blockedByUI()
   return false
 end
 
+local function heldHand()
+  local _, st = pen.cl.mine()
+  return st and st.hand
+end
+
+-- holding a pen in a VR hand (not the desktop hold)
+local function inHand()
+  local h = heldHand()
+  return vr.enabled and h ~= nil and h ~= pen.HAND_DESKTOP
+end
+
 local function active()
-  return cl.myId ~= nil and cl.weapon == toolgun.id and state.mode == 'pen' and not cl.dead
-    and not (toolgun.menuState and toolgun.menuState.open)
+  return cl.myId ~= nil and pen.cl.mine() ~= nil and not cl.dead
+end
+
+-- the buttons: the trigger of the hand holding the pen draws (VR), the other hand's trigger holds the wheel
+local function drawButton()
+  if inHand() then return heldHand() == pen.HAND_LEFT and '+attack2' or '+attack' end
+  return '+attack'
+end
+local function wheelButton()
+  if inHand() then return heldHand() == pen.HAND_LEFT and '+attack' or '+attack2' end
+  return '+attack2'
 end
 
 -- where the pen tip is, and the stroke's surface mode
 local surfaceMode, lastDist = false, 2
 local function computeTip(starting)
   local hw = penWidth() * 0.0005
-  if vr.enabled then
-    local m = vr.handMatrix('hand/right')
-    if not m then return nil end
-    return mat4(m):translate(0, 0.05, -0.12):getPosition()
-  end
+  if inHand() then return pen.cl.tip() end
+  if vr.enabled then return nil end
   local ex, ey, ez = view.camera()
   local dx, dy, dz = su.viewDir(input.yaw, input.pitch)
   local air = distVar:num()
@@ -649,32 +699,39 @@ con.cmd('pen_clear', function()
 end, 'Remove all your 3D pen drawings')
 
 local function toggleErase()
-  tool.erase = not tool.erase
+  if not pen.cl.mine() then return end
+  pen.cl.set(nil, nil, not erasing())
   require('client.notify').click()
 end
-con.cmd('pen_erase', toggleErase, '3D pen: toggle erasing')
+con.cmd('pen_erase', toggleErase, '3D pen: toggle erasing (the pen you hold)')
 
--- desktop color wheel: the mouse moves the cursor on the wheel (the view stays still)
-hook.Add('InputMouseApply', 'toolgun_pen', function(dx, dy)
+-- the right stick (VR colour wheel); a function, so a test can move it
+function tool.stick()
+  local x, y = lovr.headset.getAxis('hand/right', 'thumbstick')
+  return x or 0, y or 0
+end
+
+-- desktop colour wheel: the mouse moves the cursor on the wheel (the view stays still)
+hook.Add('InputMouseApply', 'pen', function(dx, dy)
   if not tool.picking or vr.enabled then return end
   local x, y = tool.cursorX + dx * 0.004, tool.cursorY - dy * 0.004
   local r = math.sqrt(x * x + y * y)
-  if r > 1 then x, y = x / r, y / r end
+  if r > CURSOR_MAX then x, y = x / r * CURSOR_MAX, y / r * CURSOR_MAX end
   tool.cursorX, tool.cursorY = x, y
-  setColor(wheelColor(x, y))
+  pickAt(x, y)
   return true
 end)
 
--- the mouse wheel: the width while picking a color, the distance while drawing in the air
-hook.Add('PlayerBindPress', 'toolgun_pen', function(cmd)
+-- the mouse wheel: the width while picking a colour, the distance while drawing in the air
+hook.Add('PlayerBindPress', 'pen', function(cmd)
   if not active() or (cmd ~= 'invprev' and cmd ~= 'invnext') then return end
   local d = cmd == 'invprev' and 1 or -1
   if tool.picking then
     local ws, w, best = pen.WIDTHS, penWidth(), 1
     for i, v in ipairs(ws) do if math.abs(v - w) < math.abs(ws[best] - w) then best = i end end
-    widthVar:set(ws[math.max(1, math.min(#ws, best + d))])
+    setWidth(ws[math.max(1, math.min(#ws, best + d))])
     return true
-  elseif input.down('+attack') and not tool.erase then
+  elseif input.down(drawButton()) and not erasing() and not inHand() then
     distVar:set(math.max(0.3, math.min(8, distVar:num() + d * 0.25)))
     return true
   end
@@ -686,7 +743,7 @@ local wasReload = false
 local tipPos -- where the tip is this frame (for the cursor)
 local lastT = lovr.timer.getTime()
 
-hook.Add('Think', 'toolgun_pen', function()
+hook.Add('Think', 'pen_strokes', function()
   local t = lovr.timer.getTime()
   local dt = math.min(0.1, t - lastT)
   lastT = t
@@ -694,9 +751,9 @@ hook.Add('Think', 'toolgun_pen', function()
     resetAll()
     session = cl.connectedAt
   end
-  -- before the early return, so a disconnect while picking a color can't leave turning or the mouse look blocked
+  -- before the early return, so a disconnect while picking a colour can't leave turning or the mouse look blocked
   tipPos = nil
-  vr.stickBlockers.toolgun_pen = nil
+  vr.stickBlockers.pen = nil
   if not cl.myId then tool.picking = false return end
 
   if active() then
@@ -704,36 +761,37 @@ hook.Add('Think', 'toolgun_pen', function()
     if reload and not wasReload then toggleErase() end
     wasReload = reload
 
-    local pick = input.down('+attack2')
+    local pick = input.down(wheelButton())
     if pick and not tool.picking then
       endStroke()
       local ex, ey, ez, q = view.camera()
       tool.wheelPos = { ex, ey, ez }
       tool.wheelRot = { q:unpack() }
-      tool.cursorX, tool.cursorY = wheelPos(select(2, penColor()))
+      tool.cursorX, tool.cursorY = cursorFor(penColor())
     end
     tool.picking = pick
     if pick then -- (no drawing meanwhile, but strokes and acks still go out below)
       if vr.enabled then
-        vr.stickBlockers.toolgun_pen = true -- the right stick picks instead of turning
+        vr.stickBlockers.pen = true -- the right stick picks instead of turning
         local tx, ty, tz = computeTip(false) -- the wheel floats above the tip
         if tx then tipPos = { tx, ty, tz } end
-        local x, y = lovr.headset.getAxis('hand/right', 'thumbstick')
-        x, y = x or 0, y or 0
+        local x, y = tool.stick()
         if x * x + y * y > 0.15 * 0.15 then
           local r = math.sqrt(x * x + y * y)
           if r > 1 then x, y = x / r, y / r end
+          -- pushed all the way out it reaches the ring of swatches
+          x, y = x * CURSOR_MAX, y * CURSOR_MAX
           tool.cursorX, tool.cursorY = x, y
-          setColor(wheelColor(x, y))
+          pickAt(x, y)
         end
       end
     else
-      local attack = input.down('+attack') and not blockedByUI()
+      local attack = input.down(drawButton()) and not blockedByUI()
       if not attack then penBlocked = false end
       local tx, ty, tz = computeTip(not cur) -- not drawing: the next stroke's surface mode follows the aim
       if tx then tipPos = { tx, ty, tz } end
       if attack and tx and not penBlocked then
-        if tool.erase then
+        if erasing() then
           endStroke()
           if t - eraseAt > 0.05 then eraseAt = t sendErase(tx, ty, tz) end
         else
@@ -745,6 +803,7 @@ hook.Add('Think', 'toolgun_pen', function()
     end
   else
     tool.picking = false
+    wasReload = false
     endStroke()
   end
 
@@ -769,12 +828,12 @@ local function drawWheel(pass)
     if not hx then return end
     q = quat.pack(qx, qy, qz, qw)
     -- the wheel floats just above the tip, facing the head
-    cx, cy, cz, radius = tipPos[1], tipPos[2] + 0.09, tipPos[3], 0.07
+    cx, cy, cz, radius = tipPos[1], tipPos[2] + 0.1, tipPos[3], 0.06
   else
     local p, r = tool.wheelPos, tool.wheelRot
     q = quat.pack(r[1], r[2], r[3], r[4])
     local f = q * vec3(0, 0, -0.5)
-    cx, cy, cz, radius = p[1] + f.x, p[2] + f.y, p[3] + f.z, 0.13
+    cx, cy, cz, radius = p[1] + f.x, p[2] + f.y, p[3] + f.z, 0.11
   end
   pass:push('state')
   pass:setDepthTest('none')
@@ -782,6 +841,21 @@ local function drawWheel(pass)
   pass:setColor(1, 1, 1)
   pass:plane(mat4(cx, cy, cz, q):scale(radius * 2))
   pass:setShader()
+  -- the ring of draw3d's 16 colours, the current one outlined
+  local cur565 = penColor()
+  local m = mat4(cx, cy, cz, q)
+  for i, hex in ipairs(pen.PALETTE) do
+    local sx, sy = swatchPos(i)
+    local sm = mat4(m):translate(sx * radius, sy * radius, 0.001)
+    if pen.hex565(hex) == cur565 then
+      pass:setColor(1, 1, 1)
+      pass:circle(mat4(sm):scale(radius * 0.15), 'fill')
+    end
+    pass:setColor(0.12, 0.12, 0.12)
+    pass:circle(mat4(sm):translate(0, 0, 0.0005):scale(radius * 0.12), 'fill')
+    pass:setColor(pen.parseHex(hex))
+    pass:circle(mat4(sm):translate(0, 0, 0.001):scale(radius * 0.1), 'fill')
+  end
   local off = q * vec3(tool.cursorX * radius, tool.cursorY * radius, 0.004)
   local r, g, b = select(2, penColor())
   pass:setColor(0.05, 0.05, 0.05)
@@ -790,12 +864,12 @@ local function drawWheel(pass)
   pass:sphere(cx + off.x, cy + off.y, cz + off.z, radius * 0.08)
   -- the width, as a bar under the wheel
   local w = penWidth() * 0.001 * (vr.enabled and 1 or 0.5)
-  local under = q * vec3(0, -radius * 1.2, 0)
+  local under = q * vec3(0, -radius * 1.55, 0)
   pass:box(cx + under.x, cy + under.y, cz + under.z, radius * 0.8, math.max(w, 0.002), 0.002, q)
   pass:pop('state')
 end
 
-hook.Add('PostDrawOpaque', 'toolgun_pen', function(pass)
+hook.Add('PostDrawOpaque', 'pen_strokes', function(pass)
   local shader = shaders()
   if not shader then return end
   local cx, cy, cz = view.camera()
@@ -823,76 +897,148 @@ hook.Add('PostDrawOpaque', 'toolgun_pen', function(pass)
   if tipPos then
     pass:push('state')
     pass:setShader()
-    if tool.erase then
+    local r, g, b = select(2, penColor())
+    if erasing() then
       pass:setColor(1, 0.35, 0.3, 0.35)
       pass:sphere(tipPos[1], tipPos[2], tipPos[3], pen.ERASE_RADIUS)
     else
-      local r, g, b = select(2, penColor())
       pass:setColor(r, g, b)
       pass:sphere(tipPos[1], tipPos[2], tipPos[3], math.max(0.002, penWidth() * 0.0005))
+    end
+    -- desktop: a faint line from the pen's nib to where the ink goes
+    if not inHand() then
+      local nx, ny, nz = pen.cl.tip()
+      if nx then
+        pass:setColor(r, g, b, 0.3)
+        pass:line(nx, ny, nz, tipPos[1], tipPos[2], tipPos[3])
+      end
     end
     pass:pop('state')
   end
 end)
 
----------------------------------------------------------------------------
--- tool gun integration: the bead at the muzzle, the HUD label, the menu page
----------------------------------------------------------------------------
-function toolgun.penTip(pid)
-  if pid ~= cl.myId or state.mode ~= 'pen' then return nil end
-  if tool.erase then return 1, 0.35, 0.3 end
-  return select(2, penColor())
-end
-
-function toolgun.penLabel()
-  if tool.erase then return 'Erase' end
-  return ('Draw, %d mm'):format(penWidth())
-end
-
-hook.Add('HUDPaint', 'toolgun_pen', function(pass, w, h)
+hook.Add('HUDPaint', 'pen_strokes', function(pass, w, h)
   if not active() then return end
   local r, g, b = select(2, penColor())
   ui.rect(pass, w / 2 - 14, h - 156, 28, 28, 0, 0, 0, 0.6)
-  if tool.erase then
+  if erasing() then
     ui.rect(pass, w / 2 - 11, h - 153, 22, 22, 1, 0.35, 0.3, 1)
   else
     ui.rect(pass, w / 2 - 11, h - 153, 22, 22, r, g, b, 1)
   end
+  local label = erasing() and 'Pen: erase' or ('Pen: draw, %d mm'):format(penWidth())
+  ui.text(pass, label, w / 2, h - 120, 22, 1, 0.85, 0.5, 1, 'center', 'top')
+  local help = inHand()
+    and 'Trigger: draw   Other trigger + right stick: colour   B: draw/erase   Open the grip: let go'
+    or 'Mouse1: draw   Hold right click: colour   R: draw/erase   Z: undo   Q: pen menu   E: let go'
+  ui.text(pass, help, w / 2, h - 94, 16, 0.85, 0.85, 0.85, 0.9, 'center', 'top')
   if tool.picking then
-    local how = vr.enabled and 'Right stick: pick a color.' or 'Move the mouse to pick a color.  Mouse wheel: width.'
+    local how = vr.enabled and 'Right stick: pick a colour (all the way out: the ring).'
+      or 'Move the mouse to pick a colour (the ring: draw3d\'s 16).  Mouse wheel: width.'
     ui.text(pass, how .. '  ' .. penWidth() .. ' mm', w / 2, h / 2 - 250, 18, 1, 1, 1, 0.9, 'center', 'bottom')
   end
 end)
 
-function toolgun.penMenu(pass, list, x, y, button)
-  ui.text(pass, 'Color:', x, y + 16, 20, 1, 1, 1, 1, 'left', 'middle')
+---------------------------------------------------------------------------
+-- the pen menu: Q while holding a pen (the tool menu's key), or the main menu's "Tools & props" in VR
+---------------------------------------------------------------------------
+local panelButtons = {}
+
+local function hovering(x, y, w, h)
+  local mx, my = ui.mouse()
+  return mx >= x and mx <= x + w and my >= y and my <= y + h
+end
+
+local function button(pass, list, x, y, w, h, label, selected, action)
+  local hover = hovering(x, y, w, h)
+  ui.rect(pass, x, y, w, h, selected and 0.55 or (hover and 0.25 or 0.08), selected and 0.38 or (hover and 0.2 or 0.08),
+    selected and 0.08 or (hover and 0.12 or 0.1), 0.85)
+  if label ~= '' then
+    ui.text(pass, label, x + w / 2, y + h / 2, 20, 1, selected and 0.95 or 0.85, selected and 0.6 or 0.8, 1, 'center', 'middle')
+  end
+  list[#list + 1] = { x = x, y = y, w = w, h = h, action = action }
+end
+
+local function drawPanel(pass, w, h)
+  local list = {}
+  ui.rect(pass, 0, 0, w, h, 0.03, 0.03, 0.05, 0.88)
+  ui.text(pass, 'Pen', 30, 20, 34, 1, 0.8, 0.3, 1)
+  button(pass, list, w - 190, 20, 160, 44, 'Close', false, function() worldui.close(pen.panel) end)
+  if not active() then
+    ui.text(pass, 'You are not holding a pen. Grab one: E (VR: grip) on a pen. The spawn list has more.', 30, 100, 20,
+      0.85, 0.85, 0.85, 1)
+    panelButtons = list
+    return
+  end
+  local x, y = 30, 90
+  ui.text(pass, 'Colour:', x, y + 34, 20, 1, 1, 1, 1, 'left', 'middle')
   local cur565 = penColor()
-  for i, hex in ipairs(SWATCHES) do
-    local bx = x + 120 + (i - 1) * 46
-    local sel = pen.rgb565(parseHex(hex)) == cur565
-    button(pass, list, bx, y, 40, 32, '', sel, { action = function() colorVar:set(hex) end })
+  for i, hex in ipairs(pen.PALETTE) do
+    local col, row = (i - 1) % 8, math.floor((i - 1) / 8)
+    local bx, by = x + 120 + col * 56, y + row * 42
+    button(pass, list, bx, by, 50, 36, '', pen.hex565(hex) == cur565, function() pen.cl.set(pen.hex565(hex)) end)
     local r, g, b = parseHex(hex)
-    ui.rect(pass, bx + 5, y + 5, 30, 22, r, g, b, 1)
+    ui.rect(pass, bx + 5, by + 5, 40, 26, r, g, b, 1)
   end
-  ui.text(pass, ('Hold right click (VR: left trigger + right stick) for the color wheel.'), x, y + 50, 16, 0.7, 0.7, 0.7, 1)
-  ui.text(pass, 'Width:', x, y + 96, 20, 1, 1, 1, 1, 'left', 'middle')
+  y = y + 96
+  ui.text(pass, 'Hold right click (VR: the other hand\'s trigger and the right stick) for the colour wheel.', x, y, 16,
+    0.7, 0.7, 0.7, 1)
+  y = y + 40
+  ui.text(pass, 'Width:', x, y + 16, 20, 1, 1, 1, 1, 'left', 'middle')
   for i, mm in ipairs(pen.WIDTHS) do
-    button(pass, list, x + 120 + (i - 1) * 80, y + 80, 72, 32, mm .. ' mm', penWidth() == mm,
-      { action = function() widthVar:set(mm) end })
+    button(pass, list, x + 120 + (i - 1) * 84, y, 76, 32, mm .. ' mm', penWidth() == mm, function() setWidth(mm) end)
   end
-  ui.text(pass, 'Tip:', x, y + 152, 20, 1, 1, 1, 1, 'left', 'middle')
-  button(pass, list, x + 120, y + 136, 120, 32, 'Draw', not tool.erase, { action = function() tool.erase = false end })
-  button(pass, list, x + 250, y + 136, 120, 32, 'Erase', tool.erase, { action = function() tool.erase = true end })
-  ui.text(pass, 'R (VR: B) switches.', x + 390, y + 152, 16, 0.7, 0.7, 0.7, 1, 'left', 'middle')
-  button(pass, list, x + 120, y + 186, 200, 32, 'Undo last stroke', false, { action = function() con.exec('undo') end })
-  button(pass, list, x + 330, y + 186, 230, 32, 'Clear my drawings', false, { action = function() con.exec('pen_clear') end })
-  local n, mine = 0, 0
+  y = y + 56
+  ui.text(pass, 'Tip:', x, y + 16, 20, 1, 1, 1, 1, 'left', 'middle')
+  button(pass, list, x + 120, y, 120, 32, 'Draw', not erasing(), function() pen.cl.set(nil, nil, false) end)
+  button(pass, list, x + 250, y, 120, 32, 'Erase', erasing(), function() pen.cl.set(nil, nil, true) end)
+  ui.text(pass, 'R (VR: B) switches.', x + 390, y + 16, 16, 0.7, 0.7, 0.7, 1, 'left', 'middle')
+  y = y + 56
+  button(pass, list, x + 120, y, 200, 36, 'Undo last stroke', false, function() con.exec('undo') end)
+  button(pass, list, x + 330, y, 210, 36, 'Clear my drawings', false, function() con.exec('pen_clear') end)
+  button(pass, list, x + 550, y, 160, 36, 'Let go', false, function()
+    pen.cl.drop()
+    worldui.close(pen.panel)
+  end)
+  y = y + 60
+  local n, own = 0, 0
   for s in pairs(all) do
     n = n + 1
-    if s.ownerId == cl.myId then mine = mine + 1 end
+    if s.ownerId == cl.myId then own = own + 1 end
   end
-  ui.text(pass, ('Strokes here: %d (%d yours).  Link: %s.'):format(n, mine,
-    rtcchannel.transport() == 'rtc' and 'WebRTC data channel' or 'net messages'), x, y + 246, 16, 0.7, 0.7, 0.7, 1)
-  ui.text(pass, 'Aim at a surface closer than 4 m to draw on it; otherwise the line hangs in the air '
-    .. distVar:num() .. ' m ahead (mouse wheel while drawing).', x, y + 272, 16, 0.7, 0.7, 0.7, 1)
+  ui.text(pass, ('Strokes here: %d (%d yours).  Link: %s.'):format(n, own,
+    rtcchannel.transport() == 'rtc' and 'WebRTC data channel' or 'net messages'), x, y, 16, 0.7, 0.7, 0.7, 1)
+  ui.text(pass, 'Desktop: aim at a surface closer than 4 m to draw on it; otherwise the line hangs in the air '
+    .. distVar:num() .. ' m ahead (mouse wheel while drawing).', x, y + 26, 16, 0.7, 0.7, 0.7, 1)
+  panelButtons = list
 end
+
+pen.panel = worldui.new('pen', { w = 1000, h = 520, draw = drawPanel,
+  click = function(mx, my)
+    for _, b in ipairs(panelButtons) do
+      if mx >= b.x and mx <= b.x + b.w and my >= b.y and my <= b.y + b.h then
+        require('client.notify').click()
+        b.action()
+        break
+      end
+    end
+  end })
+
+-- the tool menu's key (Q, +menu) and the main menu's "Tools & props" open the pen menu while you hold a pen
+-- (addons/toolgun loads after this addon: wrap its functions once it is there)
+local wrapped = false
+hook.Add('Think', 'pen_menu', function()
+  if wrapped then return end
+  local tg = weapons.byName.toolgun
+  if not tg or not tg.openMenu then return end
+  wrapped = true
+  local open, close = tg.openMenu, tg.closeMenu
+  tg.openMenu = function(at)
+    if active() then return worldui.open(pen.panel, at) end
+    return open(at)
+  end
+  tg.closeMenu = function()
+    worldui.close(pen.panel)
+    return close()
+  end
+end)

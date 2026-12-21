@@ -68,12 +68,12 @@ The engine submodule is our LÖVR fork, [Metastruct/mesta-lovr](https://github.c
 | WASD, Space, Shift, Ctrl | move, jump, run, crouch |
 | Mouse1 / Mouse2 | attack / secondary (camera: photo / hold to zoom, wheel changes zoom; the HUD and viewmodel hide while it's out) |
 | 1-6, wheel | HL2 weapon selector (1: crowbar, physics gun; 2: hands, pistol; 6: camera, tool gun) |
-| Q | hold: tool menu (pick a tool and a prop for the Tool Gun) |
+| Q | hold: tool menu (pick a tool and a prop for the Tool Gun; the pen menu while you hold a pen) |
 | C | main menu: pick a weapon or your avatar, open the tool menu or the player list (C or Esc closes) |
-| Z | undo your last spawned prop |
+| Z | undo your last spawned prop or pen stroke |
 | F | flashlight |
 | R | reload |
-| E | pick up / drop a prop (Mouse1 throws it, Mouse2 drops it); next to a radio, presses the panel button under the crosshair |
+| E | pick up / drop a prop (Mouse1 throws it, Mouse2 drops it); picks up a pen and E again leaves it floating; next to a radio, presses the panel button under the crosshair |
 | T / Y | chat (Enter sends, Shift+Enter starts a new line) |
 | V | noclip (`sbox_noclip`) |
 | K | mic on / off (starts muted; the mic icon at the bottom left shows it). `voice_mode ptt`: hold to talk; `voice_mode open`: always on, K mutes. Also in the main menu (Mic, Mic mode) and Settings |
@@ -108,6 +108,12 @@ aim at a slider, hold E and turn to drag it. Sliders for ambient light, moon/sun
 direction (its shadows move with it), buttons for the sky, and Reset. The weather is shared: the server keeps it in the
 replicated convars `sv_weather_ambient`, `sv_weather_light`, `sv_weather_fog`, `sv_weather_elevation` and
 `sv_weather_heading` (-1 = the sky's own), and anyone can change it for now.
+
+Pens (`game/addons/pen`): a red pen floats beside the weather station, and the spawn list has more. E picks one up
+(VR: close a grip on it); hold Mouse1 (VR: that hand's trigger) to draw lines in the air or on surfaces, hold right
+click (VR: the other hand's trigger and the right stick) for the colour wheel, R (VR: B) switches to erasing, Z undoes,
+Q opens the pen menu. E again (VR: open the grip) lets go and the pen stays floating there. Your weapon is put away
+while you hold a pen. Drawings stay a while after their drawer leaves.
 
 Radio (`game/addons/radio`): one stands near the spawn, off until someone turns it on, and it can be moved and removed
 like any prop. Walk up to it and aim at its panel (fixed to the radio's front): E presses Power, previous / next, a song,
@@ -151,6 +157,8 @@ headset it falls back to a simulated one; `--vr-sim` always uses the simulator (
 - The menus (main menu, tool menu, player list) are panels in the world: point with the laser, press with the
   trigger, scroll the prop list with the right stick up/down. Y closes them.
 - The mirror reflects for each eye separately.
+- Pens: close either hand's grip on a pen to hold it in that hand (open it to let go: the pen stays in the air); that
+  hand's trigger draws from its nib, the other hand's trigger with the right stick picks a colour, B erases.
 
 The menus are panels floating in the world in front of you, in VR and on the desktop alike (on the desktop the
 mouse cursor points at them while they are open and the view stays still).
