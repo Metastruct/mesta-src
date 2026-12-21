@@ -54,7 +54,9 @@ def read_accessor(js, binc, idx):
     return out
 
 
-def append_accessor(js, binc, values, ctype):
+def append_accessor(js, binc, values, ctype, bounds=False):
+    """Append float values as a new accessor. bounds=True writes min/max, which glTF requires on
+    POSITION (lovr takes each mesh part's bounding box from them)."""
     n = len(values[0])
     raw = b''.join(struct.pack('<' + 'f' * n, *v) for v in values)
     while len(binc) % 4:
@@ -62,6 +64,11 @@ def append_accessor(js, binc, values, ctype):
     js['bufferViews'].append({'buffer': 0, 'byteOffset': len(binc), 'byteLength': len(raw)})
     binc.extend(raw)
     acc = {'bufferView': len(js['bufferViews']) - 1, 'componentType': 5126, 'count': len(values), 'type': ctype}
+    if bounds:
+        # rounded through float32 like the stored values, so min/max match the data exactly
+        f32 = [struct.unpack('<' + 'f' * n, struct.pack('<' + 'f' * n, *v)) for v in values]
+        acc['min'] = [min(v[k] for v in f32) for k in range(n)]
+        acc['max'] = [max(v[k] for v in f32) for k in range(n)]
     js['accessors'].append(acc)
     return len(js['accessors']) - 1
 
