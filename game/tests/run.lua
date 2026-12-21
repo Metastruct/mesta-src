@@ -448,6 +448,10 @@ function tests.gurl()
   hook.Remove('CanAccessUrl', 'test')
   gurl.addSimple('pics.example.org')
   assert(allowed('https://pics.example.org/a.png') and not allowed('https://x.pics.example.org/a.png'))
+  -- mesta's movie sites
+  assert(allowed('https://www.youtube.com/watch?v=abc') and allowed('https://youtu.be/abc') and allowed('https://archive.org/details/x'))
+  assert(allowed('https://ia800204.us.archive.org/1/items/x/x.mp4') and allowed('https://skyfire.vimeocdn.com/a.mp4'))
+  assert(not allowed('https://archive.org.evil.com/x.mp4') and not allowed('https://evilarchive.org/x.mp4'), 'archive look-alikes')
   print('gurl ok')
 end
 

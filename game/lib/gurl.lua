@@ -46,6 +46,24 @@ for _, entry in ipairs(require 'lib.thirdparty.gurl.url_whitelist') do
   end
 end
 
+-- mesta's own additions (not in upstream gurl): movie sites the media player and the video addon may be pointed at.
+-- Only the URL is checked here; whether a site's pages can be played is up to the player (a YouTube page needs a
+-- resolver such as yt-dlp, which mesta doesn't have yet).
+local MESTA_SIMPLE = {
+  'youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'www.youtube-nocookie.com',
+  'archive.org', 'www.archive.org',
+  'vimeo.com', 'player.vimeo.com',
+  'streamable.com',
+  'upload.wikimedia.org', 'commons.wikimedia.org',
+  'www.dailymotion.com', 'dai.ly',
+}
+local MESTA_PATTERNS = {
+  '[%w%-%.]+%.archive%.org/(.+)',   -- archive.org's download servers (ia800000.us.archive.org and the like)
+  '[%w%-%.]+%.vimeocdn%.com/(.+)',  -- Vimeo's video files
+}
+for _, h in ipairs(MESTA_SIMPLE) do whitelist[#whitelist + 1] = '^' .. patternSafe(h) .. '/.*' end
+for _, pat in ipairs(MESTA_PATTERNS) do whitelist[#whitelist + 1] = '^' .. pat .. '$' end
+
 function gurl.patterns() return { whitelist = whitelist, blacklist = blacklist } end
 
 function gurl.addSimple(domain)
