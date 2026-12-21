@@ -95,10 +95,10 @@ if SERVER then
         if not hitP and lovr.timer.getTime() - pr.spawned > 0.1 and speed > 0.5 then
           -- world or prop in front? a ray along the flight path, a little longer than one tick of travel
           local len = speed * 0.04 + SIZE / 2 + 0.08
-          local cc = sv.world:raycast(x, y, z, x + vx / speed * len, y + vy / speed * len, z + vz / speed * len, 'world prop')
+          local cc = SV.world:raycast(x, y, z, x + vx / speed * len, y + vy / speed * len, z + vz / speed * len, 'world prop')
           if cc then grounded = true end
           -- resting on the ground? a short ray down from the centre
-          local cd = sv.world:raycast(x, y, z, x, y - SIZE / 2 - 0.12, z, 'world')
+          local cd = SV.world:raycast(x, y, z, x, y - SIZE / 2 - 0.12, z, 'world')
           if cd then grounded = true end
         end
         if hitP or grounded or slow then
