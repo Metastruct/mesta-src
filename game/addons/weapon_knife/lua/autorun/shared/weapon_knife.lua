@@ -1,6 +1,8 @@
 -- weapon_knife: left click stabs (fast hitscan melee, same machinery as the crowbar: server authoritative,
 -- lag compensated, headshots double); right click throws the knife: a real physics prop flies where you look
 -- and tumbles end over end (props_hurt hurts whoever it strikes; anyone can physgun it afterwards).
+-- Throwing spends one of the carried knives (max 5); a thrown knife that settles becomes a harmless ground
+-- weapon again - walking over it, or E on it like any prop, puts it back in the carry.
 -- Model: "Knife" by yd, CC0 (assets/models/knife.glb.json). Sounds: RPG Sound Pack by artisticdude, CC0
 -- (assets/sounds/credits.json).
 
@@ -12,7 +14,10 @@ local net = require 'shared.net'
 
 local MODEL = 'addons/weapon_knife/assets/models/knife.glb'
 local LENGTH = 0.30 -- meters, point to pommel
-local THROW_SPEED = 26 -- m/s
+local throwSpeed = con.var({ name = 'knife_throw_speed', default = 26, min = 1, max = 60,
+  help = 'm/s a thrown knife leaves the hand; very fast throws tunnel through thin floors' })
+local tumbleSpin = con.var({ name = 'knife_tumble_spin', default = 0, min = 0, max = 30,
+  help = 'rad/s a thrown knife tumbles end over end; Jolt LinearCast still tunnels long+thin bodies with high spin, so 0 is the reliable default' })
 local THROW_DELAY = 1 -- seconds between throws
 local THROW_LIFE = 120 -- thrown knives leave the world after this many seconds
 
@@ -33,9 +38,13 @@ weapons.Register({
     'addons/weapon_knife/assets/sounds/metal_small3.wav' },
 
   OnCmd = function(p, cmd, dt, pressed, sv)
+    if lovr.timer.getTime() - (p.dbgT or 0) > 1 then p.dbgT = lovr.timer.getTime()
+      print(('knife oncmd: %s weapon=%s pressed=%d attack2=%d'):format(tostring(p.name), tostring(cmd.weapon), pressed or -1, bit.band(pressed or 0, proto.IN_ATTACK2))) end
     if bit.band(pressed, proto.IN_ATTACK2) == 0 then return end
     local now = lovr.timer.getTime()
     if lastThrow[p.id] and now - lastThrow[p.id] < THROW_DELAY then return end
+    -- a throw spends one of the carried knives; none left means pick one up first
+    if (p.knives or 1) <= 0 then return end
     lastThrow[p.id] = now
 
     -- spawn the knife in front of the eye, flying where you look
@@ -45,8 +54,15 @@ weapons.Register({
     local pr = sv.spawnProp('model', nil, ox + dx * 0.55, oy + dy * 0.55, oz + dz * 0.55,
       { model = mdl, owner = p })
     if not pr then return end -- prop limit reached
+    p.knives = (p.knives or 1) - 1
+    print('knife dbg: throw, stock now ' .. p.knives)
+    pr.knifeThrown = true
     local c = pr.collider
-    c:setLinearVelocity(dx * THROW_SPEED, dy * THROW_SPEED, dz * THROW_SPEED)
+    -- a thin knife at throw speed moves more than its own length per tick: without continuous
+    -- collision detection it tunnels straight through thin floors
+    c:setContinuous(true)
+    local spd = throwSpeed:num()
+    c:setLinearVelocity(dx * spd, dy * spd, dz * spd)
     c:setAwake(true)
     -- thrown knives leave the world after THROW_LIFE seconds (the ideas list asks for it)
     timer.Simple(THROW_LIFE, function()
@@ -58,7 +74,7 @@ weapons.Register({
     local ax, az = -dz, dx
     local al = math.sqrt(ax * ax + az * az)
     if al < 0.01 then ax, az = 1, 0 else ax, az = ax / al, az / al end
-    c:setAngularVelocity(ax * 18, 0, az * 18)
+    c:setAngularVelocity(ax * 0, 0, az * 0)
 
     net.Start('knife_throw')
     net.WriteUInt(p.id, 16)
@@ -96,8 +112,72 @@ weapons.Register({
 })
 
 if SERVER then
+  local dbgT -- temporary probe timestamp
   net.AddNetworkString('knife_throw')
   hook.Add('PlayerDisconnected', 'weapon_knife', function(p) lastThrow[p.id] = nil end)
+
+  -- knife stock: you carry up to MAX_STOCK thrown knives; throwing spends one, picking a settled
+  -- one back up (walk over it, or E on it like any prop) returns it. A knife is "settled" once it
+  -- has stood still for SETTLE_TIME; before that it is a lethal flying prop, after that harmless.
+  local MAX_STOCK = 5
+  local SETTLE_TIME = 0.5
+
+  local function pickup(p, pr)
+    print('knife dbg: pickup by ' .. tostring(p.name))
+    p.knives = math.min(MAX_STOCK, (p.knives or 1) + 1)
+    SV.removeProp(pr)
+  end
+  hook.Add('PropRemoved', 'weapon_knife_dbg', function(pr)
+    if pr.knifeThrown then print('knife dbg: prop removed') end
+  end)
+
+  hook.Add('PlayerUse', 'weapon_knife', function(p, pr)
+    if pr and pr.knifeThrown and pr.settledAt and lovr.timer.getTime() - pr.settledAt > SETTLE_TIME then
+      pickup(p, pr)
+      return true
+    end
+  end)
+
+  hook.Add('Tick', 'weapon_knife', function()
+    local now = lovr.timer.getTime()
+    local dbgN = 0
+    for i = #SV.props, 1, -1 do
+      local pr = SV.props[i]
+      if pr.knifeThrown then dbgN = dbgN + 1 end
+    end
+    if now - (dbgT or 0) > 1 then dbgT = now
+      local px, py, pz, vx, vy, vz, cc = nil, nil, nil, nil, nil, nil, nil
+      for i = 1, #SV.props do local pr = SV.props[i]; if pr.knifeThrown then px, py, pz = pr.collider:getPosition(); vx, vy, vz = pr.collider:getLinearVelocity(); cc = pr.collider.isContinuous and pr.collider:isContinuous() break end end
+      local ks = {}
+      for _, p in pairs(SV.players) do ks[#ks + 1] = tostring(p.name) .. '=' .. tostring(p.knives) end
+      print(('knife srv: thrown props = %d, knives {%s}, first at %s %s %s vel %s %s %s ccd=%s'):format(dbgN, table.concat(ks, ','),
+        tostring(px), tostring(py), tostring(pz), tostring(vx), tostring(vy), tostring(vz), tostring(cc))) end
+    for i = #SV.props, 1, -1 do
+      local pr = SV.props[i]
+      if pr.knifeThrown and not pr.removed and pr.collider and not pr.collider:isDestroyed() then
+        local vx, vy, vz = pr.collider:getLinearVelocity()
+        if vx * vx + vy * vy + vz * vz < 0.25 then
+          pr.settledAt = pr.settledAt or now
+        else
+          pr.settledAt = nil
+        end
+        -- walking over a settled knife returns it to whoever stands next to it
+        if pr.settledAt and now - pr.settledAt > SETTLE_TIME then
+          for _, p in pairs(SV.players) do
+            if p.ready and not p.state.dead then
+              local x, y, z = p.state.x, p.state.y, p.state.z
+              local px, py, pz = pr.collider:getPosition()
+              local dx, dz = x - px, z - pz
+              if dx * dx + dz * dz < 1.44 and math.abs(y - py) < 2.5 then
+                pickup(p, pr)
+                break
+              end
+            end
+          end
+        end
+      end
+    end
+  end)
 end
 
 if CLIENT then

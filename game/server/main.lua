@@ -1145,6 +1145,7 @@ local function simulate(dt)
     local x, y, z = pr.collider:getPosition()
     if y < -60 then
       if not pr.spawn then
+        if pr.knifeThrown then print(('knife void-removed at y=%s'):format(tostring(y))) end
         sv.removeProp(pr)
       else
         if pr.heldBy then grab.stop(pr.heldBy) end
