@@ -1,4 +1,5 @@
--- Headless self tests:  lovr game --test all|buf|json|assets|level|lake|move|physics|net|socket|opus|pen|propprotect|rtc|gurl|reserve|playercolor|blink|blink_server|quickmenu
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|lake|move|physics|net|socket|opus|pen|propprotect|rtc|
+--   gurl|reserve|playercolor|blink|blink_server|quickmenu|vrhand
 local tests = {}
 
 function tests.level()
@@ -689,6 +690,72 @@ function tests.quickmenu()
   print('quickmenu ok')
 end
 
+-- VR hands (client/vrhand.lua): the hand frame turned from an OpenXR grip pose. A controller held naturally with the
+-- laser (aim) pointing forward has its grip's -Z up the handle, 55 degrees above; the drawn fingers must point forward
+function tests.vrhand()
+  local vrhand = require 'client.vrhand'
+  local function near(a, b, eps) return math.abs(a - b) < (eps or 1e-3) end
+  local function dir(q, x, y, z) local v = q * vec3(x, y, z) return v.x, v.y, v.z end
+  local id = vrhand.offset(false, 0, 0, 0)
+  local ix, iy, iz, iw = id:unpack()
+  assert(near(ix, 0) and near(iy, 0) and near(iz, 0) and near(math.abs(iw), 1), 'zero offset is no turn')
+  -- an Index grip whose aim points straight ahead (-Z): the grip is the aim turned 55 degrees up around X
+  local _, _, _, grip = vrhand.gripFromAim(0, 0, 0, quat(), false)
+  local gx, gy, gz = dir(grip, 0, 0, -1)
+  assert(gy > 0.8 and gz < -0.5, 'the grip runs up the handle: ' .. gy)
+  local saved = {}
+  for _, n in ipairs({ 'cl_vr_hand_pitch', 'cl_vr_hand_yaw', 'cl_vr_hand_roll' }) do
+    saved[n] = con.get(n):get()
+    con.get(n):set(con.get(n).default)
+  end
+  for _, left in ipairs({ false, true }) do
+    local h = vrhand.fromGrip(grip, left, true)
+    local fx, fy, fz = dir(h, 0, 0, -1)
+    assert(near(fx, 0) and near(fy, 0) and near(fz, -1), string.format('fingers forward (%.2f %.2f %.2f)', fx, fy, fz))
+    local tx, ty = dir(h, 0, 1, 0)
+    assert(ty > 0.99, 'the thumb side up')
+    -- the wrist is behind the fist and toward the back of the hand (left: -X, right: +X)
+    local wx, wy, wz = vrhand.wrist(0, 0, 0, h, left)
+    assert(wz > 0.05 and near(wy, 0) and (left and wx < 0 or not left and wx > 0), 'the wrist behind the fist')
+  end
+  -- yaw turns both hands' fingers inward, roll turns both palms down (the palm side: +X on the left, -X on the right)
+  local r = grip * vrhand.offset(false, -55, 20, 0)
+  local l = grip * vrhand.offset(true, -55, 20, 0)
+  assert(dir(r, 0, 0, -1) < -0.3 and dir(l, 0, 0, -1) > 0.3, 'yaw: inward on both hands')
+  r = grip * vrhand.offset(false, -55, 0, 30)
+  l = grip * vrhand.offset(true, -55, 0, 30)
+  assert(select(2, dir(r, -1, 0, 0)) < -0.4 and select(2, dir(l, 1, 0, 0)) < -0.4, 'roll: palms down on both hands')
+  -- pitch: more negative points lower
+  local _, py = dir(grip * vrhand.offset(false, -70, 0, 0), 0, 0, -1)
+  assert(py < -0.2, 'a lower pitch points lower')
+  -- the convars drive fromGrip for your own body only; other players' hands keep vrhand.PITCH
+  con.get('cl_vr_hand_pitch'):set('-45')
+  con.get('cl_vr_hand_yaw'):set('30')
+  local _, cy = dir(vrhand.fromGrip(grip, false, true), 0, 0, -1)
+  assert(near(cy, math.cos(math.rad(30)) * math.sin(math.rad(10)), 1e-2), 'cl_vr_hand_pitch -45: 10 degrees up')
+  for _, left in ipairs({ false, true }) do
+    local fx, fy, fz = dir(vrhand.fromGrip(grip, left, false), 0, 0, -1)
+    assert(near(fx, 0) and near(fy, 0) and near(fz, -1), 'other players ignore your cl_vr_hand_*')
+  end
+  for n, v in pairs(saved) do con.get(n):set(v) end
+  -- an untracked hand's level grip: its hand frame and the weapon on it point level, along the yaw
+  local lg = vrhand.levelGrip(0.7)
+  local ex0, ey0, ez0 = dir(quat(0.7, 0, 1, 0), 0, 0, -1)
+  for _, q in ipairs({ vrhand.fromGrip(lg, false, false), vrhand.aimFromGrip(lg) }) do
+    local fx, fy, fz = dir(q, 0, 0, -1)
+    assert(near(fx, ex0) and near(fy, ey0) and near(fz, ez0), 'a level grip points level')
+  end
+  -- other players' weapons: the aim from the grip, back where the simulated aim started
+  local ax, ay, az, g2 = vrhand.gripFromAim(1, 2, 3, quat(0.7, 0, 1, 0), false)
+  local aq = vrhand.aimFromGrip(g2)
+  local o = aq * vec3(vrhand.AIM[1], vrhand.AIM[2], vrhand.AIM[3])
+  assert(near(ax + o.x, 1) and near(ay + o.y, 2) and near(az + o.z, 3), 'aim position round trip')
+  local qx, qy, qz, qw = aq:unpack()
+  local ex, ey, ez, ew = quat(0.7, 0, 1, 0):unpack()
+  assert(near(math.abs(qx * ex + qy * ey + qz * ez + qw * ew), 1), 'aim orientation round trip')
+  print('vrhand ok')
+end
+
 -- TCP and UDP over loopback with lib/socket.lua (luajitsocket)
 function tests.socket()
   local socket = require 'socket'
@@ -865,6 +932,7 @@ return function(which)
       tests.blink()
       tests.blink_server()
       tests.quickmenu()
+      tests.vrhand()
       tests.rtc()
     else
       assert(tests[which], 'no test ' .. which)()
