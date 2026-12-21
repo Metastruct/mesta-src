@@ -102,7 +102,7 @@ local function penOf(p)
     -- cids: the drawer's stroke numbers -> stroke (or GONE), cidAt: when each was last heard of; old: forgotten
     -- cids -> { cid, id (0 = removed), at }, oldQ: the same records oldest first (old.head: the first one left);
     -- points, strokes, bytes: what this player's drawings hold
-    st = { cids = {}, cidAt = {}, old = {}, oldQ = { head = 1 }, points = 0, strokes = 0, bytes = 0,
+    st = { cids = {}, cidAt = {}, old = {}, oldQ = { head = 1, tail = 0 }, points = 0, strokes = 0, bytes = 0,
       bucket = POINT_RATE, bucketAt = now(), have = {}, sentTo = {}, sentAt = {}, noticeAt = -1e9 }
     p.pen = st
   end
@@ -419,7 +419,9 @@ local function sweepCids(t)
             st.cids[cid], st.cidAt[cid] = nil, nil
             local o = { cid = cid, id = s.id or 0, at = t }
             st.old[cid] = o
-            st.oldQ[#st.oldQ + 1] = o
+            local q = st.oldQ
+            q.tail = q.tail + 1
+            q[q.tail] = o
           end
         elseif age > T.STALE then
           s.done = true
@@ -429,12 +431,12 @@ local function sweepCids(t)
         end
       end
       local q = st.oldQ
-      while q[q.head] and t - q[q.head].at > T.OLD_KEEP do
+      while q.head <= q.tail and t - q[q.head].at > T.OLD_KEEP do
         local o = q[q.head]
         if st.old[o.cid] == o then st.old[o.cid] = nil end
         q[q.head], q.head = nil, q.head + 1
       end
-      if not q[q.head] then st.oldQ = { head = 1 } end
+      if q.head > q.tail then st.oldQ = { head = 1, tail = 0 } end
     end
   end
   if #stale > 0 then removeStrokes(stale) end
