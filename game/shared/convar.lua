@@ -1,5 +1,6 @@
 -- Console variables + commands, shared by client and server (Source-style).
---   con.var{ name=, default=, help=, flags={archive=true, replicated=true, ...}, min=, max=, onchange=fn }
+--   con.var{ name=, default=, help=, flags={archive=true, replicated=true, ...}, min=, max=, onchange=fn,
+--            choices={'a', 'b', ...} }  (choices: the values a menu cycles through, e.g. the settings panel)
 --   con.cmd(name, fn(args, argstring), help)
 --   con.exec("name value; othercmd arg")
 local con = {}
@@ -91,6 +92,7 @@ function con.var(def)
     min = def.min,
     max = def.max,
     onchange = def.onchange,
+    choices = def.choices,
   }, Var)
   con.vars[def.name] = v
   return v

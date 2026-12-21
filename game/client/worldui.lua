@@ -12,6 +12,8 @@
 -- the pose matrix and returns the width in meters, or nil to hide it this frame), takes no clicks and stays open
 -- through closeAll: the VR wrist chat. An attached screen (attached = true) is also moved by follow, but keeps its
 -- clicks and survives closeAll and walk-away: the mediaplayer addon's control bar, hung under its prop.
+-- Pinned screens are moved again right before they are drawn (head-locked ones would lag a frame behind otherwise).
+-- headsetOnly = true draws a screen only in the VR headset's pass (not in photos, mirrors or the desktop window).
 -- An unpinned screen closes itself when you walk farther than cl_menu_close_dist away from it (it is placed once
 -- in the world where you opened it and stays there); pinned screens follow you instead.
 local ui = require 'client.ui'
@@ -44,7 +46,7 @@ function worldui.new(name, opts)
     name = name, w = opts.w or 1400, h = opts.h or 860, draw = opts.draw, click = opts.click,
     scroll = opts.scroll, -- function(pixels): the VR right stick's up/down while pointing at the panel
     onOpen = opts.onOpen, onClose = opts.onClose, open = false, pose = lovr.math.newMat4(), placed = false, width = WIDTH_VR,
-    pinned = opts.pinned, attached = opts.attached, follow = opts.follow,
+    pinned = opts.pinned, attached = opts.attached, follow = opts.follow, headsetOnly = opts.headsetOnly,
   }
   worldui.screens[name] = s
   return s
@@ -172,8 +174,12 @@ end
 -- render the open screens' textures and draw the panels into the world pass (view.draw, after the opaque world)
 function worldui.draw(pass)
   local passes = {}
+  local headset = view.vr and view.vr.isHeadsetPass(pass)
   for _, s in pairs(worldui.screens) do
-    if s.open and s.placed then
+    s.shown = s.open and not (s.headsetOnly and not headset)
+    if s.shown and s.pinned then place(s) end
+    s.shown = s.shown and s.placed
+    if s.shown then
       if not s.tex then
         s.tex = lovr.graphics.newTexture(s.w, s.h, { format = 'rgba8', mipmaps = false, usage = { 'render', 'sample' },
           label = 'worldui ' .. s.name })
@@ -204,7 +210,7 @@ function worldui.draw(pass)
   pass:setFaceCull('none')
   pass:setColor(1, 1, 1)
   for _, s in pairs(worldui.screens) do
-    if s.open and s.placed and s.tex then
+    if s.shown and s.tex then
       pass:setMaterial(s.tex)
       pass:plane(mat4(s.pose):scale(s.width, s.width * s.h / s.w, 1))
     end

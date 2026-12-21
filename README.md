@@ -76,7 +76,7 @@ The engine submodule is our LÖVR fork, [Metastruct/mesta-lovr](https://github.c
 | E | pick up / drop a prop (Mouse1 throws it, Mouse2 drops it); next to a radio, presses the panel button under the crosshair |
 | T / Y | chat (Enter sends, Shift+Enter starts a new line) |
 | V | noclip (`sbox_noclip`) |
-| K | push to talk (`voice_openmic 1` for open mic) |
+| K | mic on / off (starts muted; the mic icon at the bottom left shows it). `voice_mode ptt`: hold to talk; `voice_mode open`: always on, K mutes. Also in the main menu (Mic, Mic mode) and Settings |
 | Tab | hold: scoreboard |
 | F3 / F6 / F12 | third person / net_graph / screenshot |
 | Delete | kill yourself |
@@ -130,10 +130,13 @@ Start the game with `--vr` (Windows: `mesta.bat --vr`; Linux:
 headset it falls back to a simulated one; `--vr-sim` always uses the simulator (the mouse turns the head).
 
 - Left stick: walk (where you look), click to run. Right stick: snap turn (or smooth: "Turning" in the main menu,
-  `cl_vr_snapturn 0`, `cl_vr_turnspeed`).
+  `cl_vr_snapturn 0`, `cl_vr_turnspeed`); click: flashlight.
 - Right trigger: shoot / attack. Left trigger: secondary attack. Right grip: use (E). A: jump. B: reload.
-  Y (or the menu button on the left controller): main menu. X: flashlight. On Valve Index controllers, which have
-  A and B on both hands: left B opens the main menu, left A is the flashlight.
+  Y (or the menu button on the left controller): main menu. X: mic on / off (like K; held to talk with
+  `voice_mode ptt`). On Valve Index controllers, which have A and B on both hands, it follows VRChat's Index layout:
+  left B opens the main menu, left A turns the mic on and off.
+- A small mic icon low on the left of your view shows the mic: red and crossed out when muted, green and glowing
+  while your voice is sent (`voice_icon 0` hides it). The main menu's Mic and Mic mode buttons do the same as X.
 - Your right hand aims: shots, use and picking things up go where its red laser points. Point the laser at the
   radio's or the weather station's panel and press the trigger (or grip) to press a button.
 - Walking around your room walks your player too; walls stop you (the view is pushed back).
@@ -184,7 +187,7 @@ Selected convars:
 - Server: `sv_tickrate`, `sv_snapshotrate`, `sv_lagcompensation`, `sv_maxunlag`, `sv_maxplayers`, `sv_voice_range`, `sv_respawn_time`, `sv_forcerespawn_time`, `hostname`
 - Sound: `cl_footsteps`, `cl_footsteps_volume`, `volume` (master), `volume_ambience` (background sound: crickets at night, birds by day, 0.1; `game/addons/park_ambience`)
 - View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `r_shadows`, `r_shadowmapsize`, `r_shadowdist`, `r_shadow_near`, `r_shadow_bias`, `r_shadow_debug` (tints the cascades), `r_shadow_self`, `r_mirror_scale`, `r_mirror_dist`, `r_mirror_probe`, `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`, `r_decals` (bullet holes, 128)
-- Voice: `voice_enable`, `voice_scale`, `voice_loopback`, `voice_threshold`, `voice_spatial`, `voice_openmic`, `voice_devices`
+- Voice: `voice_mode` (toggle, ptt or open), `voice_mute`, `voice_icon`, `voice_enable`, `voice_scale`, `voice_loopback`, `voice_threshold`, `voice_spatial`, `voice_devices` (`voice_openmic 1`, the old open mic, now sets `voice_mode open`)
 - Sky: `sky <name>`, `sky_list`, `sky_reload` (`shaders/sky/*.glsl` hot reloads)
 - Player: `name`, `cl_playermodel`, `models`, `model <name>`
 
