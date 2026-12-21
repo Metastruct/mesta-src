@@ -1,4 +1,7 @@
--- HUD: crosshair, health, chat, kill feed, net_graph. (The scoreboard is a world panel: client/menus.lua.)
+-- HUD: crosshair, health, chat, kill feed, net_graph, the mic icon. (The scoreboard is a world panel: client/menus.lua.)
+-- The mic icon (bottom left; voice_icon 0 hides it, here and in VR): a microphone drawn from shapes, red and crossed
+-- out while muted, grey while on but silent (push to talk not held), green with a halo that swells with your voice
+-- while it is being sent. hud.drawMicIcon(pass, cx, cy, size) draws it anywhere ui.* draws (the VR panel too).
 local con = require 'shared.convar'
 local proto = require 'shared.proto'
 local weapons = require 'shared.weapons'
@@ -27,6 +30,9 @@ end
 local net_graph = con.var({ name = 'net_graph', default = 0, min = 0, max = 3, flags = { archive = true }, help = 'Network stats: 1 text, 2 + graph, 3 + more' })
 local drawhud = con.var({ name = 'cl_drawhud', default = 1, help = 'Draw the HUD' })
 local crosshair = con.var({ name = 'crosshair', default = 1, flags = { archive = true }, help = 'Draw crosshair' })
+local micIcon = con.var({ name = 'voice_icon', default = 1, flags = { archive = true },
+  help = 'Show the mic icon (muted / on / speaking): bottom left of the HUD, low in the view in VR' })
+hud.micIconVar = micIcon
 
 con.cmd('messagemode', function()
   hud.chatOpen = true
@@ -248,6 +254,79 @@ local function drawNetGraph(pass, w, h)
   end
 end
 
+-- the mic icon, centered on cx, cy, size pixels across (see the header)
+local MIC_COLORS = {
+  nomic = { 0.55, 0.55, 0.55 }, off = { 0.95, 0.25, 0.22 }, muted = { 0.95, 0.25, 0.22 },
+  idle = { 0.75, 0.78, 0.75 }, live = { 0.85, 0.95, 0.85 }, speaking = { 0.35, 1, 0.45 },
+}
+function hud.drawMicIcon(pass, cx, cy, s)
+  local st = voice.status()
+  local speaking = st == 'live' and voice.speaking
+  local c = MIC_COLORS[speaking and 'speaking' or st]
+  local lv = math.min(1, voice.level * 3)
+  local crossed = st == 'muted' or st == 'off' or st == 'nomic'
+  -- halo: swells with your voice while it is sent; a faint red flicker when you talk into a muted mic
+  if speaking then
+    pass:setColor(c[1], c[2], c[3], 0.25 + 0.35 * lv)
+    pass:circle(cx, cy, 0, s * (0.5 + 0.14 * lv))
+  elseif st == 'muted' and lv > 0.15 then
+    pass:setColor(c[1], c[2], c[3], 0.25 * lv)
+    pass:circle(cx, cy, 0, s * 0.56)
+  end
+  pass:setColor(0.03, 0.03, 0.05, 0.6)
+  pass:circle(cx, cy, 0, s * 0.5)
+  -- the microphone: a capsule, its U-shaped holder, the stem and the foot
+  local k = (st == 'live' and not speaking) and 0.8 or 1
+  pass:setColor(c[1] * k, c[2] * k, c[3] * k, 1)
+  local cw, ch, top = s * 0.24, s * 0.34, cy - s * 0.31
+  ui.rect(pass, cx - cw / 2, top + cw / 2, cw, ch - cw, c[1] * k, c[2] * k, c[3] * k, 1)
+  pass:circle(cx, top + cw / 2, 0, cw / 2)
+  pass:circle(cx, top + ch - cw / 2, 0, cw / 2)
+  local ay, R, t = cy - s * 0.1, s * 0.22, s * 0.032
+  for i = 0, 16 do
+    local a = math.pi * i / 16
+    pass:circle(cx + R * math.cos(a), ay + R * math.sin(a), 0, t)
+  end
+  ui.rect(pass, cx - t, ay + R, t * 2, s * 0.11, c[1] * k, c[2] * k, c[3] * k, 1)
+  ui.rect(pass, cx - s * 0.14, ay + R + s * 0.11, s * 0.28, t * 2, c[1] * k, c[2] * k, c[3] * k, 1)
+  if crossed then
+    -- a slash with a dark edge, so it reads over the microphone
+    local len, th, ang = s * 0.8, s * 0.075, math.pi / 4
+    pass:setColor(0.03, 0.03, 0.05, 0.9)
+    pass:plane(cx, cy, 0, len + s * 0.04, th + s * 0.06, ang, 0, 0, 1)
+    pass:setColor(c[1], c[2], c[3], 1)
+    pass:plane(cx, cy, 0, len, th, ang, 0, 0, 1)
+  end
+end
+
+-- a word or two beside the mic icon: for a moment after the switch changes, and while push to talk waits for its
+-- button ('hold K', the key bound to +voicerecord; inVR: 'hold mic button', the VR panel in client/menus.lua).
+-- Returns the text and its alpha, or nil.
+function hud.micLabel(inVR)
+  local st = voice.status()
+  local since = voice.toggledAt and lovr.timer.getTime() - voice.toggledAt or 1e9
+  if since < 1.5 then return st == 'muted' and 'muted' or 'mic on', math.min(1, (1.5 - since) / 0.4) end
+  if st == 'nomic' then return 'no mic', 0.7 end
+  if st == 'idle' and voice.connected and voice.mode() == 'ptt' then
+    if inVR then return 'hold mic button', 0.7 end
+    local key = input.binds.k == '+voicerecord' and 'k' or nil
+    if not key then
+      for k, c in pairs(input.binds) do if c == '+voicerecord' then key = k break end end
+    end
+    return key and ('hold ' .. key:upper()) or 'push to talk: bind +voicerecord', 0.7
+  end
+end
+
+local function drawMic(pass, w, h)
+  if not micIcon:bool() then return end
+  local s = 44
+  local x = (cl.health < 100 and hud.shouldDraw('CHudHealth')) and 210 or 30
+  local cx, cy = x + s / 2, h - 54
+  hud.drawMicIcon(pass, cx, cy, s)
+  local label, a = hud.micLabel()
+  if label then ui.text(pass, label, cx + s / 2 + 8, cy, 16, 1, 1, 1, a, 'left', 'middle') end
+end
+
 -- GMod's HUDShouldDraw: hook.Add('HUDShouldDraw', id, function(name) return false end) hides an element.
 -- Names: CHudCrosshair, CHudUseHint, CHudHealth, CHudAmmo, CHudDamageIndicator, CHudVoiceStatus,
 -- CHudDeathNotice (kill feed), CHudChat, CHudScoreboard, NetGraph, CHudGMod (the HUDPaint hook: addon HUDs),
@@ -358,9 +437,10 @@ function hud.draw(pass, w, h, dt)
       ui.text(pass, '/ ' .. tostring(cl.reserve), w - 88, h - 46, 18, 1, 0.85, 0.4, 0.9, 'left', 'middle')
     end
 
-    -- voice: who is talking
+    -- voice: your mic's switch, and who is talking
     local y = 200
     local showVoice = shouldDraw('CHudVoiceStatus')
+    if showVoice then drawMic(pass, w, h) end
     if voice.transmitting and showVoice then
       ui.rect(pass, w - 220, y, 200, 26, 0.1, 0.4, 0.1, 0.6)
       ui.rect(pass, w - 220, y + 22, 200 * math.min(voice.level * 3, 1), 4, 0.4, 1, 0.4, 1)

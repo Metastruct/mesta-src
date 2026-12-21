@@ -24,6 +24,16 @@ function sounds.init()
   sounds.defs.hit = synth(0.08, function(t) return math.sin(t * 2 * math.pi * 1800) * math.exp(-t * 50) * 0.5 end)
   sounds.defs.hurt = synth(0.2, function(t) return math.sin(t * 2 * math.pi * (180 - t * 300)) * math.exp(-t * 12) * 0.6 end)
   sounds.defs.select = synth(0.05, function(t) return math.sin(t * 2 * math.pi * 900) * math.exp(-t * 60) * 0.3 end)
+  -- mic switch (client/voice.lua): two short notes, rising when the mic goes on, falling when it is muted
+  local function blip(f1, f2)
+    return synth(0.16, function(t)
+      local f, t0 = t < 0.08 and f1 or f2, t < 0.08 and 0 or 0.08
+      local e = math.min(1, (t - t0) * 400) * math.exp(-(t - t0) * 40)
+      return math.sin((t - t0) * 2 * math.pi * f) * e * 0.35
+    end)
+  end
+  sounds.defs.mic_on = blip(660, 990)
+  sounds.defs.mic_off = blip(880, 520)
   -- weapon change: a cloth/metal rustle, noise through a sweeping one-pole lowpass
   do
     local lp = 0

@@ -1,11 +1,14 @@
 -- In-world menus (client/worldui.lua panels): the main menu and the scoreboard.
---   gamemenu (C on the desktop, Y or the menu button on the left VR controller): weapons, the tool menu, players,
---   the avatar picker (every model in assets/avatars and addons' assets/avatars; sets cl_playermodel), acts (act <name>).
+--   gamemenu (C on the desktop, Y, left B (Index) or the menu button on the left VR controller): weapons, the tool
+--   menu, players, the avatar picker (every model in assets/avatars and addons' assets/avatars; sets cl_playermodel),
+--   acts (act <name>).
 --   +showscores (hold Tab): the scoreboard. Clicking a player opens their menu: goto, bring (aowl) and how far away
 --   they are.
 --   VR: the chat on the back of the left wrist (cl_vr_wristchat, a button in the main menu), and a keyboard panel to
 --   type chat with the laser (main menu: Type chat). It types into hud.chatText like the desktop chat box, so the
 --   live chat bubbles show it.
+--   VR: the mic icon (hud.drawMicIcon: muted / on / speaking) on a small panel low and left in the view, only in the
+--   headset (voice_icon 0 hides it). The main menu has Mic (mute / unmute) and Mic mode (voice_mode) buttons.
 local ui = require 'client.ui'
 local cl = require 'client.game'
 local vr = require 'client.vr'
@@ -15,6 +18,7 @@ local avatar = require 'client.avatar'
 local anims = require 'client.anims'
 local hud = require 'client.hud'
 local notify = require 'client.notify'
+local voice = require 'client.voice'
 
 local menus = {}
 
@@ -134,13 +138,22 @@ end
 -- main menu
 ---------------------------------------------------------------------------
 local mainButtons = {}
+local MIC_MODE_NAMES = { toggle = 'toggle', ptt = 'push to talk', open = 'open' }
+-- the value after a convar's current one in its choices (con.var{ choices = ... }), wrapping around
+local function nextChoice(v, step)
+  local ch = v.choices
+  for i, c in ipairs(ch) do
+    if c == v.value then return ch[(i - 1 + (step or 1)) % #ch + 1] end
+  end
+  return ch[1]
+end
 local wristChat = con.var({ name = 'cl_vr_wristchat', default = 1, flags = { archive = true },
   help = 'VR: show the chat on the back of your left wrist' })
 local function drawMain(pass, w, h)
   local list = {}
   ui.rect(pass, 0, 0, w, h, 0.04, 0.04, 0.06, 0.88)
   ui.text(pass, 'Menu', 30, 22, 40, 1, 0.8, 0.3, 1)
-  ui.text(pass, 'C (desktop) or Y (VR) closes', w - 30, 34, 20, 0.6, 0.6, 0.6, 1, 'right')
+  ui.text(pass, 'C (desktop) or Y / left B (VR) closes', w - 30, 34, 20, 0.6, 0.6, 0.6, 1, 'right')
   local y = 110
   button(pass, list, 30, y, 290, 70, 'Weapons', false, function()
     worldui.close(menus.main)
@@ -185,6 +198,15 @@ local function drawMain(pass, w, h)
     worldui.close(menus.main)
     worldui.open(menus.settings, menus.main)
   end, 'menu.settings')
+  -- the mic switch and its mode (client/voice.lua), so VR players without a mic button have them too
+  local muted = voice.isMuted()
+  button(pass, list, 340, y + 258, 290, 70, muted and 'Mic: muted' or 'Mic: on', not muted, function()
+    voice.setMuted(not muted)
+  end, 'menu.mic')
+  local mode = con.get('voice_mode')
+  button(pass, list, 650, y + 258, 250, 70, 'Mic mode: ' .. (MIC_MODE_NAMES[voice.mode()] or voice.mode()), false, function()
+    if mode then mode:set(nextChoice(mode)) end
+  end, 'menu.micmode')
   mainButtons = list
 end
 menus.main = worldui.new('main', { w = 940, h = 450, draw = drawMain,
@@ -349,6 +371,7 @@ local setQuery, setEdit, setSel, setScroll, setStatus = '', nil, 1, 0, ''
 local setStatusAt = 0
 
 local function vtype(v)
+  if v.choices then return 'choice' end
   local s = v.value
   if s == '0' or s == '1' or s == 'false' or s == 'true' then return 'bool' end
   if tonumber(s) then return 'num' end
@@ -423,9 +446,19 @@ local function drawSettings(pass, w, h)
     local t = vtype(v)
     ui.text(pass, v.name, 36, ry, 24, 1, 1, 1, sel and 1 or 0.85)
     -- value on the right, per type
-    if t == 'bool' then
+    if t == 'choice' then
+      -- a click (or left / right) steps through the choices; the next ones are listed dimmed
+      ui.text(pass, v.value, w - 250, ry, 24, 0.95, 0.85, 0.5, 1)
+      ui.text(pass, table.concat(v.choices, ' / '), w - 290, ry + 4, 18, 0.6, 0.6, 0.6, 1, 'right')
+      list[#list + 1] = { x = w - 280, y = ry - 4, w = 260, h = 40, fn = function()
+        setSel = i v:set(nextChoice(v)) setStatus_(v.name .. ' = ' .. v.value)
+      end }
+    elseif t == 'bool' then
       local on = v:bool()
-      ui.text(pass, on and 'on' or 'off', w - 250, ry, 24, on and 0.5 or 0.9, on and 0.9 or 0.5, 0.6, 1)
+      local lb = v.labels -- e.g. voice_mute: 'muted' (red) / 'mic on' (green), not a backwards-reading 'on'
+      local good = on ~= (lb and lb.invert or false)
+      ui.text(pass, lb and (on and lb.on or lb.off) or (on and 'on' or 'off'), w - 250, ry, 24,
+        good and 0.5 or 0.9, good and 0.9 or 0.5, 0.6, 1)
       list[#list + 1] = { x = w - 280, y = ry - 4, w = 260, h = 40, fn = function()
         setSel = i v:set(on and '0' or '1') setStatus_(v.name .. ' = ' .. (on and '0' or '1'))
       end }
@@ -508,7 +541,10 @@ function menus.settingsKey(key)
   elseif key == 'left' or key == 'right' then
     local rows = setRows()
     local r = rows[setSel]
-    if r and vtype(r.v) == 'num' then
+    if r and vtype(r.v) == 'choice' then
+      r.v:set(nextChoice(r.v, key == 'right' and 1 or -1))
+      setStatus_(r.v.name .. ' = ' .. r.v.value)
+    elseif r and vtype(r.v) == 'num' then
       local step = setStep(r.v)
       local d = key == 'right' and step or -step
       r.v:set(tostring(math.floor(r.v:num() / step + 0.5) * step + d))
@@ -585,5 +621,33 @@ menus.wristChat = worldui.new('wristchat', { w = 640, h = 380, pinned = true, dr
     return WRIST_W
   end })
 if vr.enabled then worldui.open(menus.wristChat) end
+
+---------------------------------------------------------------------------
+-- VR mic icon: head-locked low on the left of the view (where VRChat shows its own), drawn only in the headset
+---------------------------------------------------------------------------
+-- the icon is 128 px, 0.045 m across 0.6 m in front of the eyes (about 4 degrees); hud.micLabel's words go to its
+-- right (a short dark strip behind them), so the panel is wider than the icon
+local MIC_PX, MIC_PANEL_PX = 128, 448
+local MIC_W = 0.045 * MIC_PANEL_PX / MIC_PX
+local MIC_SHIFT = 0.045 * (MIC_PANEL_PX / 2 - MIC_PX / 2) / MIC_PX -- panel center to icon center, meters
+menus.micIcon = worldui.new('micicon', { w = MIC_PANEL_PX, h = MIC_PX, pinned = true, headsetOnly = true,
+  draw = function(pass, w, h)
+    hud.drawMicIcon(pass, MIC_PX / 2, h / 2, MIC_PX * 0.96)
+    local label, a = hud.micLabel(true)
+    if label then
+      local size = 40
+      ui.rect(pass, MIC_PX + 4, h / 2 - size * 0.7, ui.textWidth(label, size) + 24, size * 1.4, 0.03, 0.03, 0.05, 0.6 * a)
+      ui.text(pass, label, MIC_PX + 16, h / 2, size, 1, 1, 1, a, 'left', 'middle')
+    end
+  end,
+  follow = function(pose)
+    if not hud.micIconVar:bool() or not hud.shouldDraw('CHudVoiceStatus') then return nil end
+    local x, y, z, qx, qy, qz, qw = vr.worldPose('head')
+    if not x then return nil end
+    local angle, ax, ay, az = quat.pack(qx, qy, qz, qw):toangleaxis()
+    pose:identity():translate(x, y, z):rotate(angle, ax, ay, az):translate(-0.16 + MIC_SHIFT, -0.17, -0.6)
+    return MIC_W
+  end })
+if vr.enabled then worldui.open(menus.micIcon) end
 
 return menus

@@ -11,9 +11,19 @@
 -- The avatar: every usercmd carries the head and both hands (cmd.pose, relative to the feet), the server passes them on
 -- in the snapshots, and client/avatar.lua poses the body from them (the body turns with the head, the arms reach the
 -- hands). Your own body is drawn in the headset without its head.
--- Controller buttons: right trigger attack, left trigger attack2, right grip use, A jump, B reload, left stick click run,
--- Y (or the left menu button; left B on Valve Index controllers) main menu (weapons, tools, players, chat), X (left A
--- on Index) flashlight. Right stick up/down scrolls a menu.
+-- Controller buttons (the tables HELD and PRESSED below; README.md "VR" lists them for players):
+--   right trigger   attack                     left trigger   attack2
+--   right grip      use                        left stick     walk; click: run
+--   right A         jump                       right stick    turn; up/down scrolls a menu; click (centered, not
+--                                              on a panel): flashlight
+--   right B         reload
+--   left upper face button (Y on Touch, B on Index), or the left menu button (WMR, Touch): main menu
+--   left lower face button (X on Touch, A on Index): mic (+voicerecord: mute / unmute, or push to talk in
+--                   voice_mode ptt; client/voice.lua)
+-- Valve Index (knuckles) follows VRChat's default Index layout where it fits: right A jumps, left B opens the menu
+-- (VRChat's quick menu), left A toggles the mic. This is from memory of VRChat's SteamVR default bindings, not
+-- checked against a current copy, so treat the mic button in particular as a best guess. Touch gets the same spots
+-- (the left lower button X is the mic). The flashlight moved from left A / X to the right stick click for this.
 local input = require 'client.input'
 local cl = require 'client.game'
 local pm = require 'shared.pmove'
@@ -52,7 +62,8 @@ local function toWorld(x, z)
   return c * x + s * z, -s * x + c * z
 end
 
--- button -> action: held buttons set input.actions while down (the keyboard keeps working alongside)
+-- button -> action: held buttons set input.actions while down (the keyboard keeps working alongside). A fourth field
+-- true also runs the action's +/- console commands on press and release, like a key bind does (client/input.lua).
 local HELD = {
   { 'hand/right', 'trigger', '+attack' },
   { 'hand/left', 'trigger', '+attack2' },
@@ -60,15 +71,21 @@ local HELD = {
   { 'hand/right', 'a', '+jump' },
   { 'hand/right', 'b', '+reload' },
   { 'hand/left', 'thumbstick', '+speed' },
+  -- the mic: press toggles mute, held is push to talk in voice_mode ptt
+  { 'hand/left', 'x', '+voicerecord', true },
+  { 'hand/left', 'a', '+voicerecord', true }, -- Valve Index: A and B on both hands (no X, Y or menu button)
 }
-local PRESSED = { -- one command per press
+local PRESSED = { -- one command per press; a fourth field is a check, fn(right stick x, y), that can veto it
   { 'hand/left', 'y', 'gamemenu' },
   { 'hand/left', 'menu', 'gamemenu' },
-  { 'hand/left', 'x', 'flashlight' },
-  -- Valve Index controllers have A and B on both hands (no X, Y or menu button)
-  { 'hand/left', 'b', 'gamemenu' },
-  { 'hand/left', 'a', 'flashlight' },
+  { 'hand/left', 'b', 'gamemenu' }, -- Valve Index
+  -- the right stick also snap turns and scrolls menus: a click while it is pushed over, or while the laser is on a
+  -- panel, is part of that, not the flashlight
+  { 'hand/right', 'thumbstick', 'flashlight', function(rx, ry)
+    return rx * rx + ry * ry <= 0.25 and not require('client.worldui').hovered
+  end },
 }
+vr.HELD, vr.PRESSED = HELD, PRESSED -- for tests and addons
 local was = {}
 
 -- the tracking space in the world: its floor at the player's feet, the anchor (the head as the movement code last
@@ -219,13 +236,17 @@ function vr.update(dt)
   for i, b in ipairs(HELD) do
     local down = h.isDown(b[1], b[2]) == true
     local key = 'h' .. i
-    if down ~= (was[key] or false) then input.actions[b[3]] = down or nil end
+    if down ~= (was[key] or false) then
+      input.actions[b[3]] = down or nil
+      local c = b[4] and con.cmds[(down and '+' or '-') .. b[3]:sub(2)]
+      if c then c.fn({}, '', 'bind') end
+    end
     was[key] = down
   end
   for i, b in ipairs(PRESSED) do
     local down = h.isDown(b[1], b[2]) == true
     local key = 'p' .. i
-    if down and not was[key] then con.exec(b[3], 'bind') end
+    if down and not was[key] and (not b[4] or b[4](rsx, vr.stickY)) then con.exec(b[3], 'bind') end
     was[key] = down
   end
 end
