@@ -6,7 +6,8 @@
 -- The server owns all strokes and relays them; clients never talk to each other. Live data goes over pen_live, an
 -- unreliable channel (lib/rtcchannel.lua: a WebRTC data channel when both ends have selenite, else unreliable net
 -- messages). Loss is repaired by acknowledgements: the drawer resends points until the server acks them, the server
--- resends stroke data until each client acks what it has.
+-- resends stroke data until each client acks what it has. A drawer that hears nothing about a stroke for 15 s keeps
+-- what was acknowledged and stops; one holding a stroke still resends its last acknowledged point every 10 s.
 --   pen_live, client -> server
 --     1 points: u16 cid, u16 rgb565, u8 width_mm, f32 ox oy oz, u16 start, u8 n, u8 flags (1 = last), n x i16 xyz mm
 --     2 ack:    u8 n, n x (u32 stroke id, u16 version)          version = points + (1 if the stroke is finished)
@@ -80,8 +81,15 @@ local SYNC_DT = 0.05   -- how often each client's stream is topped up
 local RESEND = 0.35    -- seconds before unacknowledged data is sent again
 local POINT_RATE = 300 -- points a second a drawer may add (a burst of as many)
 local STROKE_COST = 8  -- starting a stroke takes this many points from that budget (its header costs space too)
-local CID_KEEP = 10    -- seconds a finished or removed stroke's cid is remembered after the drawer last sent it
-local STALE = 60       -- seconds without a message before an unfinished stroke counts as finished
+-- how long the server remembers a drawer's cids (a table, so a test can shorten them)
+local T = {
+  CID_KEEP = 10,       -- seconds a finished or removed stroke's cid is kept after the drawer last sent it
+  STALE = 60,          -- seconds without a message before an unfinished stroke counts as finished (the drawer sends
+                       -- a keepalive every 10 s while it holds a stroke still)
+  OLD_KEEP = 300,      -- seconds a forgotten cid is still answered "closed" (cids wrap after 65535 strokes, which
+                       -- the point budget makes take half an hour at least)
+}
+pen.timing = T
 
 local W = buf.writer(2048)
 local GONE = { removed = true, done = true } -- a drawer's cid whose stroke was removed
@@ -91,10 +99,11 @@ local function now() return SV.time or lovr.timer.getTime() end
 local function penOf(p)
   local st = p.pen
   if not st then
-    -- cids: the drawer's stroke numbers -> stroke (or GONE), cidAt: when each was last heard of;
+    -- cids: the drawer's stroke numbers -> stroke (or GONE), cidAt: when each was last heard of; old: forgotten
+    -- cids -> { cid, id (0 = removed), at }, oldQ: the same records oldest first (old.head: the first one left);
     -- points, strokes, bytes: what this player's drawings hold
-    st = { cids = {}, cidAt = {}, points = 0, strokes = 0, bytes = 0, bucket = POINT_RATE, bucketAt = now(),
-      have = {}, sentTo = {}, sentAt = {}, noticeAt = -1e9 }
+    st = { cids = {}, cidAt = {}, old = {}, oldQ = { head = 1 }, points = 0, strokes = 0, bytes = 0,
+      bucket = POINT_RATE, bucketAt = now(), have = {}, sentTo = {}, sentAt = {}, noticeAt = -1e9 }
     p.pen = st
   end
   return st
@@ -223,19 +232,26 @@ local function onPoints(p, r)
   local ox, oy, oz = r:f32(), r:f32(), r:f32()
   local start, n, flags = r:u16(), r:u8(), r:u8()
   if r:remaining() < n * 6 then return end
-  if p.state.dead then return end
   local st = penOf(p)
   -- the rate bucket refills POINT_RATE a second
   local t = now()
   st.bucket = math.min(POINT_RATE, st.bucket + (t - st.bucketAt) * POINT_RATE)
   st.bucketAt = t
   local s = st.cids[cid]
-  if s then st.cidAt[cid] = t end
+  if s then st.cidAt[cid] = t end -- even from the dead: their stroke stays known while they wait to respawn
   if s and s.removed then sendDrawn(p, cid, s, 1) return end
+  local dead = p.state.dead
   if not s then
+    -- A cid forgotten a while ago: the drawer missed the closing reply (an outage, a long death), tell it again.
+    local o = st.old[cid]
+    if o then
+      local was = strokes[o.id]
+      sendDrawn(p, cid, was and was.owner == p and was or nil, 1)
+      return
+    end
     -- The live channel may lose or reorder a stroke's first message: wait without a word, the drawer sends it again
-    -- from the first point. (Or a late duplicate of a stroke whose cid has been forgotten: nothing to do either.)
-    if start ~= 0 then return end
+    -- from the first point.
+    if start ~= 0 or dead then return end
     local ex, ey, ez = eyeOf(p)
     if n == 0 or not holdingPen(p) or ox ~= ox or oy ~= oy or oz ~= oz or not ex
       or (ox - ex) ^ 2 + (oy - ey) ^ 2 + (oz - ez) ^ 2 > pen.REACH * pen.REACH then
@@ -270,6 +286,7 @@ local function onPoints(p, r)
   local maxPts = maxPointsVar:int()
   local closed = false
   for i = 0, n - 1 do
+    if dead then break end -- the dead add nothing (the points wait until they respawn), but may finish the stroke
     local qx, qy, qz = r:i16(), r:i16(), r:i16()
     if start + i == s.count then -- only the next point in order (older ones are resends)
       local x, y, z = s.ox + qx * pen.Q, s.oy + qy * pen.Q, s.oz + qz * pen.Q
@@ -387,8 +404,9 @@ local function syncPlayer(p, t)
 end
 
 -- once a stroke is finished (or removed) and its drawer has stopped sending it (so it got the closing reply), its
--- cid is forgotten: cids wrap at 65535 and a player's table shouldn't grow forever. A stroke whose drawer went quiet
--- in the middle counts as finished.
+-- cid is forgotten: cids wrap at 65535 and a player's table shouldn't grow forever. For OLD_KEEP seconds more a
+-- message about it still gets the closing reply (st.old), in case the drawer missed it. A stroke whose drawer went
+-- quiet in the middle counts as finished.
 local function sweepCids(t)
   local stale = {}
   for _, p in pairs(SV.players) do
@@ -397,13 +415,26 @@ local function sweepCids(t)
       for cid, s in pairs(st.cids) do
         local age = t - (st.cidAt[cid] or 0)
         if s.done or s.removed then
-          if age > CID_KEEP then st.cids[cid], st.cidAt[cid] = nil, nil end
-        elseif age > STALE then
+          if age > T.CID_KEEP then
+            st.cids[cid], st.cidAt[cid] = nil, nil
+            local o = { cid = cid, id = s.id or 0, at = t }
+            st.old[cid] = o
+            st.oldQ[#st.oldQ + 1] = o
+          end
+        elseif age > T.STALE then
           s.done = true
           s.version = s.count + 1
+          st.have[s.id] = s.version -- the drawer has it (else it would be streamed back to it forever)
           if s.count == 0 then stale[#stale + 1] = s end
         end
       end
+      local q = st.oldQ
+      while q[q.head] and t - q[q.head].at > T.OLD_KEEP do
+        local o = q[q.head]
+        if st.old[o.cid] == o then st.old[o.cid] = nil end
+        q[q.head], q.head = nil, q.head + 1
+      end
+      if not q[q.head] then st.oldQ = { head = 1 } end
     end
   end
   if #stale > 0 then removeStrokes(stale) end

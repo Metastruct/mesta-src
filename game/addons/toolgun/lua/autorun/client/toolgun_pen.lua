@@ -38,6 +38,13 @@ local RESEND = 0.3         -- seconds before unacknowledged points go again
 local SEND_DT = 1 / 30
 local ACK_DT = 0.1
 local CHUNK = 64           -- segments per mesh
+-- (a table, so a test can shorten them)
+local T = {
+  GIVE_UP = 15,            -- seconds without a drawn reply while points are outstanding: the stroke ends here
+  KEEPALIVE = 10,          -- a stroke held still is mentioned this often, so the server doesn't count it finished
+  REMOVED_KEEP = 30,       -- seconds a removed stroke id is remembered (a late datagram about it is ignored)
+}
+pen.clientTiming = T
 local MAX_SUB = 6          -- spline samples per segment at most
 
 ---------------------------------------------------------------------------
@@ -100,7 +107,7 @@ local SWATCHES = { 'e8402a', 'ff9a1f', 'ffe23a', '6fdc3c', '1fb86b', '33d6e8', '
 ---------------------------------------------------------------------------
 local all = {}       -- stroke -> true (everything drawn)
 local byId = {}      -- server id -> stroke
-local removed = {}   -- server ids that are gone (late data for them is ignored)
+local removed = {}   -- server id -> when it went: late data for it is ignored (pruned after REMOVED_KEEP)
 local own = {}       -- cid -> my stroke while points are still going to the server
 local ackDue = {}    -- server id -> true: tell the server what we have
 local nextCid = 1
@@ -394,6 +401,7 @@ local function onDrawn(r)
     byId[sid] = s
   end
   s.acked = math.max(s.acked or 0, count)
+  s.heardAt = lovr.timer.getTime()
   if flags % 2 == 1 then
     own[cid] = nil
     s.done = true
@@ -413,23 +421,47 @@ net.Receive('pen_rm', function()
   local n = net.ReadUInt(16)
   for _ = 1, n do
     local id = net.ReadUInt(32)
-    removed[id] = true
+    removed[id] = lovr.timer.getTime()
     ackDue[id] = nil
     local s = byId[id]
     if s then freeStroke(s) end
   end
 end)
 
+-- a stroke the server stopped answering about (it forgot it, or a long outage): keep what it acknowledged and stop
+local function giveUp(s)
+  print(('pen: no reply about stroke %d for %d s, keeping its %d acknowledged point(s)'):format(s.cid, T.GIVE_UP,
+    s.acked or 0))
+  if own[s.cid] == s then own[s.cid] = nil end
+  s.done = true
+  if cur == s then cur, penBlocked = nil, true end
+  if (s.acked or 0) < s.count then truncate(s, s.acked or 0) end
+end
+
 -- my strokes: whatever the server hasn't acknowledged goes (again) in order
 local function sendOwn(t)
   for cid, s in pairs(own) do
     local fixed = s.fixed or s.count
     local acked = s.acked or 0
+    if acked < fixed or s.final then -- waiting for the server
+      s.heardAt = s.heardAt or t
+      if t - s.heardAt > T.GIVE_UP then giveUp(s) end
+    else
+      s.heardAt = nil
+      -- held still: mention the last acknowledged point now and then (the reply shows the server still has it)
+      if acked > 0 and t - (s.sentAt or 0) > T.KEEPALIVE then
+        local k = (acked - 1) * 3
+        W:reset():u8(1):u16(cid):u16(s.color):u8(s.width):f32(s.ox):f32(s.oy):f32(s.oz):u16(acked - 1):u8(1):u8(0)
+        W:i16(s.q[k + 1]):i16(s.q[k + 2]):i16(s.q[k + 3])
+        live:send(W:tostring())
+        s.sentAt = t
+      end
+    end
     local base = acked
     if s.sentTo and s.sentTo > acked and t - s.sentAt < RESEND then base = s.sentTo end
-    local needFinal = s.final and base >= fixed and (not s.finalAt or t - s.finalAt > RESEND)
+    local needFinal = own[cid] == s and s.final and base >= fixed and (not s.finalAt or t - s.finalAt > RESEND)
     for _ = 1, 2 do
-      if base >= fixed and not needFinal then break end
+      if own[cid] ~= s or (base >= fixed and not needFinal) then break end
       local n = math.min(pen.MAX_REC_POINTS, fixed - base)
       local last = s.final and base + n == fixed
       W:reset():u8(1):u16(cid):u16(s.color):u8(s.width):f32(s.ox):f32(s.oy):f32(s.oz):u16(base):u8(n):u8(last and 1 or 0)
@@ -649,7 +681,7 @@ hook.Add('PlayerBindPress', 'toolgun_pen', function(cmd)
 end)
 
 local session
-local sendAt, ackAt, eraseAt = 0, 0, 0
+local sendAt, ackAt, eraseAt, pruneAt = 0, 0, 0, 0
 local wasReload = false
 local tipPos -- where the tip is this frame (for the cursor)
 local lastT = lovr.timer.getTime()
@@ -681,9 +713,11 @@ hook.Add('Think', 'toolgun_pen', function()
       tool.cursorX, tool.cursorY = wheelPos(select(2, penColor()))
     end
     tool.picking = pick
-    if pick then
+    if pick then -- (no drawing meanwhile, but strokes and acks still go out below)
       if vr.enabled then
         vr.stickBlockers.toolgun_pen = true -- the right stick picks instead of turning
+        local tx, ty, tz = computeTip(false) -- the wheel floats above the tip
+        if tx then tipPos = { tx, ty, tz } end
         local x, y = lovr.headset.getAxis('hand/right', 'thumbstick')
         x, y = x or 0, y or 0
         if x * x + y * y > 0.15 * 0.15 then
@@ -693,22 +727,21 @@ hook.Add('Think', 'toolgun_pen', function()
           setColor(wheelColor(x, y))
         end
       end
-      return
-    end
-
-    local attack = input.down('+attack') and not blockedByUI()
-    if not attack then penBlocked = false end
-    local tx, ty, tz = computeTip(not cur) -- not drawing: the next stroke's surface mode follows the aim
-    if tx then tipPos = { tx, ty, tz } end
-    if attack and tx and not penBlocked then
-      if tool.erase then
-        endStroke()
-        if t - eraseAt > 0.05 then eraseAt = t sendErase(tx, ty, tz) end
-      else
-        drawStep(tx, ty, tz, dt)
-      end
     else
-      endStroke()
+      local attack = input.down('+attack') and not blockedByUI()
+      if not attack then penBlocked = false end
+      local tx, ty, tz = computeTip(not cur) -- not drawing: the next stroke's surface mode follows the aim
+      if tx then tipPos = { tx, ty, tz } end
+      if attack and tx and not penBlocked then
+        if tool.erase then
+          endStroke()
+          if t - eraseAt > 0.05 then eraseAt = t sendErase(tx, ty, tz) end
+        else
+          drawStep(tx, ty, tz, dt)
+        end
+      else
+        endStroke()
+      end
     end
   else
     tool.picking = false
@@ -717,6 +750,10 @@ hook.Add('Think', 'toolgun_pen', function()
 
   if t - sendAt >= SEND_DT then sendAt = t sendOwn(t) end
   if t - ackAt >= ACK_DT then ackAt = t sendAcks() end
+  if t - pruneAt > 5 then
+    pruneAt = t
+    for id, at in pairs(removed) do if t - at > T.REMOVED_KEEP then removed[id] = nil end end
+  end
 end)
 
 ---------------------------------------------------------------------------

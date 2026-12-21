@@ -65,15 +65,20 @@ Everything live is unreliable, and loss is repaired by acknowledgements:
   flag; the stroke is finished when the server has every point up to it. A message for a stroke the server hasn't
   seen start (its first message was lost or overtaken) gets no reply: the drawer sends again from the first point.
   Only a removed stroke or a refused one (reach, ink, not holding the pen) gets the "closed" reply. Once a stroke is
-  finished and its drawer has gone quiet about it for 10 s, the server forgets its cid (they wrap at 65535); the
-  drawer ignores a reply whose stroke id belongs to another of its strokes. An unfinished stroke whose drawer sends
-  nothing for 60 s counts as finished.
+  finished and its drawer has gone quiet about it for 10 s, the server forgets its cid (they wrap at 65535); for
+  5 minutes more a message about that cid still gets the closing reply (the drawer may have missed it in an outage).
+  The drawer ignores a reply whose stroke id belongs to another of its strokes. A drawer holding a stroke still
+  resends its last acknowledged point every 10 s, so the stroke stays open; an unfinished stroke whose drawer sends
+  nothing for 60 s counts as finished. A dead drawer's resends keep its stroke open, but its points wait until it
+  respawns. A drawer that gets no reply about a stroke for 15 s while it has points or the end outstanding keeps the
+  acknowledged points and stops sending it.
 - **Relaying**: per client the server remembers the version (points, plus one once finished) each stroke has been
   acknowledged at. Every 50 ms it sends each client what it lacks, strokes being drawn first and then the nearest,
   within `sv_pen_rate` (40 000) bytes a second; what it sent less than 0.35 s ago counts as in flight, older
   unacknowledged data goes again. Clients acknowledge what arrived 10 times a second. A joining client has
   acknowledged nothing, so it gets every stroke near it; a reconnect starts over the same way.
-- **Removal** (`pen_rm`) is reliable; clients remember removed ids, so a late data message can't bring a stroke back.
+- **Removal** (`pen_rm`) is reliable; clients remember removed ids for 30 s, so a late data message can't bring a
+  stroke back.
 
 Tested with 40% of the messages dropped both ways: drawer, server and the other client ended with the same points.
 
