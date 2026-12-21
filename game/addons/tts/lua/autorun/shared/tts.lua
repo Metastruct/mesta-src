@@ -25,8 +25,29 @@ tts.hash = hash
 
 local function shq(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 
+local isWin = package.config:sub(1, 1) == '\\'
+
+-- cmd.exe quoting: double quotes; " can't be escaped inside them and %VAR% still expands, so drop both
+local function cmdq(s) return '"' .. tostring(s):gsub('["%%\r\n]', ' ') .. '"' end
+
 -- run espeak-ng once, return the WAV bytes or nil
 local function synthesize(text, voice)
+  if isWin then
+    -- io.popen reads in text mode on Windows, which mangles binary WAV data: let espeak-ng write a file
+    -- a name of its own: two clients on one machine share the save folder (and its cache)
+    local name = string.format('tts_cache/_synth_%x.wav', math.floor(lovr.timer.getTime() * 1e6))
+    local tmp = lovr.filesystem.getSaveDirectory() .. '/' .. name
+    lovr.filesystem.createDirectory('tts_cache')
+    local vflag = (voice and voice ~= '') and ('-v ' .. cmdq(voice) .. ' ') or ''
+    local ok, h = pcall(io.popen, string.format('espeak-ng %s-w %s %s 2>nul', vflag, cmdq(tmp), cmdq(text)))
+    if not ok or not h then return nil end
+    h:read('*a')
+    h:close()
+    local data = lovr.filesystem.read(name)
+    lovr.filesystem.remove(name)
+    if not data or data:sub(1, 4) ~= 'RIFF' then return nil end
+    return data
+  end
   local ok, h = pcall(io.popen, string.format('espeak-ng -v %s --stdout %s 2>/dev/null', shq(voice or ''), shq(text)))
   if not ok or not h then return nil end
   local data = h:read('*a')
