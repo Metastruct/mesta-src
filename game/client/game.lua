@@ -593,7 +593,7 @@ function cl.update(dt)
   local st = cl.stats.snapTimes
   if #st > 2 then cl.updateRate = (#st - 1) / math.max(st[#st].t - st[1].t, 1e-3) end
 
-  if cl.state ~= 'connected' then return end
+  if cl.state ~= 'connected' then voice.idle() return end
   if cl.estTick then cl.estTick = cl.estTick + dt * cl.tickrate end
   cl.renderTick = (cl.estTick or 0) - cl.interpTicks()
 

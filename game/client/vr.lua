@@ -14,7 +14,8 @@
 -- Controller buttons (the tables HELD and PRESSED below; README.md "VR" lists them for players):
 --   right trigger   attack                     left trigger   attack2
 --   right grip      use                        left stick     walk; click: run
---   right A         jump                       right stick    turn; up/down scrolls a menu; click: flashlight
+--   right A         jump                       right stick    turn; up/down scrolls a menu; click (centered, not
+--                                              on a panel): flashlight
 --   right B         reload
 --   left upper face button (Y on Touch, B on Index), or the left menu button (WMR, Touch): main menu
 --   left lower face button (X on Touch, A on Index): mic (+voicerecord: mute / unmute, or push to talk in
@@ -74,11 +75,15 @@ local HELD = {
   { 'hand/left', 'x', '+voicerecord', true },
   { 'hand/left', 'a', '+voicerecord', true }, -- Valve Index: A and B on both hands (no X, Y or menu button)
 }
-local PRESSED = { -- one command per press
+local PRESSED = { -- one command per press; a fourth field is a check, fn(right stick x, y), that can veto it
   { 'hand/left', 'y', 'gamemenu' },
   { 'hand/left', 'menu', 'gamemenu' },
   { 'hand/left', 'b', 'gamemenu' }, -- Valve Index
-  { 'hand/right', 'thumbstick', 'flashlight' },
+  -- the right stick also snap turns and scrolls menus: a click while it is pushed over, or while the laser is on a
+  -- panel, is part of that, not the flashlight
+  { 'hand/right', 'thumbstick', 'flashlight', function(rx, ry)
+    return rx * rx + ry * ry <= 0.25 and not require('client.worldui').hovered
+  end },
 }
 vr.HELD, vr.PRESSED = HELD, PRESSED -- for tests and addons
 local was = {}
@@ -241,7 +246,7 @@ function vr.update(dt)
   for i, b in ipairs(PRESSED) do
     local down = h.isDown(b[1], b[2]) == true
     local key = 'p' .. i
-    if down and not was[key] then con.exec(b[3], 'bind') end
+    if down and not was[key] and (not b[4] or b[4](rsx, vr.stickY)) then con.exec(b[3], 'bind') end
     was[key] = down
   end
 end

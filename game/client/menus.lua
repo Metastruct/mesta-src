@@ -455,7 +455,10 @@ local function drawSettings(pass, w, h)
       end }
     elseif t == 'bool' then
       local on = v:bool()
-      ui.text(pass, on and 'on' or 'off', w - 250, ry, 24, on and 0.5 or 0.9, on and 0.9 or 0.5, 0.6, 1)
+      local lb = v.labels -- e.g. voice_mute: 'muted' (red) / 'mic on' (green), not a backwards-reading 'on'
+      local good = on ~= (lb and lb.invert or false)
+      ui.text(pass, lb and (on and lb.on or lb.off) or (on and 'on' or 'off'), w - 250, ry, 24,
+        good and 0.5 or 0.9, good and 0.9 or 0.5, 0.6, 1)
       list[#list + 1] = { x = w - 280, y = ry - 4, w = 260, h = 40, fn = function()
         setSel = i v:set(on and '0' or '1') setStatus_(v.name .. ' = ' .. (on and '0' or '1'))
       end }
@@ -622,17 +625,27 @@ if vr.enabled then worldui.open(menus.wristChat) end
 ---------------------------------------------------------------------------
 -- VR mic icon: head-locked low on the left of the view (where VRChat shows its own), drawn only in the headset
 ---------------------------------------------------------------------------
-local MIC_W = 0.045 -- meters across, 0.6 m in front of the eyes (about 4 degrees)
-menus.micIcon = worldui.new('micicon', { w = 128, h = 128, pinned = true, headsetOnly = true,
+-- the icon is 128 px, 0.045 m across 0.6 m in front of the eyes (about 4 degrees); hud.micLabel's words go to its
+-- right (a short dark strip behind them), so the panel is wider than the icon
+local MIC_PX, MIC_PANEL_PX = 128, 448
+local MIC_W = 0.045 * MIC_PANEL_PX / MIC_PX
+local MIC_SHIFT = 0.045 * (MIC_PANEL_PX / 2 - MIC_PX / 2) / MIC_PX -- panel center to icon center, meters
+menus.micIcon = worldui.new('micicon', { w = MIC_PANEL_PX, h = MIC_PX, pinned = true, headsetOnly = true,
   draw = function(pass, w, h)
-    hud.drawMicIcon(pass, w / 2, h / 2, w * 0.96)
+    hud.drawMicIcon(pass, MIC_PX / 2, h / 2, MIC_PX * 0.96)
+    local label, a = hud.micLabel(true)
+    if label then
+      local size = 40
+      ui.rect(pass, MIC_PX + 4, h / 2 - size * 0.7, ui.textWidth(label, size) + 24, size * 1.4, 0.03, 0.03, 0.05, 0.6 * a)
+      ui.text(pass, label, MIC_PX + 16, h / 2, size, 1, 1, 1, a, 'left', 'middle')
+    end
   end,
   follow = function(pose)
     if not hud.micIconVar:bool() or not hud.shouldDraw('CHudVoiceStatus') then return nil end
     local x, y, z, qx, qy, qz, qw = vr.worldPose('head')
     if not x then return nil end
     local angle, ax, ay, az = quat.pack(qx, qy, qz, qw):toangleaxis()
-    pose:identity():translate(x, y, z):rotate(angle, ax, ay, az):translate(-0.16, -0.17, -0.6)
+    pose:identity():translate(x, y, z):rotate(angle, ax, ay, az):translate(-0.16 + MIC_SHIFT, -0.17, -0.6)
     return MIC_W
   end })
 if vr.enabled then worldui.open(menus.micIcon) end

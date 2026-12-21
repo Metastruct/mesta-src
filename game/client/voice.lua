@@ -6,13 +6,14 @@
 -- an Opus sender is simply silent for a mu-law-only receiver.
 -- The mic switch (voice_mode, archived; the settings panel and the main menu's "Mic mode" button cycle it):
 --   toggle (default)  K (+voicerecord) or the VR mic button turns the mic on and off; the game starts muted
---   ptt               push to talk: transmits while K / the VR mic button is held
+--   ptt               push to talk: transmits while K / the VR mic button is held (a press unmutes, if muted)
 --   open              always on; K / the mic button still mutes and unmutes
 -- voice_mute is the switch itself (not saved; `toggle voice_mute`, the main menu's Mic button); changing
 -- voice_mode sets it (toggle: muted, ptt/open: on). voice_threshold (noise gate) applies in every mode.
 -- voice_openmic is the old name of open mode: 1 sets voice_mode open, 0 (while open) sets toggle, so an old
--- config.cfg carries over. voice.status() and voice.speaking feed the mic icon (client/hud.lua drawMicIcon,
--- and in VR a small panel low in the view: client/menus.lua). A short beep plays on mute / unmute.
+-- config.cfg carries over. voice.status() and voice.speaking feed the mic icon (client/hud.lua drawMicIcon, and in
+-- VR a small panel low in the view: client/menus.lua); while not connected nothing is sent and the icon is never
+-- 'live' (voice.idle). A short beep plays on mute / unmute.
 -- voice_loopback 1 plays your own mic back.
 --
 -- Wire tagging (no proto.VERSION change: the message bytes are unchanged, only seq's meaning):
@@ -36,25 +37,27 @@ local gate = con.var({ name = 'voice_threshold', default = 0, flags = { archive 
 local voiceSpatial = con.var({ name = 'voice_spatial', default = 1, flags = { archive = true }, help = 'Positional voice' })
 local MODES = { toggle = true, ptt = true, open = true }
 local modeVar, mute
+-- a convar value as Var:bool reads it, for onchange (which gets the raw strings)
+local function truthy(s) return s ~= '0' and s ~= '' and s ~= 'false' end
 modeVar = con.var({ name = 'voice_mode', default = 'toggle', choices = { 'toggle', 'ptt', 'open' }, flags = { archive = true },
   help = 'toggle: K turns mic on/off; ptt: hold K to talk; open: always on',
   onchange = function(_, new)
     -- at runtime the switch follows the mode, so switching to toggle never leaves you live by surprise
     if voice.ready and MODES[new] then mute:set(new == 'toggle' and '1' or '0') end
   end })
-mute = con.var({ name = 'voice_mute', default = 1,
+mute = con.var({ name = 'voice_mute', default = 1, labels = { on = 'muted', off = 'mic on', invert = true },
   help = 'Mic muted (1) or on (0); K toggles it in voice_mode toggle and open. Not saved: set from voice_mode at start',
   onchange = function(_, new, old)
     if not voice.ready then voice.muteSetEarly = true return end -- command line / autoexec: keep it
-    local muted = new ~= '0' and new ~= ''
-    if muted == (old ~= '0' and old ~= '') then return end
+    local muted = truthy(new)
+    if muted == truthy(old) then return end
     voice.toggledAt = lovr.timer.getTime()
     require('client.sounds').play(muted and 'mic_off' or 'mic_on', nil, nil, nil, 0.5)
   end })
 con.var({ name = 'voice_openmic', default = 0,
   help = 'Old name of voice_mode open: 1 sets voice_mode open, 0 sets it back to toggle',
   onchange = function(_, new)
-    if new ~= '0' and new ~= '' then modeVar:set('open') elseif modeVar.value == 'open' then modeVar:set('toggle') end
+    if truthy(new) then modeVar:set('open') elseif modeVar.value == 'open' then modeVar:set('toggle') end
   end })
 -- the speaking light of the mic icon: transmitting and louder than this (or the noise gate, if that is higher)
 local VAD_LEVEL = 0.03
@@ -78,15 +81,18 @@ function voice.setMuted(m) mute:set(m and '1' or '0') end
 -- nothing is sent: push to talk not held, or under the noise gate) or 'live' (sending)
 function voice.status()
   if not voice.captureStream then return 'nomic' end
+  if not voice.connected then return voice.isMuted() and 'muted' or 'idle' end
   if not enable:bool() then return 'off' end
   if mute:bool() then return 'muted' end
   return voice.transmitting and 'live' or 'idle'
 end
 
--- K / the VR mic button: toggles mute, or in ptt mode is only held (client/game.lua passes input.down to update)
+-- K / the VR mic button: toggles mute, or in ptt mode is held (client/game.lua passes input.down to update). In ptt
+-- a press also unmutes (the main menu's Mic button can mute in any mode), so holding K always talks.
 con.cmd('+voicerecord', function()
-  if voice.mode() ~= 'ptt' then mute:set(mute:bool() and '0' or '1') end
-end, 'Mic button (K): toggles mute (voice_mode toggle / open) or talks while held (ptt)')
+  if voice.mode() ~= 'ptt' then mute:set(mute:bool() and '0' or '1')
+  elseif mute:bool() then mute:set('0') end
+end, 'Mic button (K): toggles mute (voice_mode toggle / open) or talks while held (ptt; unmutes if muted)')
 con.cmd('-voicerecord', function() end)
 voice.speakers = {}  -- id -> { stream, source, channels, decoder, level, lastTime }
 voice.seq = 0
@@ -280,8 +286,21 @@ function voice.updatePositions(getPos)
   end
 end
 
+-- not connected (client/game.lua calls this every frame then): nothing is sent, so the icon must not show 'live'
+-- or a voice level from before the disconnect. The mic keeps being drained, so a reconnect doesn't send old audio.
+function voice.idle()
+  voice.connected = false
+  voice.transmitting, voice.speaking, voice.level = false, false, 0
+  pcmCount = 0
+  if voice.captureStream then
+    local avail = voice.captureStream:getReadCapacity()
+    if avail > 0 then voice.captureStream:read(math.min(avail, RATE), captureBlob) end
+  end
+end
+
 -- reads the mic and sends what should go out; held: the mic button (K) is down (push to talk in ptt mode)
 function voice.update(dt, held, sendFn)
+  voice.connected = true
   if not voice.captureStream then return end
   local ch = voice.channels -- 1 mono, 2 stereo
   local avail = voice.captureStream:getReadCapacity()

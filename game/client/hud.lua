@@ -299,12 +299,22 @@ function hud.drawMicIcon(pass, cx, cy, s)
   end
 end
 
--- one word under the mic icon for a moment after the switch changes, and while push to talk waits for K
-function hud.micLabel()
+-- a word or two beside the mic icon: for a moment after the switch changes, and while push to talk waits for its
+-- button ('hold K', the key bound to +voicerecord; inVR: 'hold mic button', the VR panel in client/menus.lua).
+-- Returns the text and its alpha, or nil.
+function hud.micLabel(inVR)
   local st = voice.status()
   local since = voice.toggledAt and lovr.timer.getTime() - voice.toggledAt or 1e9
   if since < 1.5 then return st == 'muted' and 'muted' or 'mic on', math.min(1, (1.5 - since) / 0.4) end
   if st == 'nomic' then return 'no mic', 0.7 end
+  if st == 'idle' and voice.connected and voice.mode() == 'ptt' then
+    if inVR then return 'hold mic button', 0.7 end
+    local key = input.binds.k == '+voicerecord' and 'k' or nil
+    if not key then
+      for k, c in pairs(input.binds) do if c == '+voicerecord' then key = k break end end
+    end
+    return key and ('hold ' .. key:upper()) or 'push to talk: bind +voicerecord', 0.7
+  end
 end
 
 local function drawMic(pass, w, h)
