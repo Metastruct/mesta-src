@@ -1,0 +1,426 @@
+-- Tool Gun "3D Pen": line drawing in the air and on surfaces, like the VRChat pens or the SteamVR Home marker.
+-- This file: the shared wire format and the server (which owns every stroke). The client half (drawing input, the
+-- color wheel, the stroke meshes) is autorun/client/toolgun_pen.lua. README.md in this addon describes the format,
+-- the sync and the limits.
+--
+-- The server owns all strokes and relays them; clients never talk to each other. Live data goes over pen_live, an
+-- unreliable channel (lib/rtcchannel.lua: a WebRTC data channel when both ends have selenite, else unreliable net
+-- messages). Loss is repaired by acknowledgements: the drawer resends points until the server acks them, the server
+-- resends stroke data until each client acks what it has.
+--   pen_live, client -> server
+--     1 points: u16 cid, u16 rgb565, u8 width_mm, f32 ox oy oz, u16 start, u8 n, u8 flags (1 = last), n x i16 xyz mm
+--     2 ack:    u8 n, n x (u32 stroke id, u16 version)          version = points + (1 if the stroke is finished)
+--   pen_live, server -> client
+--     1 data:   records until the end: u32 id, u16 owner, u16 rgb565, u8 width_mm, f32 ox oy oz, u16 points,
+--               u8 flags (1 = finished), u16 start, u8 n, n x i16 xyz mm
+--     2 drawn:  u16 cid, u32 stroke id (0 = refused), u16 points accepted, u8 flags (1 = closed: stop sending)
+--   pen_rm (reliable, server -> clients): u16 n, n x u32 stroke ids that are gone
+--   pen_cmd (reliable, client -> server): u8 op: 1 erase (f32 x y z), 2 clear my drawings
+-- Server hooks: PlayerCleanup(target, by) removes the target's drawings (aowl's !cleanup runs it), PenIsAdmin(p) ->
+-- true lets p erase anyone's strokes (so does p.admin = true).
+-- Convars: sv_pen_radius (20 m: strokes farther away from a player aren't sent to them), sv_pen_rate (bytes a second
+-- of stroke data per client), sv_pen_maxbytes (all drawings on the server), sv_pen_maxpoints (per player).
+local proto = require 'shared.proto'
+local buf = require 'lib.buf'
+local rtcchannel = require 'lib.rtcchannel'
+
+local toolgun = weapons.byName.toolgun
+local pen = {
+  Q = 0.001,              -- position quantum: 1 mm, i16 offsets from the stroke origin (+-32.7 m)
+  MAX_STROKE_POINTS = 4000,
+  MAX_OFFSET = 30,        -- metres from the origin before the client starts a continuation stroke
+  MAX_REC_POINTS = 150,   -- points in one record (a record fits one datagram)
+  HEADER_BYTES = 24,      -- what a stroke costs besides its points (the limits count 6 bytes a point on top)
+  ERASE_RADIUS = 0.05,
+  WIDTHS = { 3, 6, 10, 16, 25, 40 }, -- millimetres (u8 on the wire, 1..255)
+  REACH = 12,             -- metres from the drawer's eye a point may be (desktop surfaces up to 6 m, slack for lag)
+}
+toolgun.pen = pen
+
+function pen.rgb565(r, g, b)
+  local function c(v, m) return math.max(0, math.min(m, math.floor(v * m + 0.5))) end
+  return c(r, 31) * 2048 + c(g, 63) * 32 + c(b, 31)
+end
+
+function pen.from565(v)
+  return math.floor(v / 2048) % 32 / 31, math.floor(v / 32) % 64 / 63, v % 32 / 31
+end
+
+function pen.bytes(count) return pen.HEADER_BYTES + 6 * count end
+
+if not SERVER then return end
+
+---------------------------------------------------------------------------
+-- server
+---------------------------------------------------------------------------
+local pm = require 'shared.pmove'
+local live = rtcchannel.channel('pen_live')
+util.AddNetworkString('pen_rm')
+util.AddNetworkString('pen_cmd')
+
+local radiusVar = con.var({ name = 'sv_pen_radius', default = 20, min = 1, max = 1000,
+  help = '3D pen: strokes within this many metres of a player are streamed to them' })
+local rateVar = con.var({ name = 'sv_pen_rate', default = 40000, min = 2000, max = 1000000,
+  help = '3D pen: bytes a second of stroke data per client' })
+local maxBytesVar = con.var({ name = 'sv_pen_maxbytes', default = 1000000, min = 10000, max = 100000000,
+  help = '3D pen: all drawings on the server; past this the oldest strokes are removed' })
+local maxPointsVar = con.var({ name = 'sv_pen_maxpoints', default = 30000, min = 100, max = 1000000,
+  help = '3D pen: points per player; past this their new strokes are refused' })
+
+local strokes = {}     -- id -> stroke
+local list = {}        -- strokes, oldest first
+local nextId = 1
+pen.strokes, pen.list = strokes, list
+pen.totalBytes = 0
+local SYNC_DT = 0.05   -- how often each client's stream is topped up
+local RESEND = 0.35    -- seconds before unacknowledged data is sent again
+local POINT_RATE = 300 -- points a second a drawer may add (a burst of as many)
+
+local W = buf.writer(2048)
+local GONE = { removed = true, done = true } -- a drawer's cid whose stroke was removed
+
+local function now() return SV.time or lovr.timer.getTime() end
+
+local function penOf(p)
+  local st = p.pen
+  if not st then
+    st = { cids = {}, points = 0, bucket = POINT_RATE, bucketAt = now(), have = {}, sentTo = {}, sentAt = {},
+      noticeAt = -1e9 }
+    p.pen = st
+  end
+  return st
+end
+
+local function isAdmin(p)
+  return p.admin == true or hook.Run('PenIsAdmin', p) == true
+end
+pen.isAdmin = isAdmin
+
+local function eyeOf(p)
+  local s = p.state
+  if not s then return nil end
+  return s.x, s.y + pm.eye(s), s.z
+end
+
+local function notice(p, text)
+  local st = penOf(p)
+  if now() - st.noticeAt < 3 then return end
+  st.noticeAt = now()
+  SV.notify(p, text, 'error')
+end
+
+-- remove strokes: everyone forgets them (pen_rm, reliable). Returns how many went.
+local function removeStrokes(gone)
+  local ids = {}
+  for _, s in ipairs(gone) do
+    if not s.removed and strokes[s.id] then
+      s.removed = true
+      strokes[s.id] = nil
+      pen.totalBytes = pen.totalBytes - s.bytes
+      local st = s.owner.pen
+      if st then
+        st.points = st.points - s.count
+        if st.cids[s.cid] == s then st.cids[s.cid] = GONE end -- drop the points; a late resend is still refused
+      end
+      ids[#ids + 1] = s.id
+    end
+  end
+  if #ids == 0 then return 0 end
+  local keep = {}
+  for _, s in ipairs(list) do if not s.removed then keep[#keep + 1] = s end end
+  for i = 1, math.max(#list, #keep) do list[i] = keep[i] end
+  for _, p in pairs(SV.players) do
+    local st = p.pen
+    if st then
+      for _, id in ipairs(ids) do st.have[id], st.sentTo[id], st.sentAt[id] = nil, nil, nil end
+    end
+  end
+  for i = 1, #ids, 8000 do
+    net.Start('pen_rm')
+    local n = math.min(8000, #ids - i + 1)
+    net.WriteUInt(n, 16)
+    for k = i, i + n - 1 do net.WriteUInt(ids[k], 32) end
+    net.Broadcast()
+  end
+  return #ids
+end
+pen.remove = removeStrokes
+
+function pen.removeOwnedBy(p)
+  local gone = {}
+  for _, s in ipairs(list) do if s.owner == p then gone[#gone + 1] = s end end
+  return removeStrokes(gone)
+end
+
+-- the whole server holds at most sv_pen_maxbytes: the oldest strokes go first (never the one being added to)
+local function enforceTotal(keepStroke)
+  local max = maxBytesVar:int()
+  if pen.totalBytes <= max then return end
+  local gone, total = {}, pen.totalBytes
+  for _, s in ipairs(list) do
+    if total <= max then break end
+    if s ~= keepStroke then gone[#gone + 1] = s total = total - s.bytes end
+  end
+  local n = removeStrokes(gone)
+  if n > 0 then con.printf('pen: drawing space full, removed the %d oldest stroke(s)', n) end
+end
+
+local function sendDrawn(p, cid, s, flags)
+  W:reset():u8(2):u16(cid):u32(s and s.id or 0):u16(s and s.count or 0):u8(flags)
+  live:send(W:tostring(), p)
+end
+
+local function grow(s, x, y, z)
+  local b = s.bbox
+  if x < b[1] then b[1] = x end if y < b[2] then b[2] = y end if z < b[3] then b[3] = z end
+  if x > b[4] then b[4] = x end if y > b[5] then b[5] = y end if z > b[6] then b[6] = z end
+end
+
+-- a drawer's points (pen_live type 1)
+local function onPoints(p, r)
+  local cid, color, width = r:u16(), r:u16(), r:u8()
+  local ox, oy, oz = r:f32(), r:f32(), r:f32()
+  local start, n, flags = r:u16(), r:u8(), r:u8()
+  if r:remaining() < n * 6 then return end
+  if p.state.dead then return end
+  local st = penOf(p)
+  local s = st.cids[cid]
+  if s and s.removed then sendDrawn(p, cid, s, 1) return end
+  if not s then
+    if start ~= 0 then sendDrawn(p, cid, nil, 1) return end -- a stroke the server never saw start (or forgot)
+    local ex, ey, ez = eyeOf(p)
+    if ox ~= ox or oy ~= oy or oz ~= oz or not ex
+      or (ox - ex) ^ 2 + (oy - ey) ^ 2 + (oz - ez) ^ 2 > pen.REACH * pen.REACH then
+      sendDrawn(p, cid, nil, 1)
+      return
+    end
+    if st.points >= maxPointsVar:int() then
+      notice(p, ('Pen: out of ink (%d points). Undo or erase some strokes.'):format(maxPointsVar:int()))
+      sendDrawn(p, cid, nil, 1)
+      return
+    end
+    s = { id = nextId, owner = p, ownerId = p.id, color = color, width = math.max(1, width), ox = ox, oy = oy, oz = oz,
+      pts = {}, count = 0, done = false, version = 0, bbox = { ox, oy, oz, ox, oy, oz }, bytes = pen.bytes(0),
+      isPenStroke = true, printName = 'Pen stroke', cid = cid }
+    s.undoRemove = function(x) removeStrokes({ x }) end
+    nextId = nextId + 1
+    strokes[s.id], list[#list + 1] = s, s
+    pen.totalBytes = pen.totalBytes + s.bytes
+    st.cids[cid] = s
+    local t = toolgun.toolOf and toolgun.toolOf(p)
+    if t then
+      t.undo[#t.undo + 1] = s
+      if #t.undo > 50 then table.remove(t.undo, 1) end
+    end
+  end
+  if s.done then sendDrawn(p, cid, s, 1) return end
+  -- the rate bucket refills POINT_RATE a second
+  local t = now()
+  st.bucket = math.min(POINT_RATE, st.bucket + (t - st.bucketAt) * POINT_RATE)
+  st.bucketAt = t
+  local ex, ey, ez = eyeOf(p)
+  local reach2 = pen.REACH * pen.REACH
+  local maxPts = maxPointsVar:int()
+  local closed = false
+  for i = 0, n - 1 do
+    local qx, qy, qz = r:i16(), r:i16(), r:i16()
+    if start + i == s.count then -- only the next point in order (older ones are resends)
+      local x, y, z = s.ox + qx * pen.Q, s.oy + qy * pen.Q, s.oz + qz * pen.Q
+      if s.count >= pen.MAX_STROKE_POINTS or (x - ex) ^ 2 + (y - ey) ^ 2 + (z - ez) ^ 2 > reach2 then
+        closed = true
+        break
+      end
+      if st.points >= maxPts then
+        notice(p, ('Pen: out of ink (%d points). Undo or erase some strokes.'):format(maxPts))
+        closed = true
+        break
+      end
+      if st.bucket < 1 then break end -- too fast: the client sends these again
+      st.bucket = st.bucket - 1
+      local k = s.count * 3
+      s.pts[k + 1], s.pts[k + 2], s.pts[k + 3] = qx, qy, qz
+      s.count = s.count + 1
+      st.points = st.points + 1
+      grow(s, x, y, z)
+    end
+  end
+  local added = s.count * 6 + pen.HEADER_BYTES - s.bytes
+  s.bytes = s.bytes + added
+  pen.totalBytes = pen.totalBytes + added
+  if closed or (flags % 2 == 1 and start + n == s.count) then s.done = true end
+  s.version = s.count + (s.done and 1 or 0)
+  st.have[s.id] = s.version -- the drawer has its own points
+  if s.done and s.count == 0 then
+    removeStrokes({ s })
+    sendDrawn(p, cid, nil, 1)
+    return
+  end
+  sendDrawn(p, cid, s, s.done and 1 or 0)
+  enforceTotal(s)
+end
+
+local function onAck(p, r)
+  local st = penOf(p)
+  local n = r:u8()
+  for _ = 1, n do
+    if r:remaining() < 6 then return end
+    local id, v = r:u32(), r:u16()
+    local s = strokes[id]
+    if s then st.have[id] = math.max(st.have[id] or 0, math.min(v, s.version)) end
+  end
+end
+
+live:receive(function(data, p)
+  if not p or not p.state or #data < 1 then return end
+  local r = buf.reader(data)
+  local kind = r:u8()
+  local ok, err = pcall(kind == 1 and onPoints or kind == 2 and onAck or function() end, p, r)
+  if not ok and not tostring(err):find('underrun') then print('pen: ' .. tostring(err)) end
+end)
+
+---------------------------------------------------------------------------
+-- streaming strokes to clients: whatever a client hasn't acknowledged, nearest first, within sv_pen_radius
+---------------------------------------------------------------------------
+local function bboxDist2(b, x, y, z)
+  local dx = x < b[1] and b[1] - x or (x > b[4] and x - b[4] or 0)
+  local dy = y < b[2] and b[2] - y or (y > b[5] and y - b[5] or 0)
+  local dz = z < b[3] and b[3] - z or (z > b[6] and z - b[6] or 0)
+  return dx * dx + dy * dy + dz * dz
+end
+pen.bboxDist2 = bboxDist2
+
+local function syncPlayer(p, t)
+  local st = penOf(p)
+  local x, y, z = eyeOf(p)
+  if not x then return end
+  local r2 = radiusVar:num() ^ 2
+  local budget = rateVar:num() * SYNC_DT
+  local want = {}
+  for _, s in ipairs(list) do
+    local have = st.have[s.id] or 0
+    if have < s.version and bboxDist2(s.bbox, x, y, z) <= r2 then
+      -- what went out less than RESEND ago is in flight: continue after it; older, unacknowledged data goes again
+      local base, sent = have, st.sentTo[s.id]
+      if sent and sent > have and t - st.sentAt[s.id] < RESEND then base = sent end
+      if base < s.version then want[#want + 1] = { s, math.min(base, s.count), bboxDist2(s.bbox, x, y, z) } end
+    end
+  end
+  if #want == 0 then return end
+  -- strokes being drawn first (live), then the nearest
+  table.sort(want, function(a, b)
+    if (a[1].done and 1 or 0) ~= (b[1].done and 1 or 0) then return not a[1].done end
+    return a[3] < b[3]
+  end)
+  W:reset():u8(1)
+  local function flush()
+    if W.len > 1 then
+      live:send(W:tostring(), p)
+      budget = budget - W.len
+    end
+    W:reset():u8(1)
+  end
+  for _, w in ipairs(want) do
+    if budget <= 0 then break end
+    local s, from = w[1], w[2]
+    repeat
+      local n = math.min(pen.MAX_REC_POINTS, s.count - from)
+      if W.len + 27 + n * 6 > rtcchannel.MAX_SIZE then flush() end
+      if budget <= 0 then break end
+      W:u32(s.id):u16(s.ownerId):u16(s.color):u8(s.width):f32(s.ox):f32(s.oy):f32(s.oz)
+      W:u16(s.count):u8(s.done and 1 or 0):u16(from):u8(n)
+      local pts = s.pts
+      for i = from * 3 + 1, (from + n) * 3 do W:i16(pts[i]) end
+      from = from + n
+      st.sentTo[s.id] = from + ((s.done and from == s.count) and 1 or 0) -- a version, like the acks
+      st.sentAt[s.id] = t
+    until from >= s.count
+  end
+  flush()
+end
+
+local acc = 0
+hook.Add('Tick', 'toolgun_pen', function(dt)
+  acc = acc + dt
+  if acc < SYNC_DT then return end
+  acc = 0
+  if #list == 0 then return end
+  local t = now()
+  for _, p in pairs(SV.players) do
+    if p.ready and not p.bot then syncPlayer(p, t) end
+  end
+end)
+
+---------------------------------------------------------------------------
+-- erase, clear, cleanup, players leaving
+---------------------------------------------------------------------------
+-- distance from point (x, y, z) to the segment a-b, squared
+local function segDist2(x, y, z, ax, ay, az, bx, by, bz)
+  local dx, dy, dz = bx - ax, by - ay, bz - az
+  local l2 = dx * dx + dy * dy + dz * dz
+  local t = l2 > 0 and math.max(0, math.min(1, ((x - ax) * dx + (y - ay) * dy + (z - az) * dz) / l2)) or 0
+  local px, py, pz = ax + dx * t - x, ay + dy * t - y, az + dz * t - z
+  return px * px + py * py + pz * pz
+end
+
+-- the strokes p may erase that pass within radius of (x, y, z)
+function pen.touching(p, x, y, z, radius)
+  local out = {}
+  local admin = isAdmin(p)
+  for _, s in ipairs(list) do
+    if (s.owner == p or admin) and s.count > 0 then
+      local r = radius + s.width * 0.0005
+      if bboxDist2(s.bbox, x, y, z) <= r * r then
+        local pts, Q, ox, oy, oz = s.pts, pen.Q, s.ox, s.oy, s.oz
+        local ax, ay, az = ox + pts[1] * Q, oy + pts[2] * Q, oz + pts[3] * Q
+        local hit = (ax - x) ^ 2 + (ay - y) ^ 2 + (az - z) ^ 2 <= r * r
+        for i = 2, s.count do
+          if hit then break end
+          local k = (i - 1) * 3
+          local bx, by, bz = ox + pts[k + 1] * Q, oy + pts[k + 2] * Q, oz + pts[k + 3] * Q
+          hit = segDist2(x, y, z, ax, ay, az, bx, by, bz) <= r * r
+          ax, ay, az = bx, by, bz
+        end
+        if hit then out[#out + 1] = s end
+      end
+    end
+  end
+  return out
+end
+
+net.Receive('pen_cmd', function(len, p)
+  local op = net.ReadUInt(8)
+  local st = penOf(p)
+  if op == 1 then
+    local x, y, z = net.ReadFloat(), net.ReadFloat(), net.ReadFloat()
+    local t = now()
+    if t - (st.eraseAt or 0) < 0.04 then return end -- at most 25 a second
+    st.eraseAt = t
+    local ex, ey, ez = eyeOf(p)
+    if not ex or x ~= x or y ~= y or z ~= z or (x - ex) ^ 2 + (y - ey) ^ 2 + (z - ez) ^ 2 > pen.REACH * pen.REACH then return end
+    local n = removeStrokes(pen.touching(p, x, y, z, pen.ERASE_RADIUS))
+    if n > 0 then SV.notify(p, n == 1 and 'Erased a stroke' or ('Erased %d strokes'):format(n), 'cleanup') end
+  elseif op == 2 then
+    local n = pen.removeOwnedBy(p)
+    SV.notify(p, n > 0 and ('Cleared your %d stroke(s)'):format(n) or 'You have no drawings', n > 0 and 'cleanup' or 'error')
+  end
+end)
+
+-- drawings go with their owner's props: !cleanup (aowl) and leaving the server
+hook.Add('PlayerCleanup', 'toolgun_pen', function(target) pen.removeOwnedBy(target) end)
+hook.Add('PlayerDisconnected', 'toolgun_pen', function(p) pen.removeOwnedBy(p) end)
+
+con.cmd('pen_status', function()
+  local owners = {}
+  for _, s in ipairs(list) do owners[s.owner] = (owners[s.owner] or 0) + 1 end
+  con.printf('pen: %d stroke(s), %d of %d bytes', #list, pen.totalBytes, maxBytesVar:int())
+  for o, n in pairs(owners) do
+    con.printf('  %-20s %d stroke(s), %d point(s)', tostring(o.name), n, o.pen and o.pen.points or 0)
+  end
+end, 'List the 3D pen drawings on the server')
+
+con.cmd('pen_clearall', function()
+  local all = {}
+  for i, s in ipairs(list) do all[i] = s end
+  local n = removeStrokes(all)
+  con.printf('pen: removed %d stroke(s)', n)
+end, 'Remove every 3D pen drawing')

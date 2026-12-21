@@ -10,6 +10,8 @@ Unknown commands are left alone, so `... hello` is just chat.
 - Names with a comma: write it as `\,`; a backslash as `\\` (`!goto bob\, jr`). `aowl.split(args)` splits on
   unescaped commas for other commands.
 - `!bring <name>`: bring that player to where you aim (3 m in front of you if you aim at the sky or at them).
+- `!cleanup [name]`: remove that player's props and 3D pen drawings (your own without a name). Addons remove what
+  else a player owns in the server hook `PlayerCleanup(target, by)`.
 
 A name can be a player id, the exact name, or the start or any part of a name; case doesn't matter.
 

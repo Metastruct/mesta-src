@@ -3,6 +3,8 @@
 --   !goto <name>   teleport behind that player
 --   !goto x,y,z    teleport to those coordinates (meters; cl_showpos shows yours)
 --   !bring <name>  bring that player to where you aim
+--   !cleanup [name] remove that player's props and drawings (yours without a name); addons remove their own things
+--                  in the hook PlayerCleanup(target, by)
 -- Names: an id, the exact name, or the start or any part of a name (case doesn't matter). A comma in a name is
 -- written \, and a backslash \\ (commas separate arguments: aowl.split).
 -- Addons add commands with aowl.AddCommand(name or { names }, function(p, argString, args) ... end, help).
@@ -124,6 +126,21 @@ aowl.AddCommand('bring', function(p, q)
   teleport(t, x, (gy or y) + 0.05, z)
   SV.chatAll(0, p.name .. ' brought ' .. (t == p and 'themself' or t.name))
 end, 'bring <name>: bring that player to where you aim')
+
+aowl.AddCommand('cleanup', function(p, q)
+  local t = p
+  if q ~= '' then
+    t = player.Find(nameArg(q))
+    if not t then return false, 'No player matches "' .. nameArg(q) .. '"' end
+  end
+  local n = 0
+  for i = #SV.props, 1, -1 do
+    local pr = SV.props[i]
+    if pr and pr.owner == t then SV.removeProp(pr) n = n + 1 end
+  end
+  hook.Run('PlayerCleanup', t, p) -- the 3D pen's drawings and anything else an addon owns
+  SV.chatAll(0, ('%s cleaned up %s (%d prop(s))'):format(p.name, t == p and 'their things' or (t.name .. "'s things"), n))
+end, 'cleanup [name]: remove that player\'s props and drawings (yours without a name)')
 
 -- "!cmd args", "/cmd args" or ".cmd args"; unknown commands are left alone (".. hello" is just chat)
 hook.Add('PlayerSay', 'aowl', function(p, text)

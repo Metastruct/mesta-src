@@ -24,6 +24,7 @@ local vr = {
   turn = 0,           -- snap turn total (radians): the tracking space's yaw in the world
   headYaw = 0, headPitch = 0,
   move = { forward = 0, side = 0 },
+  stickBlockers = {}, -- name -> true: something else uses the right stick this frame (no turning)
 }
 
 local origin = lovr.math.newMat4()  -- tracking space -> world
@@ -207,7 +208,9 @@ function vr.update(dt)
   local rsx, rsy = h.getAxis('hand/right', 'thumbstick')
   rsx = rsx or 0
   vr.stickY = rsy or 0
-  if not snapTurn:bool() then
+  if next(vr.stickBlockers) then
+    snapArmed = false -- picking with the stick: no turn until it is back in the middle
+  elseif not snapTurn:bool() then
     if math.abs(rsx) > DEADZONE then vr.turn = vr.turn - math.rad(turnSpeed:num()) * rsx * dt end
   elseif snapArmed and math.abs(rsx) > 0.6 then
     vr.turn = vr.turn - SNAP * (rsx > 0 and 1 or -1)

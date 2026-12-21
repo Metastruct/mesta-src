@@ -9,7 +9,7 @@ testing and the public test server.
 |---|---|
 | `engine/lovr` | Our LÖVR fork (branch `mesta`: upstream `dev` plus our engine commits), a git submodule. |
 | `game/` | The LÖVR project: `main.lua` / `conf.lua` dispatch to the server, client or tests. |
-| `game/lib/` | Realm-agnostic libraries: `buf` (FFI byte buffers), `hook`, `timer` (GMod-style), `addons` (loader), `json`, `credits`, `log`, `socket`. |
+| `game/lib/` | Realm-agnostic libraries: `buf` (FFI byte buffers), `hook`, `timer` (GMod-style), `addons` (loader), `json`, `credits`, `log`, `socket`, `selenite` (optional native network runtime), `rtcchannel` (unreliable live data over WebRTC or the net library). |
 | `.github/workflows/` | CI: builds, tests and the nightly downloads. |
 | `game/shared/` | Code that runs on both sides: protocol, player movement, level loading, convars, weapons registry. |
 | `game/server/` | Dedicated server: authoritative simulation, snapshots, lag compensation, voice relay, prop carrying (`grab.lua`), REPL, status page and web console (`http.lua`, `web/`). |
@@ -42,7 +42,8 @@ tools/run_server.sh +hostname "mesta" +sv_port 27016
 Optional: `tools/build_selenite.sh` (Linux) and `tools/build_selenite_win.ps1` (Windows, `selenite.dll` next to
 `mesta.exe`, dependencies from vcpkg: see the script's header) build the selenite async network runtime. With it,
 fastdl and photo fetches are async (no blocking threads), and WebRTC data channels (`selenite.rtc`) are available
-where it was built with libdatachannel; without it the game falls back to the blocking http-plugin paths. The source
+where it was built with libdatachannel (`lib/rtcchannel.lua` uses them for live data, the 3D pen's strokes); without
+it the game falls back to the blocking http-plugin paths and rtcchannel to unreliable net messages. The source
 is a dependency cloned outside the repo (`~/selenite-src` on Linux, `build-natives/selenite` on Windows); see
 docs/THIRD_PARTY.md.
 
@@ -106,7 +107,8 @@ GMod-style libraries:
   `PlayerInitialSpawn`, `PlayerSpawn`, `PlayerDeath`, `PlayerHurt(victim, attacker, amount, health)`, `PlayerSay`,
   `PlayerDisconnected`, `PlayerPickup(p, prop, mode)`, `PlayerDrop(p, prop, thrown)`, `PlayerNoClip(p, desired)`,
   `PlayerSwitchFlashlight(p, enabled)`, `CanTool(p, trace, mode)` (return false to refuse, like GMod), `Tick`,
-  `PropSpawned(prop, entry, p)`, `PropRemoved(prop)`, `PropsSpawned()` (the map's props were (re)spawned) (server);
+  `PropSpawned(prop, entry, p)`, `PropRemoved(prop)`, `PropsSpawned()` (the map's props were (re)spawned),
+  `PlayerCleanup(target, by)` (aowl's `!cleanup`: remove what else the target owns) (server);
   `DrawProp(pass, prop, x, y, z, q)` draws props whose `customDraw` is set, `DrawShadowCasters(pass)` (client).
   `view.drawWorld(pass, clip, mirrored)` (`client/view.lua`) draws the world again into another pass (the mirror).
 - Players are GMod-style objects on the server (`FindMetaTable('Player')`): `ply:Nick()`, `ply:UserID()`, `ply:IsBot()`,
