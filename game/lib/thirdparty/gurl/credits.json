@@ -1,0 +1,13 @@
+{
+  "title": "gurl URL allowlist (url_whitelist.lua)",
+  "author": "Metastruct and contributors (the list is also maintained in StarfallEx)",
+  "author_url": "https://github.com/Metastruct",
+  "license": "Unlicense",
+  "license_url": "LICENSE",
+  "source_url": "https://github.com/Metastruct/gurl",
+  "download_url": "https://github.com/Metastruct/gurl/blob/5580ecb/lua/gurl/url_whitelist.lua",
+  "modifications": "Vendored at commit 5580ecb without the GMod-only AddCSLuaFile() line. game/lib/gurl.lua is a port of the same repository's lua/gurl/gurl.lua (check_url, make_downloadable) to mesta; its header lists the changes.",
+  "files": [
+    "url_whitelist.lua"
+  ]
+}

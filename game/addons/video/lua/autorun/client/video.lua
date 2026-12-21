@@ -13,6 +13,9 @@
 -- video.play/stop and the `video` console/chat command remain the single local video in front of
 -- your eyes. video.seek(rec, t) restarts the pipe from t seconds (-ss input seeking); video.probe
 -- asks ffprobe (on a thread) for a stream's duration, for progress bars.
+-- opts.restricted (video.create, video.probe's third argument): a link someone else pasted. ffmpeg then gets
+-- video.RESTRICT_ARGS: only http(s) and single-file containers, so an HLS/DASH playlist or a concat list on an
+-- allowed host cannot make every viewer fetch segments from another host (client/urls.lua).
 --
 -- Commands: video <src|off>  (console), !video <src> (chat, local only - it does not go to the server).
 -- convars: cl_video_width (world width in meters), cl_video_w/h (decode resolution), cl_video_fps,
@@ -94,14 +97,20 @@ end
 
 local DEFAULT_SRC = 'https://archive.org/download/BigBuckBunny/big_buck_bunny_480p_h264.mov'
 
+-- input options for restricted sources: no hls, dash, concat (they fetch more URLs), no file/data/pipe protocols
+video.RESTRICT_ARGS = '-protocol_whitelist http,https,tcp,tls '
+  .. '-format_whitelist mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,ogg,mp3,wav,flac,avi,flv,mpegts '
+local function inputArgs(rec) return rec.restricted and video.RESTRICT_ARGS or '' end
+
 -- the two ffmpeg commands a record plays: -ss (when seeking) goes before -i, so it seeks the input
 local function videoCmd(rec)
-  return ('ffmpeg -nostdin %s-re -stream_loop -1 -i %s -an -f rawvideo -pix_fmt rgba -s %dx%d -r %d - %s')
-    :format(rec.offset > 0 and ('-ss ' .. rec.offset .. ' ') or '', q(rec.src), rec.W, rec.H, rec.fps, nul)
+  return ('ffmpeg -nostdin %s%s-re -stream_loop -1 -i %s -an -f rawvideo -pix_fmt rgba -s %dx%d -r %d - %s')
+    :format(inputArgs(rec), rec.offset > 0 and ('-ss ' .. rec.offset .. ' ') or '', q(rec.src), rec.W, rec.H,
+      rec.fps, nul)
 end
 local function audioCmd(rec)
-  return ('ffmpeg -nostdin %s-re -stream_loop -1 -i %s -vn -f s16le -ac 2 -ar 48000 - %s')
-    :format(rec.offset > 0 and ('-ss ' .. rec.offset .. ' ') or '', q(rec.src), nul)
+  return ('ffmpeg -nostdin %s%s-re -stream_loop -1 -i %s -vn -f s16le -ac 2 -ar 48000 - %s')
+    :format(inputArgs(rec), rec.offset > 0 and ('-ss ' .. rec.offset .. ' ') or '', q(rec.src), nul)
 end
 
 local function closePipes(rec)
@@ -137,7 +146,8 @@ end
 
 -- start one stream. opts: src, x/y/z/yaw (screen placement, local videos), w (world width in meters),
 -- audio (bool), drawn (true: someone else draws rec.tex - the mediaplayer addon does, on a prop),
--- posFn (function(rec) -> x, y, z: moves rec's audio source every frame), onEof (function(rec)).
+-- posFn (function(rec) -> x, y, z: moves rec's audio source every frame), onEof (function(rec)),
+-- restricted (true: video.RESTRICT_ARGS, for links other people chose).
 function video.create(opts)
   opts = opts or {}
   video.nextId = video.nextId + 1
@@ -155,7 +165,7 @@ function video.create(opts)
     x = opts.x, y = opts.y, z = opts.z, yaw = opts.yaw or 0,
     w = opts.w or widthVar:num(),
     offset = 0, frames = 0, t0 = lovr.timer.getTime(),
-    posFn = opts.posFn, onEof = opts.onEof, drawn = opts.drawn,
+    posFn = opts.posFn, onEof = opts.onEof, drawn = opts.drawn, restricted = opts.restricted and true or false,
   }
   rec.h = rec.w * H / W
   rec.ptr = rec.img:getPointer()
@@ -248,7 +258,7 @@ end
 local probeThread
 local probeQueue = {}
 
-function video.probe(src, cb)
+function video.probe(src, cb, restricted)
   if not cb then return end
   probeQueue[#probeQueue + 1] = cb
   if not probeThread then
@@ -258,8 +268,8 @@ function video.probe(src, cb)
     end)
     if not ok then probeThread = nil probeQueue = {} cb(nil) return end
   end
-  local cmd = ('ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 %s %s')
-    :format(q(src), nul)
+  local cmd = ('ffprobe -v error %s-show_entries format=duration -of default=nw=1:nk=1 %s %s')
+    :format(restricted and video.RESTRICT_ARGS or '', q(src), nul)
   lovr.thread.getChannel('video_probe_in'):push(cmd)
 end
 

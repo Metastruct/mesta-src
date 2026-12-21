@@ -40,6 +40,8 @@ Back to [AGENTS.md](../AGENTS.md). The APIs (hooks, `net`, `SV.*`, timers, conva
   `cleanup`; a toast with a sound, `client/notify.lua`). `SV.msgPrint` one-liners show as toasts too; longer text only
   reaches the console.
 - Validate everything a client sends (types, lengths, rates): see `addons/acts` for a small example.
+- A URL someone else chose (a pasted link) is fetched only through `client/urls.lua` (`urls.allowed`, gurl's safe
+  hosts): fetching it shows the host the viewer's IP. Run `gurl.transform` on it first (share links to direct files).
 
 ## UI, VR and sound
 

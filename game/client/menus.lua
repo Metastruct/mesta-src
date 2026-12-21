@@ -51,6 +51,20 @@ local function localTimeStr(tzMin)
   local d = os.date('!*t', os.time() + tzMin * 60)
   return string.format('%02d:%02d', d.hour, d.min)
 end
+
+-- s cut (at a UTF-8 character boundary) with '...' to fit maxW at size; nil when not even '...' fits
+local function fitText(s, size, maxW)
+  if ui.textWidth(s, size) <= maxW then return s end
+  if ui.textWidth('...', size) > maxW then return nil end
+  while #s > 0 do
+    s = s:sub(1, -2)
+    while #s > 0 and s:byte(#s) >= 128 and s:byte(#s) < 192 do s = s:sub(1, -2) end -- continuation bytes
+    if #s > 0 and s:byte(#s) >= 192 then s = s:sub(1, -2) end -- a lead byte without its continuation
+    if ui.textWidth(s .. '...', size) <= maxW then return s .. '...' end
+  end
+  return '...'
+end
+
 local function drawScores(pass, w, h)
   local rows = {}
   local mx, my = ui.mouse()
@@ -79,7 +93,16 @@ local function drawScores(pass, w, h)
     -- the country flag (assets/flags/<cc>.png, FamFamFam) when the server knows where they are
     local flag = p.country and p.country ~= '' and ('assets/flags/' .. p.country:lower() .. '.png') or nil
     if flag then ui.image(pass, flag, 24, y + 5, 32, 22) end
-    ui.text(pass, (p.talking and '🔊 ' or '') .. p.name, flag and 68 or 24, y, 30, 1, 1, 1, 1)
+    local nameText = (p.talking and '🔊 ' or '') .. p.name
+    local nameX = flag and 68 or 24
+    ui.text(pass, nameText, nameX, y, 30, 1, 1, 1, 1)
+    -- what they are busy with (PlayerActivity hook: the reserve addon's "in <minigame>"), right-aligned before the
+    -- time column and cut with '...' so it never runs into a long name
+    local act = hook.Run('PlayerActivity', p)
+    if act then
+      local label = fitText(tostring(act), 24, (w - 310) - (nameX + ui.textWidth(nameText, 30) + 20))
+      if label then ui.text(pass, label, w - 310, y + 4, 24, 1, 0.75, 0.3, 1, 'right') end
+    end
     ui.text(pass, localTimeStr(p.tzOff), w - 190, y, 30, 1, 1, 1, 1, 'right')
     ui.text(pass, string.format('%d', p.ping or 0), w - 30, y, 30, 0.7, 0.9, 0.7, 1, 'right')
     y = y + 44

@@ -6,6 +6,11 @@
 -- subprocess pipes) and draws it on the prop. A worldui control bar hangs under the video: elapsed
 -- time, and a seekable progress bar when the duration is known (ffprobe, on a background thread).
 -- Seeking restarts the ffmpeg pipe with -ss <t> (input seeking: fast, keyframe-accurate on urls too).
+-- Links: the server turns share links into direct downloads (lib/gurl.lua) and warns the spawner about hosts
+-- that are not on gurl's safe list; a client plays only safe hosts, the game server and hosts it allowed
+-- (client/urls.lua: url_allow <host>, cl_allow_any_url 1). A blocked movie's bar says so; allowing starts it.
+-- Movies from any host but the game server's play as single files only (video.RESTRICT_ARGS: no HLS/DASH
+-- playlists or concat lists, whose segments could sit on any host).
 --
 -- Net: movie_set (server -> everyone) u16 prop id, str url ('' = gone), float width;
 --      movie_full (server -> joiner) u16 count, then movie_set's fields x n.
@@ -15,6 +20,7 @@ _G.mediaplayer = mediaplayer
 
 local net = require 'shared.net'
 local util = require 'shared.util'
+local gurl = require 'lib.gurl'
 
 -- only plain http(s) urls, no control characters (the photos addon's rule): keeps file://, data: out
 local function cleanURL(u)
@@ -60,6 +66,7 @@ if SERVER then
   function mediaplayer.spawn(p, url, width)
     url = cleanURL(url)
     if not url then return nil, 'that is not an http(s) url' end
+    url = gurl.transform(url) -- a Dropbox/Drive/GitHub share page -> the file itself
     if count() >= mediaplayer.MAX then return nil, 'too many movies on the server' end
     width = math.max(mediaplayer.MIN_W, math.min(mediaplayer.MAX_W, tonumber(width) or 2))
     local s = p.state
@@ -87,6 +94,13 @@ if SERVER then
     local pr, err = mediaplayer.spawn(p, url, width)
     if pr then
       SV.msgPrint(p, 'Movie spawned as prop #' .. pr.id .. ' (physics gun moves it, Remover/Z removes it)')
+      local d = movies[pr.id]
+      -- the server's own photo and download hosts play for everyone (client/urls.lua), like the safe list
+      if d and not gurl.check(d.url, require('server.photo_store').trustedHosts()) then
+        local host = gurl.host(d.url) or '?'
+        SV.msgPrint(p, host .. ' is not a safe host: others see the movie only after url_allow ' .. host
+          .. ' or cl_allow_any_url 1')
+      end
     else
       SV.msgPrint(p, 'Movie failed: ' .. tostring(err))
     end
@@ -118,6 +132,7 @@ elseif CLIENT then
   local cl = require 'client.game'
   local worldui = require 'client.worldui'
   local ui = require 'client.ui'
+  local urls = require 'client.urls'
 
   mediaplayer.byProp = {} -- prop id -> { url, width, rec, duration, ended }
   local warnedVideo = false
@@ -163,6 +178,13 @@ elseif CLIENT then
     ui.rect(pass, 0, 0, w, h, 0.07, 0.07, 0.09, 0.92)
     ui.rect(pass, 0, 0, w, 3, 0.35, 0.75, 0.35, 1) -- accent line
 
+    if d.blocked then
+      ui.text(pass, 'not playing: ' .. d.blocked .. ' is not a safe host (it would see your IP)', TRACK.x, 30, 24,
+        1, 0.85, 0.5, 1, 'left', 'middle')
+      ui.text(pass, 'url_allow ' .. d.blocked .. ' or cl_allow_any_url 1 plays it', TRACK.x, TRACK.y + TRACK.h / 2, 22,
+        0.75, 0.75, 0.8, 1, 'left', 'middle')
+      return
+    end
     local label = dead and 'stream ended' or (dur and dur > 0
       and (fmtTime(elapsed % dur) .. ' / ' .. fmtTime(dur)) or fmtTime(elapsed))
     ui.text(pass, label, w - TRACK.x, 30, 26, 1, 1, 1, 1, 'right', 'middle')
@@ -222,10 +244,21 @@ elseif CLIENT then
     if d and d.url == url then return end -- already playing exactly this
     mediaplayer.stop(id)
     width = width or 2
+    local ok, _, host = urls.allowed(url)
+    if not ok then
+      -- not fetched at all: ffmpeg would show the host our IP. The bar says why; allowing it replays (below)
+      mediaplayer.byProp[id] = { url = url, width = width, blocked = host or '?' }
+      urls.notifyBlocked(url, 'Movie')
+      ensureScreen(id)
+      return
+    end
     local v = videoLib()
     if not v then return end
+    -- someone else's link: no playlists (HLS/DASH/concat fetch more URLs, on any host), unless the server serves it
+    local restricted = not urls.isServerHost(url)
     local rec = v.create({
       src = url, w = width, audio = true, drawn = true, -- the prop's DrawProp hook draws the video
+      restricted = restricted,
       posFn = function() -- keep the audio source on the prop, wherever the physics gun takes it
         local pr = cl.props[id]
         if not pr or not pr.collider or pr.collider:isDestroyed() then return nil end
@@ -238,7 +271,7 @@ elseif CLIENT then
     v.probe(url, function(sec) -- ffprobe on a thread; nil when the duration is unknown (live streams)
       local d = mediaplayer.byProp[id]
       if d then d.duration = sec end
-    end)
+    end, restricted)
     ensureScreen(id)
   end
 
@@ -256,6 +289,18 @@ elseif CLIENT then
       worldui.screens['movie_' .. id] = nil
     end
   end
+
+  -- url_allow / cl_allow_any_url changed: try the blocked movies again
+  hook.Add('URLPolicyChanged', 'mediaplayer', function()
+    local again = {}
+    for id, d in pairs(mediaplayer.byProp) do
+      if d.blocked then again[#again + 1] = { id, d.url, d.width } end
+    end
+    for _, a in ipairs(again) do
+      mediaplayer.stop(a[1])
+      mediaplayer.play(a[1], a[2], a[3])
+    end
+  end)
 
   -- mark the movie props like the photos mark theirs: view.lua skips customDraw props and runs
   -- the DrawProp hook instead, which is where the video texture goes

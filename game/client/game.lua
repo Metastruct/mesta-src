@@ -132,6 +132,8 @@ function cl.disconnect(reason)
   cl.myId = nil
   cl.estTick = nil
   cl.pred, cl.predPrev = nil, nil
+  -- addons drop what they mirrored from the server (cl.connect starts with this too)
+  hook.Run('ClientDisconnected')
 end
 
 local function sendHello()
@@ -207,8 +209,15 @@ end
 
 handlers[proto.S_CONVAR] = function(r)
   local name, value = r:str(), r:str()
-  local v = con.vars[name] or con.var({ name = name, default = value, flags = { replicated = true } })
-  v.flags.replicated = true
+  -- a server may set only what the game declares replicated, plus names this client does not know (an addon's
+  -- server-side setting). Never a client setting: cl_allow_any_url and friends are archived, so a server could
+  -- otherwise switch off the client's protections here and in config.cfg for every server after it.
+  local v = con.vars[name]
+  if v and not v.flags.replicated then
+    con.printf('ignored the server setting %s: it is a client setting', name)
+    return
+  end
+  v = v or con.var({ name = name, default = value, flags = { replicated = true } })
   v:set(value, true)
   if name == 'sv_tickrate' then cl.tickrate = tonumber(value) or cl.tickrate end
 end

@@ -1041,6 +1041,9 @@ function view.draw(pass, dt)
     local s = 0.18 * math.max(1, dist / 12)
     local col = p.talking and { 0.5, 1, 0.5 } or { 1, 1, 1 }
     worldtext.draw(pass, (p.talking and '🔊 ' or '') .. p.name, x, y, z, s, input.yaw, col[1], col[2], col[3], 0.9)
+    -- what they are busy with (PlayerActivity hook: the reserve addon's "in <minigame>"), under the name
+    local act = hook.Run('PlayerActivity', p)
+    if act then worldtext.draw(pass, tostring(act), x, y - s * 0.9, z, s * 0.7, input.yaw, 1, 0.75, 0.3, 0.9) end
   end
 
   -- world UI panels (menus, scoreboard)
