@@ -21,7 +21,8 @@ level.defs = {
     },
     surface = 'sand',             -- footstep sound set (assets/sounds/footsteps)
     -- the lake: a disc of water at height `level` (tools/carve_lake.py digs the bowl under it;
-    -- cx/cz/radius must match that tool). Submerged bodies get buoyancy (pmove swims, the server
+    -- cx/cz/radius/level must match that tool, which checks that the sand buries the disc's rim and
+    -- the shoreline falls inside it, r ~ 9 m). Submerged bodies get buoyancy (pmove swims, the server
     -- floats props); the client draws the surface (client/view.lua). nil = no water on this map
     water = { cx = -24, cz = 0, radius = 12, level = -0.8 },
     -- static models standing on the ground (exact mesh collision). height: meters tall; yaw: radians;

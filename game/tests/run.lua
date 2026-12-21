@@ -1,4 +1,4 @@
--- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|propprotect|rtc|gurl|reserve|playercolor|blink|blink_server|quickmenu
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|lake|move|physics|net|socket|opus|pen|propprotect|rtc|gurl|reserve|playercolor|blink|blink_server|quickmenu
 local tests = {}
 
 function tests.level()
@@ -25,6 +25,40 @@ function tests.level()
     print('  ground at', p[1], p[2], level.groundAt(info.world, p[1], p[2]))
   end
   return info
+end
+
+-- Every map with a lake: the sand must bury the water disc's rim all the way round (else the disc's
+-- edge hangs in the air over the slope, as the dunes lake did before tools/carve_lake.py refined the
+-- mesh) and the lake bed must lie below the surface.
+function tests.lake()
+  local level = require 'shared.level'
+  local names = {}
+  for name, def in pairs(level.defs) do if def.water then names[#names + 1] = name end end
+  table.sort(names)
+  -- a vertical ray exactly along a mesh edge can slip between the two triangles: nudge it once
+  local function ground(world, x, z)
+    return level.groundAt(world, x, z) or level.groundAt(world, x + 0.011, z + 0.013)
+  end
+  for _, name in ipairs(names) do
+    local info = level.load(name)
+    local w = info.water
+    local lowest = math.huge
+    for i = 0, 179 do
+      local a = i * math.pi / 90
+      local x, z = w.cx + (w.radius - 0.02) * math.cos(a), w.cz + (w.radius - 0.02) * math.sin(a)
+      local y = ground(info.world, x, z)
+      assert(y, string.format('%s: no ground under the lake rim at %.1f %.1f', name, x, z))
+      lowest = math.min(lowest, y)
+    end
+    assert(lowest > w.level, string.format('%s: the water rim floats: ground %.2f below the surface %.2f', name, lowest,
+      w.level))
+    local bed = ground(info.world, w.cx + 0.1, w.cz + 0.1)
+    assert(bed and bed < w.level - 1, string.format('%s: lake bed %s is not below the surface', name, tostring(bed)))
+    print(string.format('  lake %s: rim ground >= %.2f, bed %.2f, surface %.2f', name, lowest, bed, w.level))
+    info.world:destroy()
+  end
+  level.load() -- back to the default map (pm.water follows the last load)
+  print('lake ok')
 end
 
 function tests.move()
@@ -819,6 +853,7 @@ return function(which)
       tests.json()
       tests.assets()
       tests.level()
+      tests.lake()
       tests.move()
       tests.physics()
       tests.opus()
