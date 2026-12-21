@@ -1,7 +1,8 @@
 -- Physics gun: hold attack on a prop to grab it where you hit it, move it around, let go to drop it (it keeps
 -- its momentum). While holding: hold reload and move the mouse to rotate it (the view stays still), mouse wheel
 -- pushes it away / pulls it closer, attack2 freezes it in place. Reload on a frozen prop unfreezes it.
--- Aimed at a prop (or holding one), a small tag beside the gun shows who owns it (addons/propowner). In VR the gun
+-- Aimed at a prop (or holding one), a small tag beside the gun shows who owns it (addons/propowner; red when
+-- addons/propprotect keeps you from moving it: the server refuses the grab and unfreeze then). In VR the gun
 -- has a blue laser with a dot where it hits, while it holds nothing.
 -- Server side uses the shared carrying code in server/grab.lua (SV.grab). Model: "Ray Gun" by Quaternius (CC0).
 local proto = require 'shared.proto'
@@ -35,7 +36,7 @@ local physgun = weapons.Register({
       pass:setColor(0.3, 0.6, 0.9)
       pass:box(mat4(m):translate(0, 0.02, -0.1):scale(0.05, 0.06, 0.24))
     end
-    if viewmodel and propowner then propowner.drawHud(pass, m, RANGE, 0.35, 0.75, 1) end
+    if viewmodel and propowner then propowner.drawHud(pass, m, RANGE, 0.35, 0.75, 1, 'physgun') end
   end,
 
   ViewOffset = function(m, bx, by, recoil)
@@ -101,7 +102,8 @@ physgun.OnCmd = function(p, cmd, dt, pressed, sv)
   elseif has(pressed, proto.IN_RELOAD) then
     local pr, d = g.trace(p, g.PHYSGUN_RANGE)
     g.dbg(p, 'physgun reload: %s', pr and ('prop ' .. pr.id .. (pr.frozen and ' frozen' or '') .. string.format(' at %.1f m', d)) or 'no prop')
-    if pr and pr.frozen then g.freeze(pr, false) end
+    -- CanPlayerUnfreeze(p, prop): false refuses (addons/propprotect: someone else's prop)
+    if pr and pr.frozen and hook.Run('CanPlayerUnfreeze', p, pr) ~= false then g.freeze(pr, false) end
   end
 end
 

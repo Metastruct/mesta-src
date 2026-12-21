@@ -4,11 +4,13 @@
 --              shared/props.lua (props.add adds more); the menu shows them as a scrolling grid of thumbnails
 --   weld:      click a prop, then a second prop (or the world) to weld them; right click removes a prop's welds
 --   nocollide: click two props so they pass through each other; right click makes a prop collide again
+--   (those right clicks, and rope / hinge's cut, keep the links to props CanTool refuses you: someone else's)
 --   text:      click to place floating text (addons/textscreen); right click a text to restyle it. !text <words>
 --              in chat sets the text; the menu sets size and font
 --   pen:       3D Pen: hold Mouse1 to draw lines in the air or on surfaces (toolgun_pen.lua, README.md)
 -- Selecting a tool or a prop in the menu switches to the Tool Gun.
--- Server hook: CanTool(ply, hit, mode) -- return false to refuse (hit = SV.trace result).
+-- Server hook: CanTool(ply, hit, mode) -- return false to refuse (hit = SV.trace result; addons/propprotect refuses
+-- every tool but the spawner on someone else's prop, and destructive ones on the map's props).
 local proto = require 'shared.proto'
 local props = require 'shared.props'
 
@@ -65,7 +67,10 @@ local toolgun = weapons.Register({
       pass:sphere(mat4(m):translate(0, 0.03, -LENGTH / 2 - 0.03):scale(0.022))
     end
     -- aimed at a prop: who owns it, on a tag beside the gun (addons/propowner)
-    if viewmodel and propowner then propowner.drawHud(pass, m, RANGE, 1, 0.8, 0.4) end
+    -- (red when addons/propprotect keeps the chosen tool off it)
+    if viewmodel and propowner then
+      propowner.drawHud(pass, m, RANGE, 1, 0.8, 0.4, 'tool', tg and tg.clientState and tg.clientState.mode)
+    end
   end,
 
   ViewOffset = function(m, bx, by, recoil)
@@ -125,12 +130,26 @@ if SERVER then
     return j
   end
 
-  local function cutConstraints(pr)
-    local n = 0
+  -- keep(other prop): true keeps the constraints to that prop (as in sv.unweld)
+  local function cutConstraints(pr, keep)
+    local n, kept = 0, {}
     for _, j in ipairs(pr.joints or {}) do
-      if not j:isDestroyed() then j:destroy() n = n + 1 end
+      if not j:isDestroyed() then
+        local other
+        if keep then
+          local ca, cb = j:getColliders()
+          local ua, ub = ca and ca:getUserData(), cb and cb:getUserData()
+          other = ua == pr and ub or ua
+        end
+        if type(other) == 'table' and keep(other) then
+          kept[#kept + 1] = j
+        else
+          j:destroy()
+          n = n + 1
+        end
+      end
     end
-    pr.joints = {}
+    pr.joints = kept
     return n
   end
 
@@ -159,6 +178,26 @@ if SERVER then
     local ox, oy, oz = require('shared.pmove').aimOrigin(p.state, p)
     SV.broadcast(proto.writer():u8(proto.S_EVENT):u8(proto.EV_SHOT):u16(p.id)
       :f32(ox):f32(oy):f32(oz):f32(hit.x):f32(hit.y):f32(hit.z):u8(3):tostring(), proto.CH_RELIABLE)
+  end
+
+  -- the right-click undo of weld / rope / hinge / no-collide works on your prop, but keeps its links to props you
+  -- may not tool (CanTool: someone else's protected prop): returns keep(other) for sv.unweld and friends, and a
+  -- function that counts what it kept
+  local function keepOthers(p, mode)
+    local kept = 0
+    return function(other)
+      if other.removed then return false end
+      local x, y, z = 0, 0, 0
+      if other.collider and not other.collider:isDestroyed() then x, y, z = other.collider:getPosition() end
+      if hook.Run('CanTool', p, { prop = other, x = x, y = y, z = z, nx = 0, ny = 1, nz = 0 }, mode) == false then
+        kept = kept + 1
+        return true
+      end
+      return false
+    end, function() return kept end
+  end
+  local function keptNote(n)
+    return n > 0 and (' (%d kept: tied to props you may not touch)'):format(n) or ''
   end
 
   toolgun.OnCmd = function(p, cmd, dt, pressed, sv)
@@ -210,7 +249,11 @@ if SERVER then
 
     elseif t.mode == 'weld' then
       if secondary then
-        if hit.prop then sv.msgPrint(p, ('Removed %d weld(s)'):format(sv.unweld(hit.prop))) end
+        if hit.prop then
+          local keep, kept = keepOthers(p, t.mode)
+          local n = sv.unweld(hit.prop, keep)
+          sv.msgPrint(p, ('Removed %d weld(s)'):format(n) .. keptNote(kept()))
+        end
         t.weldFirst = nil
       elseif not t.weldFirst or t.weldFirst.removed then
         if hit.prop then
@@ -227,7 +270,11 @@ if SERVER then
 
     elseif t.mode == 'rope' or t.mode == 'hinge' then
       if secondary then
-        if hit.prop then sv.msgPrint(p, ('Cut %d constraint(s)'):format(cutConstraints(hit.prop))) end
+        if hit.prop then
+          local keep, kept = keepOthers(p, t.mode)
+          local n = cutConstraints(hit.prop, keep)
+          sv.msgPrint(p, ('Cut %d constraint(s)'):format(n) .. keptNote(kept()))
+        end
         t.constFirst = nil
       elseif not t.constFirst or t.constFirst.removed then
         if hit.prop then
@@ -244,7 +291,11 @@ if SERVER then
 
     elseif t.mode == 'nocollide' then
       if secondary then
-        if hit.prop then sv.msgPrint(p, ('%d prop(s) collide with this again'):format(sv.clearNocollide(hit.prop))) end
+        if hit.prop then
+          local keep, kept = keepOthers(p, t.mode)
+          local n = sv.clearNocollide(hit.prop, keep)
+          sv.msgPrint(p, ('%d prop(s) collide with this again'):format(n) .. keptNote(kept()))
+        end
         t.nocollideFirst = nil
       elseif hit.prop then
         if not t.nocollideFirst or t.nocollideFirst.removed then
