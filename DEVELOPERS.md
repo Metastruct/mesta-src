@@ -177,6 +177,21 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
   They wander around; shoot one and it turns, walks toward you and shoots back with the pistol until you die, leave,
   get more than `bot_range` meters away or stay out of sight. Tuning: `bot_accuracy`, `bot_reaction`, `bot_turnspeed`.
   Unlike `cl_bot` test clients they need no client process.
+- **VR without a person in the headset**: `--vr-sim` is LÖVR's simulator (no OpenXR; `lovr.headset.setPose` places the
+  head, hands and trackers). To run the real OpenXR path, `powershell -File tools\vr_null_hmd.ps1 enable` backs up
+  SteamVR's `steamvr.vrsettings`, switches it to the null driver (a dummy headset that shows its view in a desktop
+  window, "Headset Window") and starts SteamVR; then start the game with `--vr`, and `vr_null_hmd.ps1 disable` stops
+  the SteamVR processes it started and puts the settings file back byte for byte (`status` shows the state; it refuses
+  to run while SteamVR is open, and `-Devices` keeps lighthouse/SlimeVR loaded for real trackers next to the dummy
+  headset). The null headset lies on the floor upside down; `cl_vr_nullhmd 1` (the default) lifts it to 1.7 m and turns
+  it upright, and never touches a real headset. It has no controllers, so the right hand doesn't aim and the menus can't
+  be clicked unless a test fakes the hand: wrap `lovr.headset.isTracked`, `getPose` and `isDown` for `hand/right` from
+  `run_lua` (restore them afterwards). `tools\capture_window.ps1 -ProcessId <vrcompositor pid>` saves the headset
+  window; the `screenshot` MCP tool renders from the head. Checked on 2026-12-21 (SteamVR 2.19): the session starts,
+  frames reach the compositor (about 60 fps there, the desktop's refresh), the world, the mic icon and the menu panels
+  show in the headset, a faked trigger presses menu buttons and a faked left A toggles the mic.
+- `vr_devices` / `cl_vr_showtrackers 1` (addon `vrtrackers`): the VR devices LÖVR tracks (headset, hands, Vive/SlimeVR
+  trackers) with their poses; see [docs/vr-full-body.md](docs/vr-full-body.md).
 - `sv_grab_debug 1` prints why carried props get dropped.
 - `tools/fix_glb.py in.glb out.glb`: adds smooth normals and RGBA vertex colors to glTF files that lack them.
 - **MCP bridge** (`game/addons/mcp_bridge` + `tools/mcp/mesta_mcp.py`): lets AI coding agents look inside running
@@ -312,7 +327,8 @@ Priority: keep multiplayer solid first.
   its head scaled away (one model draws one pose per frame); the full one casts the shadow and shows in mirrors.
   Pinned world panels (`follow`) carry the wrist chat; the keyboard panel types into `hud.chatText` (and sets
   `hud.vrTyping`, so live chat bubbles show it). Still missing:
-  - full-body tracking, finger spread and twist (only curl is sent), eye height when seated;
+  - full-body tracking (what the engine and SteamVR offer, VRMod's approach and a plan:
+    [docs/vr-full-body.md](docs/vr-full-body.md)), finger spread and twist (only curl is sent), eye height when seated;
   - UI in the world: the main menu (`client/menus.lua`), the tool menu and the scoreboard are world panels
     (`client/worldui.lua`: a 2D `ui` drawing rendered into a texture, placed in front of you where it stays,
     pointed at with the crosshair or the VR laser, `ui.mouse()` gives the pointer). Still flat: HUD (with the
