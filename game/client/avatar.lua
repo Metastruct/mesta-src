@@ -547,9 +547,10 @@ local function poseQ(pose, b)
 end
 
 -- Pose a VR player after avatar.animate(..., true): pose = the head and hands (proto.writePose, relative to the feet
--- at x, y, z), base = avatar.matrix at the body's yaw. Returns the model's transform to draw with (moved so the
--- head is under the headset).
-function avatar.poseVR(inst, base, pose, x, y, z, yaw)
+-- at x, y, z), base = avatar.matrix at the body's yaw, own = your own body (its hands turn by your cl_vr_hand_*
+-- convars; other players' by the default, client/vrhand.lua). Returns the model's transform to draw with (moved so
+-- the head is under the headset).
+function avatar.poseVR(inst, base, pose, x, y, z, yaw, own)
   local e, model, rig = inst.e, inst.model, inst.e.rig
   local turnQ = quat(yaw + (e.forward == 1 and math.pi or 0), 0, 1, 0)
   local bodyQ = quat(yaw, 0, 1, 0)
@@ -573,9 +574,9 @@ function avatar.poseVR(inst, base, pose, x, y, z, yaw)
     local a, fa, hand = rig[s[3]], rig[s[4]], rig[s[5]]
     if a and fa and hand then
       -- the networked orientation is the controller's grip pose: its -Z runs up the handle, not along the fingers,
-      -- so turn it into the hand frame (cl_vr_hand_pitch / yaw / roll, client/vrhand.lua)
+      -- so turn it into the hand frame (yours: cl_vr_hand_pitch / yaw / roll, client/vrhand.lua)
       local left = s[1] == 'l'
-      local gq = vrhand.fromGrip(poseQ(pose, b), left)
+      local gq = vrhand.fromGrip(poseQ(pose, b), left, own)
       -- the wrist is behind the fist that closes around the grip, toward the back of the hand
       local target = inv * vec3(vrhand.wrist(x + pose[b + 1], y + pose[b + 2], z + pose[b + 3], gq, left))
       -- elbows down, back and a little out

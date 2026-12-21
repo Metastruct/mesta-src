@@ -12,18 +12,26 @@
 -- cl_vr_hand_yaw around the hand's thumb side (+Y) and cl_vr_hand_roll around the fingers. Yaw and roll are mirrored
 -- on the left hand, so one value turns both hands alike: positive yaw turns the fingers inward (toward the other
 -- hand), positive roll turns the palms down. In the hand frame -Z points along the fingers, +Y to the thumb side,
--- +X as the grip's. The drawn hands (avatar.poseVR, your own and other players') and the wrist chat use it; aiming,
--- the laser, the held weapon in your hand, the pen and the quick menu keep the raw grip and aim poses.
+-- +X as the grip's. The drawn hands (avatar.poseVR) and the wrist chat use it; aiming, the laser, the held weapon in
+-- your hand, the pen and the quick menu keep the raw grip and aim poses. The convars tune only your own body: other
+-- players' hands turn by vrhand.PITCH, as their weapons do (vrhand.aimFromGrip), since their controllers may differ
+-- from yours and their tuning isn't sent.
 --   vrhand.offset(left, pitch, yaw, roll) -> quat: the turn in the grip frame (degrees; pure, `--test vrhand`)
---   vrhand.fromGrip(q, left) -> quat: a grip orientation turned into the hand frame by the convars
+--   vrhand.fromGrip(q, left, own) -> quat: a grip orientation turned into the hand frame (own: by the convars, else
+--     by vrhand.PITCH)
 --   vrhand.aimFromGrip(q) -> quat: a right grip turned like an Index aim pose (constant: other players' weapons)
 --   vrhand.wrist(x, y, z, hq, left) -> x, y, z: the wrist, from the grip's position and the hand frame
 --   vrhand.gripFromAim(x, y, z, q, left) -> x, y, z, quat: an Index grip pose from an aim pose (the --vr-sim hands)
+--   vrhand.levelGrip(yaw) -> quat: the grip of an Index held level, facing yaw (an untracked hand, vr.bodyPose)
 local vrhand = {}
 
 vrhand.PITCH = -55 -- the Index's grip-to-aim turn (degrees around the grip's X)
 -- where the Index's aim pose starts, in the right hand's frame from the grip (meters): above the thumb, ahead
 vrhand.AIM = { 0, 0.07, -0.085 }
+-- the held weapon's grip point (weapons' Draw puts their grip at m's origin) from the aim pose, in the aim's frame:
+-- below and behind the aim's start, so the weapon's handle passes through the fist around the controller's grip
+-- (the aim starts 7 cm above the grip, toward the thumb). Your own weapon and other players' use it.
+vrhand.WEAPON = { 0, -0.06, 0.05 }
 -- the wrist from the grip's centre, in the right hand's frame: behind it and toward the back of the hand (+X on the
 -- right hand; the left one is mirrored)
 vrhand.WRIST = { 0.025, 0, 0.07 }
@@ -46,23 +54,27 @@ function vrhand.offset(left, pitch, yaw, roll)
   return quat(pitch * rad, 1, 0, 0) * quat(m * yaw * rad, 0, 1, 0) * quat(m * roll * rad, 0, 0, 1)
 end
 
--- the convars' offset, rebuilt only when they change
+-- the offset (own: the convars', else the default), rebuilt only when it changes
 local cache = {}
-local function current(left)
-  local p = pitchVar and pitchVar:num() or vrhand.PITCH
-  local y = yawVar and yawVar:num() or 0
-  local r = rollVar and rollVar:num() or 0
-  local c = cache[left and 1 or 2]
+local function current(left, own)
+  local p, y, r = vrhand.PITCH, 0, 0
+  if own then
+    p = pitchVar and pitchVar:num() or p
+    y = yawVar and yawVar:num() or y
+    r = rollVar and rollVar:num() or r
+  end
+  local k = (left and 1 or 2) + (own and 2 or 0)
+  local c = cache[k]
   if not c or c[1] ~= p or c[2] ~= y or c[3] ~= r then
     local q = vrhand.offset(left, p, y, r)
     c = { p, y, r, { q:unpack() } }
-    cache[left and 1 or 2] = c
+    cache[k] = c
   end
   return quat.pack(c[4][1], c[4][2], c[4][3], c[4][4])
 end
 
-function vrhand.fromGrip(q, left)
-  return q * current(left)
+function vrhand.fromGrip(q, left, own)
+  return q * current(left, own)
 end
 
 function vrhand.aimFromGrip(q)
@@ -82,6 +94,10 @@ function vrhand.gripFromAim(x, y, z, q, left)
   local a = vrhand.AIM
   local o = hand * vec3(left and -a[1] or a[1], a[2], a[3])
   return x - o.x, y - o.y, z - o.z, g
+end
+
+function vrhand.levelGrip(yaw)
+  return quat(yaw, 0, 1, 0) * quat(-vrhand.PITCH * rad, 1, 0, 0)
 end
 
 return vrhand

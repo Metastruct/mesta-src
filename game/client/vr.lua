@@ -216,7 +216,8 @@ function vr.fingerCurls(dev, p, base)
 end
 
 -- the head and both hands for the avatar (proto.writePose): positions relative to the feet at fx, fy, fz.
--- An untracked hand hangs at the side.
+-- An untracked hand hangs at the side, its grip turned like a level Index controller's (vrhand.levelGrip), so the
+-- hand frame and other players' view of its weapon (vrhand.aimFromGrip) come out level, not 55 degrees down.
 local poseBuf = {}
 function vr.bodyPose(fx, fy, fz)
   local p = poseBuf
@@ -227,7 +228,9 @@ function vr.bodyPose(fx, fy, fz)
       local side = dev == 'hand/left' and -0.25 or 0.25
       local c, s = math.cos(vr.turn + vr.headYaw), math.sin(vr.turn + vr.headYaw)
       x, y, z = fx + c * side, fy + (dev == 'head' and 1.6 or 0.85), fz - s * side
-      qx, qy, qz, qw = quat(vr.turn + vr.headYaw, 0, 1, 0):unpack(true)
+      local yaw = vr.turn + vr.headYaw
+      local q = dev == 'head' and quat(yaw, 0, 1, 0) or vrhand.levelGrip(yaw)
+      qx, qy, qz, qw = q:unpack(true)
     end
     p[b + 1], p[b + 2], p[b + 3] = x - fx, y - fy, z - fz
     p[b + 4], p[b + 5], p[b + 6], p[b + 7] = qx, qy, qz, qw

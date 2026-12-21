@@ -1,4 +1,5 @@
--- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|propprotect|rtc|gurl|reserve|playercolor|blink|blink_server|quickmenu|vrhand
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|propprotect|rtc|
+--   gurl|reserve|playercolor|blink|blink_server|quickmenu|vrhand
 local tests = {}
 
 function tests.level()
@@ -676,7 +677,7 @@ function tests.vrhand()
     con.get(n):set(con.get(n).default)
   end
   for _, left in ipairs({ false, true }) do
-    local h = vrhand.fromGrip(grip, left)
+    local h = vrhand.fromGrip(grip, left, true)
     local fx, fy, fz = dir(h, 0, 0, -1)
     assert(near(fx, 0) and near(fy, 0) and near(fz, -1), string.format('fingers forward (%.2f %.2f %.2f)', fx, fy, fz))
     local tx, ty = dir(h, 0, 1, 0)
@@ -695,11 +696,23 @@ function tests.vrhand()
   -- pitch: more negative points lower
   local _, py = dir(grip * vrhand.offset(false, -70, 0, 0), 0, 0, -1)
   assert(py < -0.2, 'a lower pitch points lower')
-  -- the convars drive fromGrip
+  -- the convars drive fromGrip for your own body only; other players' hands keep vrhand.PITCH
   con.get('cl_vr_hand_pitch'):set('-45')
-  local _, cy = dir(vrhand.fromGrip(grip, false), 0, 0, -1)
-  assert(near(cy, math.sin(math.rad(10)), 1e-2), 'cl_vr_hand_pitch -45: 10 degrees up')
+  con.get('cl_vr_hand_yaw'):set('30')
+  local _, cy = dir(vrhand.fromGrip(grip, false, true), 0, 0, -1)
+  assert(near(cy, math.cos(math.rad(30)) * math.sin(math.rad(10)), 1e-2), 'cl_vr_hand_pitch -45: 10 degrees up')
+  for _, left in ipairs({ false, true }) do
+    local fx, fy, fz = dir(vrhand.fromGrip(grip, left, false), 0, 0, -1)
+    assert(near(fx, 0) and near(fy, 0) and near(fz, -1), 'other players ignore your cl_vr_hand_*')
+  end
   for n, v in pairs(saved) do con.get(n):set(v) end
+  -- an untracked hand's level grip: its hand frame and the weapon on it point level, along the yaw
+  local lg = vrhand.levelGrip(0.7)
+  local ex0, ey0, ez0 = dir(quat(0.7, 0, 1, 0), 0, 0, -1)
+  for _, q in ipairs({ vrhand.fromGrip(lg, false, false), vrhand.aimFromGrip(lg) }) do
+    local fx, fy, fz = dir(q, 0, 0, -1)
+    assert(near(fx, ex0) and near(fy, ey0) and near(fz, ez0), 'a level grip points level')
+  end
   -- other players' weapons: the aim from the grip, back where the simulated aim started
   local ax, ay, az, g2 = vrhand.gripFromAim(1, 2, 3, quat(0.7, 0, 1, 0), false)
   local aq = vrhand.aimFromGrip(g2)

@@ -176,8 +176,9 @@ headset it falls back to a simulated one; `--vr-sim` always uses the simulator (
   down from it (55 degrees, right for Valve Index; Touch is about 60) so the fingers point along the laser. Tune it in
   the main menu's Settings (the `cl` group, + and -) or the console: `cl_vr_hand_pitch` (default -55; lower if the
   fingers point too high, higher if too low), `cl_vr_hand_yaw` (positive turns the fingers inward) and
-  `cl_vr_hand_roll` (positive turns the palms down), in degrees, for both hands at once. They move how you see every
-  VR player's hands and your wrist chat, not your aim, laser or held weapon.
+  `cl_vr_hand_roll` (positive turns the palms down), in degrees, for both hands at once. They move only your own
+  hands and your wrist chat, as you see them (other players see your hands at the default), not your aim, laser or
+  held weapon.
 - The chat shows on the back of your left wrist: look at it like a watch ("Chat on wrist" in the main menu turns it
   off and on, `cl_vr_wristchat`). "Type chat" in the main menu opens a keyboard: point at keys and pull the trigger,
   Send sends and keeps it open. The HUD and console show only on the desktop window; a real keyboard still works.

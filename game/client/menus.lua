@@ -701,7 +701,7 @@ menus.wristChat = worldui.new('wristchat', { w = 640, h = 380, pinned = true, dr
     if not wristChat:bool() then return nil end
     local x, y, z, qx, qy, qz, qw = vr.worldPose('hand/left')
     if not x then return nil end
-    local q = vrhand.fromGrip(quat.pack(qx, qy, qz, qw), true)
+    local q = vrhand.fromGrip(quat.pack(qx, qy, qz, qw), true, true)
     pose:identity():translate(x, y, z):rotate(q):translate(-0.05, 0, 0.13)
       :rotate(math.pi, 0.70710678, 0, -0.70710678)
     return WRIST_W

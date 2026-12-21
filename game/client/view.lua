@@ -682,7 +682,8 @@ local function drawVRHands(pass)
   local w = weapons.byId[cl.weapon]
   if not cl.dead and w and w.name ~= 'hands' and not w.noviewmodel then
     pass:setColor(1, 1, 1)
-    drawHeldWeapon(pass, cl.weapon, mat4(right):translate(0, 0.02, 0.05), cl.myId, true)
+    local t = vrhand.WEAPON -- the handle in the fist; the laser still starts at the aim pose
+    drawHeldWeapon(pass, cl.weapon, mat4(right):translate(t[1], t[2], t[3]), cl.myId, true)
   end
   if cl.dead then return end
   -- hook PreDrawLaser(device): return true for no laser from that hand (it holds a pen: addons/pen)
@@ -947,7 +948,7 @@ function view.draw(pass, dt)
         if shadowOnly and pose and not dead then
           -- VR, first person: the whole body for the shadow and mirrors, and in the headset the same body without
           -- its head (a second copy of the model: one model draws with one pose per frame)
-          local m = avatar.poseVR(p.avatar, avatar.matrix(p.avatar, x, y, z, bodyYaw), pose, x, y, z, bodyYaw)
+          local m = avatar.poseVR(p.avatar, avatar.matrix(p.avatar, x, y, z, bodyYaw), pose, x, y, z, bodyYaw, isMe)
           p.shadowM = p.shadowM or mat4()
           p.shadowM:set(m)
           p.shadowDrawn = true
@@ -955,7 +956,7 @@ function view.draw(pass, dt)
           local fp = p.fpAvatar
           fp.size = p.avatar.size
           avatar.animate(fp, dt, speed, onground, pitch, nil, ducked, true)
-          local fm = avatar.poseVR(fp, avatar.matrix(fp, x, y, z, bodyYaw), pose, x, y, z, bodyYaw)
+          local fm = avatar.poseVR(fp, avatar.matrix(fp, x, y, z, bodyYaw), pose, x, y, z, bodyYaw, isMe)
           avatar.hideHead(fp)
           avatarTint(pass, p)
           pass:draw(fp.model, fm)
@@ -981,7 +982,8 @@ function view.draw(pass, dt)
           end
         else
           if pose then
-            base = avatar.poseVR(p.avatar, avatar.matrix(p.avatar, x, y, z, bodyYaw), pose, x, y, z, bodyYaw)
+            base = avatar.poseVR(p.avatar, avatar.matrix(p.avatar, x, y, z, bodyYaw), pose, x, y, z, bodyYaw,
+              isMe)
             avatarTint(pass, p)
             pass:draw(p.avatar.model, base)
             pass:setColor(1, 1, 1)
@@ -1002,8 +1004,9 @@ function view.draw(pass, dt)
             if n < 1e-6 then qx, qy, qz, qw, n = 0, 0, 0, 1, 1 end
             local q = vrhand.aimFromGrip(quat.pack(qx / n, qy / n, qz / n, qw / n))
             local o = q * vec3(vrhand.AIM[1], vrhand.AIM[2], vrhand.AIM[3])
+            local t = vrhand.WEAPON
             drawHeldWeapon(pass, wdef.id, mat4(x + pose[15] + o.x, y + pose[16] + o.y, z + pose[17] + o.z)
-              :rotate(q):translate(0, 0.02, 0.05), id)
+              :rotate(q):translate(t[1], t[2], t[3]), id)
           elseif hand and wdef and wdef.name ~= 'hands' then
             -- undo the model scale for the held item, aim along view
             local hx, hy, hz = hand:getPosition()
