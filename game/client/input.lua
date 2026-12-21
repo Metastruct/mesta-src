@@ -96,10 +96,38 @@ function input.releaseAll()
   input.actions = {}
 end
 
+-- Is the game window really the foreground window? GLFW (Windows) traps the cursor when the window is its thread's
+-- active window, which a window started in the background can be without ever being in front: the cursor then stays
+-- caught in a window that never got focus, so no focus-lost event releases it. Other platforms: assume yes.
+local foreground = function() return true end
+if package.config:sub(1, 1) == '\\' then
+  local ffi = require 'ffi'
+  pcall(ffi.cdef, 'void* GetForegroundWindow(void); void* GetActiveWindow(void);')
+  local ok, user32 = pcall(ffi.load, 'user32')
+  if ok then
+    foreground = function()
+      local active = user32.GetActiveWindow()
+      return active ~= nil and active == user32.GetForegroundWindow()
+    end
+  end
+end
+input.isForeground = foreground
+
 function input.capture(state)
+  if state and not foreground() then state = false end -- capture when the player clicks into the window instead
   input.captured = state
   lovr.system.setMouseMode(state and 'relative' or 'normal')
   if not state then input.releaseAll() end
+end
+
+-- called every frame: let go of the mouse when another window came to the front without a focus-lost event
+local checkAt = 0
+function input.checkForeground()
+  if not input.captured then return end
+  local now = lovr.timer.getTime()
+  if now < checkAt then return end
+  checkAt = now + 0.25
+  if not foreground() then input.capture(false) end
 end
 
 -- raw mouse movement and wheel clicks since the last usercmd (sent as cmd.mousex / mousey / wheel)

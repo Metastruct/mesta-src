@@ -194,6 +194,7 @@ end)
 local lastFrame = lovr.timer.getTime()
 local lastVolume
 function lovr.update(dt)
+  input.checkForeground()
   if lovr.audio and masterVolume:num() ~= lastVolume then lastVolume = masterVolume:num() lovr.audio.setVolume(lastVolume) end
   -- camera weapon zoom
   local w = weapons.byId[cl.weapon]
