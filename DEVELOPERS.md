@@ -133,7 +133,8 @@ GMod-style libraries:
 - Server addons get the server as the `SV` global: `SV.players`, `SV.props`, `SV.world`, `SV.grab` (carrying props,
   `server/grab.lua`), `SV.damage`, `SV.spawnPlayer`, `SV.addBot`, `SV.removePlayer`, `SV.rcon`, `SV.send`, `SV.broadcast`,
   `SV.msgPrint`, `SV.chatAll`, `SV.findPlayer`, and for props `SV.spawnProp(kind, size, x, y, z, opts)`, `SV.removeProp(prop)`,
-  `SV.weld(a, b)` (b = nil welds to the world), `SV.unweld(prop)`, `SV.nocollide(a, b)`, `SV.clearNocollide(prop)`,
+  `SV.weld(a, b)` (b = nil welds to the world), `SV.unweld(prop[, keep])`, `SV.nocollide(a, b)`, `SV.clearNocollide(prop[, keep])`
+  (`keep(otherProp)` returning true keeps the weld / pair with that prop),
   `SV.propById(id)`, `SV.trace(p, cmd, range)` (what the view ray hits). `SV.setGhost(prop)` makes a prop touch nothing and float (text
   screens, the mirror; tools still aim at it). Model props: `SV.spawnProp('model', nil, x, y, z,
   { model = props.model(path, size, com) })` with `props = require 'shared.props'`.

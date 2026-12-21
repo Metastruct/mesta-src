@@ -19,6 +19,16 @@ keep things per player (the 3D pen's drawings) remove theirs too; a player who c
 `OwnerRestored(info, newPlayer)` instead. Bots and `sv_prop_autoremove 0` remove everything at once, as before
 (`OwnerExpired` still runs).
 
+Only a player who got in (finished joining) and still owns at least one prop gets such a wait; anyone else's things
+go at once (`OwnerExpired` runs), and their `!pp` settings and undo list don't wait either. At most 256 left players'
+props wait (16 from one address): past that the oldest wait ends early, so connecting and leaving over and over can't
+pile them up.
+
+If the same player is back before their old connection has timed out, the props go straight to the new connection, up
+to its `sbox_maxprops` (it may have spawned some meanwhile); any past that wait under the old one's name and go when
+the time is up (no `OwnerExpired` for those: `OwnerRestored` ran). The old connection's tool gun undo list goes in
+front of the new one's (at most 50).
+
 - `sv_prop_autoremove_freeze 0` leaves a left player's props unfrozen.
 - `!cleanup <name>` (aowl) finds players who left too, so an admin removes their things right away (and
   `OwnerExpired` runs). `!gc` / `!cleandisconnected [name]` (admins) does that for everyone who left, or one of them.

@@ -9,7 +9,7 @@
 -- Allowing others (chat, or the console command pp with the same words):
 --   !pp                    what you allow
 --   !pp friend <name>      that player may touch your things (friends are kept by name and address: they stay
---                          friends when they reconnect)        !pp unfriend <name>
+--                          friends when they reconnect; not bots, at most 64)        !pp unfriend <name>
 --   !pp physgun            everyone may move your things (physics gun, hands, shots), but not use tools on them
 --   !pp all                everyone may touch your things      !pp none: only you and your friends again
 --   !pp friends            who your friends are
@@ -121,6 +121,9 @@ if SERVER then
   ---------------------------------------------------------------------------
   -- settings: !pp
   ---------------------------------------------------------------------------
+  local MAX_FRIENDS = 64
+  propprotect.MAX_FRIENDS = MAX_FRIENDS
+
   local function settingsOf(p)
     p.pp = p.pp or {}
     p.pp.friends = p.pp.friends or {}
@@ -150,7 +153,12 @@ if SERVER then
       local t = rest ~= '' and player.Find(rest)
       if not t then return 'No player matches "' .. rest .. '"' end
       if t == p then return 'You can always touch your own things' end
+      -- a bot is nobody's "same player" (propowner.sameOwner), so a friend entry would never match one
+      if t.bot then return "Bots can't be friends" end
       if not propprotect.isFriend(p, t) then
+        if #s.friends >= MAX_FRIENDS then
+          return ('You have %d friends already (the most): !pp unfriend <name> first'):format(#s.friends)
+        end
         s.friends[#s.friends + 1] = { name = t.name, ip = t.ip }
         if t.ready and not t.bot then SV.notify(t, p.name .. ' lets you touch their things', 'hint') end
       end

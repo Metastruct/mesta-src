@@ -176,17 +176,23 @@ function sv.weld(a, b)
   return joint
 end
 
--- remove every weld on a prop; returns how many
-function sv.unweld(pr)
-  local n = #pr.welds
+-- remove every weld on a prop; returns how many. keep(other prop): true keeps the weld to that prop (the tool gun
+-- keeps those to props the player may not touch)
+function sv.unweld(pr, keep)
+  local n, kept = 0, {}
   for _, w in ipairs(pr.welds) do
-    if not w.joint:isDestroyed() then w.joint:destroy() end
     local other = w.a == pr and w.b or w.a
-    if other then
-      for i = #other.welds, 1, -1 do if other.welds[i] == w then table.remove(other.welds, i) end end
+    if keep and other and keep(other) then
+      kept[#kept + 1] = w
+    else
+      n = n + 1
+      if not w.joint:isDestroyed() then w.joint:destroy() end
+      if other then
+        for i = #other.welds, 1, -1 do if other.welds[i] == w then table.remove(other.welds, i) end end
+      end
     end
   end
-  pr.welds = {}
+  pr.welds = kept
   return n
 end
 
@@ -198,14 +204,19 @@ function sv.nocollide(a, b)
   return true
 end
 
--- let a prop collide with everything again; returns how many pairs were removed
-function sv.clearNocollide(pr)
-  local n = 0
+-- let a prop collide with everything again; returns how many pairs were removed. keep(other prop): true keeps
+-- that pair (as in sv.unweld)
+function sv.clearNocollide(pr, keep)
+  local n, kept = 0, {}
   for other in pairs(pr.nocollide) do
-    other.nocollide[pr] = nil
-    n = n + 1
+    if keep and keep(other) then
+      kept[other] = true
+    else
+      other.nocollide[pr] = nil
+      n = n + 1
+    end
   end
-  pr.nocollide = {}
+  pr.nocollide = kept
   return n
 end
 

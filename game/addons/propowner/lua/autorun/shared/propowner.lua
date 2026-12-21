@@ -9,7 +9,10 @@
 -- (name and IP address for now; a real login replaces that one function later). When the time is up the props are
 -- removed and the server runs hook OwnerExpired({ id = old player id, name =, player = old player table }) (addons
 -- that own things for a player, like the 3D pen's drawings, remove theirs then). A player who comes back in time
--- fires OwnerRestored({ id =, name =, player = old table }, newPlayer) instead.
+-- fires OwnerRestored({ id =, name =, player = old table }, newPlayer) instead. Only a player who was ready (in the
+-- game) and still owns a prop waits; anyone else's things go at once (OwnerExpired). At most MAX_LEFT (256) records
+-- wait, MAX_LEFT_PER_IP (16) from one address: past that the oldest one expires early. Back before the old connection
+-- timed out: the new one gets the props its sbox_maxprops has room for, the rest wait under the old one's record.
 --   sv_prop_autoremove 180         seconds a player's props wait for them (0: removed when they leave, as before)
 --   sv_prop_autoremove_admin 480   the same for admins (p.admin: a correct rcon_password)
 --   sv_prop_autoremove_freeze 1    freeze a left player's props while they wait (unfrozen when the owner is back)
@@ -146,11 +149,12 @@ if SERVER then
 
   local function info(old) return { id = old.id, name = old.name, player = old } end
 
-  -- old (a player who left) -> p (the same player, back): props, their protection settings, the tool gun's undo list
-  local function giveBack(old, p)
+  -- old (a player who left) -> p (the same player, back): props (at most `room` of them: the rest stay old's),
+  -- their protection settings, the tool gun's undo list
+  local function giveBack(old, p, room)
     local n = 0
     for _, pr in ipairs(SV.props) do
-      if pr.owner == old then
+      if pr.owner == old and (not room or n < room) then
         pr.owner = p
         n = n + 1
         queue[#queue + 1] = { pr.id, p.id }
@@ -161,7 +165,19 @@ if SERVER then
       end
     end
     if old.pp and not p.pp then p.pp = old.pp end
-    if old.tool and not p.tool then p.tool = old.tool end
+    if old.tool and not p.tool then
+      p.tool = old.tool
+    elseif old.tool and old.tool.undo and p.tool.undo then
+      -- p has used the tool gun already (back before the old connection timed out): old's undo entries go first
+      -- (they are older), without the props that stayed old's (pen strokes come along), at most 50 in all
+      local undo = {}
+      for _, pr in ipairs(old.tool.undo) do
+        if not pr.removed and (pr.isPenStroke or pr.owner ~= old) then undo[#undo + 1] = pr end
+      end
+      for _, pr in ipairs(p.tool.undo) do undo[#undo + 1] = pr end
+      while #undo > 50 do table.remove(undo, 1) end
+      p.tool.undo = undo
+    end
     hook.Run('OwnerRestored', info(old), p)
     return n
   end
@@ -181,9 +197,16 @@ if SERVER then
     end
     log('%s (left %d s ago): removed %d prop(s)%s', rec.name, math.floor(now() - rec.leftAt), n,
       by and (' (cleaned up by ' .. tostring(by.name or by) .. ')') or '')
-    hook.Run('OwnerExpired', info(rec.player))
+    -- (a record of props past the limit of a player who is back already: OwnerRestored ran for them)
+    if not rec.handedOver then hook.Run('OwnerExpired', info(rec.player)) end
     return n
   end
+
+  -- at most this many left players' things wait (the oldest go first past it), and this many from one address, so
+  -- connecting and leaving over and over can't pile up records (each is sent to every client and checked by
+  -- addons/propprotect twice a second); MAX_LEFT is far below the 0x7fff keys, so newKey always finds a free one
+  local MAX_LEFT, MAX_LEFT_PER_IP = 256, 16
+  propowner.MAX_LEFT, propowner.MAX_LEFT_PER_IP = MAX_LEFT, MAX_LEFT_PER_IP
 
   local function newKey()
     local used = {}
@@ -192,19 +215,54 @@ if SERVER then
     return propowner.LEFT + nextKey
   end
 
-  hook.Add('PlayerDisconnected', 'propowner', function(p)
-    if p.bot then hook.Run('OwnerExpired', info(p)) return end -- a bot never comes back: its props go now
-    -- reconnected before the old connection timed out: the same player is here already
-    for _, o in pairs(SV.players) do
-      if o ~= p and o.ready and propowner.sameOwner(o, p) then
-        p.keepProps = true
-        local n = giveBack(p, o)
-        log('%s left, but is back already (%s): %d prop(s) handed over', p.name, tostring(o.id), n)
-        return
+  -- room for one more record: past a limit, the oldest one (from the same address, or of all) goes now
+  local function makeRoom(ip)
+    local fromIp, oldest = 0, nil
+    for _, rec in ipairs(left) do
+      if ip ~= nil and rec.ip == ip then
+        fromIp = fromIp + 1
+        oldest = oldest or rec
       end
     end
-    local rec = { player = p, name = p.name, ip = p.ip, id = p.id, admin = p.admin == true, leftAt = now() }
-    if propowner.graceOf(rec) <= 0 then hook.Run('OwnerExpired', info(p)) return end -- server/main.lua removes them
+    if fromIp >= MAX_LEFT_PER_IP then
+      log('%d players who left from one address wait already: %s goes now', fromIp, oldest.name)
+      propowner.expire(oldest)
+    end
+    while #left >= MAX_LEFT do
+      log('%d players who left wait already: %s goes now', #left, left[1].name)
+      propowner.expire(left[1])
+    end
+  end
+
+  hook.Add('PlayerDisconnected', 'propowner', function(p)
+    if p.bot then hook.Run('OwnerExpired', info(p)) return end -- a bot never comes back: its props go now
+    -- never got in (no hello): nothing of theirs waits
+    if not p.ready then hook.Run('OwnerExpired', info(p)) return end
+    -- reconnected before the old connection timed out: the same player is here already. They get the props their
+    -- sbox_maxprops has room for; any more wait as a left player's would (and go when that time is up)
+    local handedOver = false
+    for _, o in pairs(SV.players) do
+      if o ~= p and o.ready and propowner.sameOwner(o, p) then
+        local max = con.get('sbox_maxprops')
+        local room = max and math.max(0, max:int() - SV.propCount(o)) or nil
+        local n = giveBack(p, o, room)
+        local rest = SV.propCount(p)
+        log('%s left, but is back already (%s): %d prop(s) handed over%s', p.name, tostring(o.id), n,
+          rest > 0 and (', %d past their sbox_maxprops wait'):format(rest) or '')
+        if rest == 0 then p.keepProps = true return end
+        handedOver = true
+        break
+      end
+    end
+    -- nothing left to wait for them: no record (props are what a record keeps)
+    if SV.propCount(p) == 0 then hook.Run('OwnerExpired', info(p)) return end
+    local rec = { player = p, name = p.name, ip = p.ip, id = p.id, admin = p.admin == true, leftAt = now(),
+      handedOver = handedOver or nil }
+    if propowner.graceOf(rec) <= 0 then -- server/main.lua removes them
+      if not handedOver then hook.Run('OwnerExpired', info(p)) end
+      return
+    end
+    makeRoom(rec.ip)
     rec.key = newKey()
     p.leftKey = rec.key
     p.keepProps = true

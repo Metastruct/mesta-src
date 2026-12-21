@@ -21,7 +21,7 @@ In chat (or `pp ...` in the console):
 | Command | What |
 |---|---|
 | `!pp` | what you allow now |
-| `!pp friend <name>` | that player may touch your things (kept by name and address, so they stay a friend when they reconnect) |
+| `!pp friend <name>` | that player may touch your things (kept by name and address, so they stay a friend when they reconnect; not bots; at most 64 friends) |
 | `!pp unfriend <name>` | not any more |
 | `!pp physgun` | everyone may move your things (physics gun, hands, shots), but not use tools on them |
 | `!pp all` | everyone may touch your things |
