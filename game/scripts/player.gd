@@ -51,8 +51,11 @@ func build_cmd() -> Dictionary:
 	cmd.side = Input.get_axis("move_left", "move_right")
 	return cmd
 
+signal ticked(cmd: Dictionary) # once per physics tick, after moving (the net client sends it as a usercmd)
+
 func _physics_process(dt: float) -> void:
 	PMove.move(get_world_3d().direct_space_state, state, build_cmd(), dt)
+	ticked.emit(cmd)
 	global_position = state.pos
 
 func _process(dt: float) -> void:
