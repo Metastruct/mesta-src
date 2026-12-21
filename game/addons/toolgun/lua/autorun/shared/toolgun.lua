@@ -39,7 +39,7 @@ local toolgun = weapons.Register({
   -- played for everyone each time a tool fires (the shot event with the tool beam), pitch varies per shot
   toolsound = 'addons/toolgun/assets/sounds/toolgun_shot.ogg', shootpitch = { 0.85, 1.25 },
 
-  Draw = function(pass, m)
+  Draw = function(pass, m, pid, viewmodel)
     if model == nil then
       local ok, mdl = pcall(lovr.graphics.newModel, MODEL)
       model = ok and mdl or false
@@ -56,6 +56,8 @@ local toolgun = weapons.Register({
       pass:setColor(0.9, 0.7, 0.3)
       pass:box(mat4(m):translate(0, 0.02, -0.1):scale(0.05, 0.06, 0.24))
     end
+    -- aimed at a prop: who owns it, on a tag beside the gun (addons/propowner)
+    if viewmodel and propowner then propowner.drawHud(pass, m, RANGE, 1, 0.8, 0.4) end
   end,
 
   ViewOffset = function(m, bx, by, recoil)

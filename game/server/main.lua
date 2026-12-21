@@ -139,6 +139,7 @@ function sv.spawnProp(kind, size, x, y, z, opts)
     welds = {}, nocollide = {} }
   c:setUserData(pr)
   sv.props[#sv.props + 1] = pr
+  hook.Run('PropCreated', pr) -- every new prop, map props too (addons/propowner tells clients who owns it)
   return pr
 end
 

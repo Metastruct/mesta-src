@@ -644,13 +644,17 @@ function view.drawWorld(pass, clip, mirrored)
   hook.Run('DrawReflectedEffects', pass, clip)
 end
 
-local function drawHeldWeapon(pass, weaponId, m, pid)
+-- viewmodel: true for your own gun as you see it (first-person viewmodel, or in your VR hand), so weapons can add
+-- a diegetic HUD beside it (addons/propowner)
+local function drawHeldWeapon(pass, weaponId, m, pid, viewmodel)
   local w = weapons.byId[weaponId]
   if not w then return end
-  if w.Draw then w.Draw(pass, m, pid) end
+  if w.Draw then w.Draw(pass, m, pid, viewmodel) end
 end
 
--- VR: both hands (small spheres), the gun in the right one and a laser where it points
+-- VR: both hands (small spheres), the gun in the right one and a laser where it points. A weapon can draw its own
+-- laser: laserrange (meters, default 6) and DrawLaser(pass, x, y, z, dx, dy, dz, len, hit, panel) returning true (the
+-- physics gun's beam); panel is true when the laser ends on a menu panel (worldui) rather than the world
 local function drawVRHands(pass)
   local vr = view.vr
   pass:setColor(0.9, 0.75, 0.6)
@@ -665,22 +669,28 @@ local function drawVRHands(pass)
   local w = weapons.byId[cl.weapon]
   if not cl.dead and w and w.name ~= 'hands' and not w.noviewmodel then
     pass:setColor(1, 1, 1)
-    drawHeldWeapon(pass, cl.weapon, mat4(right):translate(0, 0.02, 0.05), cl.myId)
+    drawHeldWeapon(pass, cl.weapon, mat4(right):translate(0, 0.02, 0.05), cl.myId, true)
   end
   if cl.dead then return end
-  -- laser: to whatever it hits (or 6 m)
+  -- laser: to whatever it hits (or 6 m, or the weapon's laserrange)
   local x, y, z = right:getPosition()
   local dx, dy, dz = util.viewDir(input.yaw, input.pitch)
-  local len = 6
+  local len = w and w.laserrange or 6
+  local hit, panel = false, false
   if cl.world then
     local c, _, hx, hy, hz = cl.world:raycast(x, y, z, x + dx * len, y + dy * len, z + dz * len, 'world prop ghost')
-    if c then len = math.sqrt((hx - x) ^ 2 + (hy - y) ^ 2 + (hz - z) ^ 2) end
+    if c then len, hit = math.sqrt((hx - x) ^ 2 + (hy - y) ^ 2 + (hz - z) ^ 2), true end
   end
-  if view.worldui.hoverDistance then len = math.min(len, view.worldui.hoverDistance) end -- ends on a menu panel
+  -- ends on a menu panel
+  if view.worldui.hoverDistance and view.worldui.hoverDistance < len then
+    len, hit, panel = view.worldui.hoverDistance, true, true
+  end
   pass:setShader()
-  pass:setColor(1, 0.25, 0.2, 0.8)
-  pass:line(x, y, z, x + dx * len, y + dy * len, z + dz * len)
-  pass:sphere(x + dx * len, y + dy * len, z + dz * len, 0.012)
+  if not (w and w.DrawLaser and w.DrawLaser(pass, x, y, z, dx, dy, dz, len, hit, panel)) then
+    pass:setColor(1, 0.25, 0.2, 0.8)
+    pass:line(x, y, z, x + dx * len, y + dy * len, z + dz * len)
+    pass:sphere(x + dx * len, y + dy * len, z + dz * len, 0.012)
+  end
   pass:setShader(view.lit)
 end
 
@@ -709,7 +719,7 @@ local function drawViewmodelFor(pass, cx, cy, cz, q, dt)
   else m:translate(0.16 + bx, -0.15 + by, -0.3) end
   -- ordinary depth testing: the gun may poke into walls, and its own parts hide each other properly
   pass:setDepthTest('gequal')
-  drawHeldWeapon(pass, cl.weapon, m, cl.myId)
+  drawHeldWeapon(pass, cl.weapon, m, cl.myId, true)
   -- muzzle flash (a silenced gun keeps the flash inside the silencer, so hide it)
   if w.muzzle and view.recoil > 0.7 and not (silencer and silencer.IsOn and silencer.IsOn(cl.myId)) then
     pass:setShader()
