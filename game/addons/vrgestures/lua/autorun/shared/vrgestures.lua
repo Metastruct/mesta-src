@@ -24,8 +24,10 @@ local PATTERNS = {
   peace = { false, true, true, false, false },
 }
 
--- the gesture a hand's five curls spell, or nil
+-- the gesture a hand's five curls spell, or nil. All five exactly 0 is no finger data, not an open palm: an untracked
+-- hand (client/vr.lua fills in 0s), or controllers without finger tracking with nothing pressed, their resting state.
 local function spell(curls)
+  if curls[1] == 0 and curls[2] == 0 and curls[3] == 0 and curls[4] == 0 and curls[5] == 0 then return nil end
   for name, want in pairs(PATTERNS) do
     local ok = true
     for i = 1, 5 do
@@ -42,9 +44,8 @@ vrgestures.spell = spell
 if SERVER then
   net.AddNetworkString('gesture')
 
-  local HOLD = 0.4 -- a shape must be held this long to count
-  local COOLDOWN = 2 -- ...and repeats of the same shape wait this long
-  local state = {} -- player id -> { name, since, last }
+  local HOLD = 0.4 -- a shape must be held this long to count, and counts once until the hand changes shape
+  local state = {} -- player id -> { name, since, fired }
 
   hook.Add('PlayerPostMove', 'vrgestures', function(p)
     local pose = p.pose
@@ -66,9 +67,9 @@ if SERVER then
       state[p.id] = { name = g, since = now }
       return
     end
-    if now - st.since >= HOLD and (not st.last or now - st.last > COOLDOWN) then
-      st.last = now
-      st.since = now
+    -- once per hold: holding a shape (an open hand is many players' resting pose) used to repeat it every 2 s
+    if not st.fired and now - st.since >= HOLD then
+      st.fired = true
       net.Start('gesture')
       net.WriteUInt(p.id, 16)
       net.WriteString(g)
