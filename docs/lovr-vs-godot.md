@@ -16,6 +16,17 @@ Sources used:
 - **The Godot port study**: its `MESTA-NOTES.md` and `mesta/game/`.
 - Godot and project documentation on the web (links inline).
 
+## Decision (2026-12-21)
+
+The user wants yt-dlp and CEF (web pages in the world) in the future, so mesta moves to **option (B), the hybrid**:
+a Godot client (X:\do\GMod\mesta-godot, branch `mesta`) that speaks protocol 11 to the existing Lua server.
+The server, rcon, bots, tests and the meta3 deploy stay on LÖVR and Lua. New client-only features go to the Godot
+client; the LÖVR client stays playable and gets fixes until the Godot client can replace it.
+
+Note: yt-dlp alone does not need Godot (it is a separate program that turns a page URL into a stream URL, and
+either client could play that through ffmpeg). CEF is what tips it: gdcef already runs in Godot, while on LÖVR it
+would be a large C++ project of our own. With CEF, YouTube can also play inside the browser panel itself.
+
 ## TL;DR
 
 | Topic | LÖVR (mesta today) | Godot 4.8 | Easier on |
