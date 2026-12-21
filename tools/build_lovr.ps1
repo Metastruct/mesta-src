@@ -15,6 +15,7 @@ try {
   # system jsoncpp/msys include dirs break the OpenXR loader build; ignore them
   & $cmake .. -G "Visual Studio 17 2022" -A x64 -DBUILD_WITH_SYSTEM_JSONCPP=OFF -DLOVR_OUTPUT_NAME=mesta "-DLOVR_ICON=$root\engine\mesta.ico" "-DCMAKE_IGNORE_PREFIX_PATH=Y:/a/msys64/mingw64;Y:/a/msys64/ucrt64"
   & $cmake --build . --config Release --parallel $Jobs
+  if ($LASTEXITCODE -ne 0) { throw "build failed (exit $LASTEXITCODE); is mesta.exe still running?" }
 } finally { Pop-Location }
 # the version stamp the game prints at startup (gitignored; CI writes the same file for dist builds)
 # NOTE: no -NoNewline here: on this machine's Windows PowerShell 5.1, Set-Content -NoNewline silently

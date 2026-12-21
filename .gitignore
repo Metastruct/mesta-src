@@ -148,3 +148,6 @@ ehthumbs.db
 Thumbs.db
 game/addons/imgui/lib/
 game/addons/imgui/build/
+
+# native libraries built by tools/build_natives_win.ps1
+build-natives/

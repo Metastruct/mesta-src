@@ -27,8 +27,8 @@ local ffi = require 'ffi'
 local imgui = { ig = nil, ctx = nil, mesh = nil, rt = nil, pass = nil, rows = {}, idx = {}, frames = 0 }
 _G.imgui_world = imgui
 
-local onVar = con.var({ name = 'cl_imgui', default = 1, flags = { archive = true },
-  help = '1: draw the world-space Dear ImGui panel' })
+local onVar = con.var({ name = 'cl_imgui', default = 0, flags = { archive = true },
+  help = '1: draw the world-space Dear ImGui demo panel (experimental; rasterized in Lua every frame)' })
 local libVar = con.var({ name = 'cl_imgui_lib', default = 'cimgui', flags = { archive = true },
   help = 'libcimgui.so: a name on the loader path, or a full path' })
 local widthVar = con.var({ name = 'cl_imgui_width', default = 1.6, flags = { archive = true },
@@ -295,9 +295,11 @@ local function rasterFrame(dd, w, h)
         local x1 = math.min(w, math.ceil(clip.z))
         local y1 = math.min(h, math.ceil(clip.w))
         if x1 > x0 and y1 > y0 and IDX_COUNT_FIELD then
+          -- ElemCount counts indices, three per triangle (reading count triangles ran 3x past the index
+          -- buffer: garbage vertices, and on Windows an access violation)
           local count = cmd[IDX_COUNT_FIELD]
           local off = cmd.IdxOffset
-          for t = 0, count - 1 do
+          for t = 0, math.floor(count / 3) - 1 do
             tri(V, I[off + t * 3], I[off + t * 3 + 1], I[off + t * 3 + 2],
               x0, y0, x1, y1, atlas, aw, ah, buf, w, h)
           end
@@ -337,7 +339,7 @@ hook.Add('PostDrawOpaque', 'imgui_world', function(pass)
   pass:setShader() -- the pass arrives with the game's lit shader bound; plane() needs the default one
   pass:setMaterial(RT.tex)
   pass:setColor(1, 1, 1)
-  pass:setFaceCull('none')
+  pass:setFaceCull('back') -- two one-sided planes back to back; without culling both show, one mirrored
   for side = 0, 1 do
     pass:plane(mat4():translate(ex + dx * dist, ey, ez + dz * dist):rotate(yaw + side * math.pi, 0, 1, 0)
       :scale(dw, dh, 1))
