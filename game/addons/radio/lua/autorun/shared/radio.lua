@@ -331,8 +331,10 @@ elseif CLIENT then
     end })
     spatialToggle = panel:toggle({ text = 'Spatial', span = { 2.3, 0.9 }, text_scale = 0.7, state = spatialVar:bool(),
       callback = function(_, on) spatialVar:set(on and 1 or 0) end })
-    -- one radio's volume for you only (client-side, per prop): the slider's value follows volumes[panelRadio]
-    volSlider = panel:slider({ text = 'Vol', min = 0, max = 1, value = 0.6, span = { 2.6, 0.9 }, text_scale = 0.7,
+    -- one radio's volume for you only (client-side, per prop): the slider's value follows volumes[panelRadio];
+    -- on its own row, as wide as the panel
+    panel:row()
+    volSlider = panel:slider({ text = 'Vol', min = 0, max = 1, value = 0.6, span = { 6.7, 0.9 }, text_scale = 0.7,
       callback = function(_, value) if panelRadio then volumes[panelRadio] = value end end })
     for i, s in ipairs(radio.songs) do
       panel:row()
