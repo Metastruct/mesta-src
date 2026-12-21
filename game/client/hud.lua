@@ -105,6 +105,7 @@ local function drawChat(pass, w, h)
       local totalH = 0
       for j = 1, #lines do totalH = totalH + lineH + chatimg.lineHeight(lines[j]) end
       local top = y - (totalH - lineH)
+      local blockTop = top
       local x = 20
       if m.server then
         for _, line in ipairs(lines) do
@@ -141,7 +142,7 @@ local function drawChat(pass, w, h)
           top = top + chatimg.draw(pass, line, tx, top, a)
         end
       end
-      y = top - lineH
+      y = blockTop - lineH -- the next (older) message sits above this block; top has moved below it
     end
   end
   if hud.chatOpen then
