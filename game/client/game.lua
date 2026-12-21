@@ -250,6 +250,8 @@ handlers[proto.S_CHAT] = function(r)
   local p = cl.players[id]
   local name = id == 0 and 'Server' or (p and p.name or ('#' .. id))
   if hook.Run('OnPlayerChat', p, text, id == 0) == true then return end
+  -- a dead player's line carries a ghost in front of their name (their state when it arrives)
+  if id ~= 0 and ((id == cl.myId and cl.dead) or (p and p.dead)) then name = '\u{1F47B} ' .. name end
   table.insert(cl.chat, { time = lovr.timer.getTime(), name = name, text = text, server = id == 0 })
   if #cl.chat > 50 then table.remove(cl.chat, 1) end
   con.printf('%s: %s', name, text)
@@ -709,7 +711,8 @@ function cl.chatPM(name, text)
 end
 
 -- a local-chat line heard only near the speaker (addons/localchat routes it here): drawn in teal
-function cl.chatLocalChat(name, text)
+function cl.chatLocalChat(name, text, dead)
+  if dead then name = '\u{1F47B} ' .. name end
   table.insert(cl.chat, { time = lovr.timer.getTime(), name = name, text = text, localchat = true })
   if #cl.chat > 50 then table.remove(cl.chat, 1) end
 end
