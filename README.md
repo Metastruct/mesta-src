@@ -177,7 +177,11 @@ headset it falls back to a simulated one; `--vr-sim` always uses the simulator (
   Send sends and keeps it open. The HUD and console show only on the desktop window; a real keyboard still works.
 - The menus (main menu, tool menu, player list) are panels in the world: point with the laser, press with the
   trigger, scroll the prop list with the right stick up/down. Y closes them.
-- The mirror reflects for each eye separately.
+- The mirror reflects for each eye separately. Screenshots (`screenshot`) show what your headset sees; photos with
+  the camera are taken from your right hand.
+- Full-body trackers (Vive trackers, SlimeVR) don't move your avatar yet ([docs/vr-full-body.md](docs/vr-full-body.md)).
+  To see what the game picks up: `vr_devices` in the console lists the tracked devices, `cl_vr_showtrackers 1` draws
+  them (addon `vrtrackers`). A tracker needs a role in SteamVR (Settings > Controllers > Manage Trackers).
 - Pens: close either hand's grip on a pen to hold it in that hand (open it to let go: the pen stays in the air); that
   hand's trigger draws from its nib, the other hand's trigger with the right stick picks a colour, B erases.
 

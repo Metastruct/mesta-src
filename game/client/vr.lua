@@ -47,16 +47,35 @@ local snapTurn = con.var({ name = 'cl_vr_snapturn', default = 1, flags = { archi
   help = 'VR: the right stick turns in 30 degree steps (1) or smoothly (0, cl_vr_turnspeed degrees a second)' })
 local turnSpeed = con.var({ name = 'cl_vr_turnspeed', default = 120, min = 10, max = 720, flags = { archive = true },
   help = 'VR: smooth turning speed in degrees a second (cl_vr_snapturn 0)' })
+-- Testing without a person in the headset: SteamVR's null driver (tools/vr_null_hmd.ps1) reports a dummy headset that
+-- lies on the floor rolled upside down and never moves. With this on, such a headset is lifted to eye height and turned
+-- upright (vr.fix below), so its window shows what a player would see. Real headsets are never changed.
+local nullFix = con.var({ name = 'cl_vr_nullhmd', default = 1,
+  help = 'VR testing: lift and turn upright the dummy headset of SteamVR\'s null driver (tools/vr_null_hmd.ps1)' })
+local NULL_EYE = 1.7
 local DEADZONE = 0.2
 local snapArmed = true
 -- room-scale anchor (tracking space x, z of the head as of the last two usercmds)
 local anchorX, anchorZ, prevX, prevZ
 
--- yaw (around +Y, 0 = looking down -Z) and pitch of a rotation, from where it points
+-- yaw (around +Y, 0 = looking down -Z) and pitch of a tracking-space rotation (with vr.fix), from where it points
 local function yawPitch(angle, ax, ay, az)
   local q = quat(angle, ax, ay, az)
+  if vr.fix then q = quat(vr.fix.roll, 0, 0, 1) * q end
   local f = q * vec3(0, 0, -1)
   return math.atan2(-f.x, -f.z), math.asin(math.max(-1, math.min(1, f.y)))
+end
+
+-- the head's x, z in the tracking space as the world sees it: with vr.fix that space is rolled around Z (origin
+-- below), which turns tracking x into -x for the half turn, so the room-scale anchor uses the rolled position
+local function headXZ()
+  local hx, hy, hz = lovr.headset.getPosition('head')
+  hx, hy, hz = hx or 0, hy or 0, hz or 0
+  if vr.fix then
+    local c, s = math.cos(vr.fix.roll), math.sin(vr.fix.roll)
+    hx = c * hx - s * hy
+  end
+  return hx, hz
 end
 
 -- tracking space (x, z) turned by the snap turns into world axes
@@ -91,19 +110,38 @@ local PRESSED = { -- one command per press; a fourth field is a check, fn(right 
 vr.HELD, vr.PRESSED = HELD, PRESSED -- for tests and addons
 local was = {}
 
+-- vr.fix: nil, or { roll } when the headset is SteamVR's null driver lying upside down on the floor (cl_vr_nullhmd):
+-- the tracking space is then turned by `roll` around the view axis and lifted NULL_EYE meters. Checked each frame.
+local function updateFix()
+  vr.fix = nil
+  if not nullFix:bool() then return end
+  local name = lovr.headset.getName and lovr.headset.getName() or ''
+  if not tostring(name):find(': null', 1, true) then return end
+  local _, _, _, angle, ax, ay, az = lovr.headset.getPose('head')
+  local up = quat(angle, ax, ay, az) * vec3(0, 1, 0)
+  if up.y >= 0 then return end
+  vr.fix = { roll = math.pi }
+end
+
+-- a tracking-space orientation (angle-axis) in the world: turned by the snap turns (and vr.fix)
+local function worldQuat(angle, ax, ay, az)
+  if vr.fix then return quat(vr.turn, 0, 1, 0) * quat(vr.fix.roll, 0, 0, 1) * quat(angle, ax, ay, az) end
+  return quat(vr.turn, 0, 1, 0) * quat(angle, ax, ay, az)
+end
+
 -- the tracking space in the world: its floor at the player's feet, the anchor (the head as the movement code last
 -- saw it) over the player's position, turned by the snap turns
 local function updateOrigin()
   local x, y, z = cl.localPosition()
   local ax, az = anchorX, anchorZ
   if not ax then
-    local hx, _, hz = lovr.headset.getPosition('head')
-    ax, az = hx or 0, hz or 0
+    ax, az = headXZ()
   elseif prevX and cl.pred then
     local t = math.min(1, cl.tickAccum * cl.tickrate) -- the same blend as cl.localPosition
     ax, az = prevX + (anchorX - prevX) * t, prevZ + (anchorZ - prevZ) * t
   end
   origin:identity():translate(x, y, z):rotate(vr.turn, 0, 1, 0):translate(-ax, 0, -az)
+  if vr.fix then origin:translate(0, NULL_EYE, 0):rotate(vr.fix.roll, 0, 0, 1) end
 end
 
 -- the pointing pose of a hand in the world (-Z forward), or nil when it isn't tracked
@@ -130,8 +168,13 @@ function vr.worldPose(device)
   if not h.isTracked(device) then return nil end
   local x, y, z, angle, ax, ay, az = h.getPose(device)
   local px, py, pz = lovr.math.mat4(origin):translate(x, y, z):getPosition()
-  local qx, qy, qz, qw = (quat(vr.turn, 0, 1, 0) * quat(angle, ax, ay, az)):unpack(true)
+  local qx, qy, qz, qw = worldQuat(angle, ax, ay, az):unpack(true)
   return px, py, pz, qx, qy, qz, qw
+end
+
+-- a point in the tracking space (e.g. a skeleton joint from lovr.headset.getSkeleton) in the world
+function vr.trackingToWorld(x, y, z)
+  return lovr.math.mat4(origin):translate(x, y, z):getPosition()
 end
 
 -- how far each finger of a hand is curled (0..1, proto.FINGERS order) into p[base + 1 .. base + 5]. With a hand
@@ -158,7 +201,9 @@ function vr.fingerCurls(dev, p, base)
       local total = 0
       for k = j, j + joints - 3 do total = total + bend(sk, k, k + 1, k + 2) end
       local perJoint = total / (joints - 2)
-      p[base + f] = math.max(0, math.min(1, (perJoint - 0.15) / 1.25))
+      -- at least 1/255: a straight finger is measured, and five zeros (what proto.writePose sends for anything under
+      -- 1/510) mean no finger data (an untracked hand, controllers at rest: addons/vrgestures)
+      p[base + f] = math.max(1 / 255, math.min(1, (perJoint - 0.15) / 1.25))
     end
     return true
   end
@@ -201,6 +246,7 @@ end
 function vr.update(dt)
   if not vr.enabled then return end
   local h = lovr.headset
+  updateFix()
   updateOrigin()
   local _, _, _, angle, ax, ay, az = h.getPose('head')
   vr.headYaw, vr.headPitch = yawPitch(angle, ax, ay, az)
@@ -267,8 +313,7 @@ end
 -- called for each usercmd (client/game.lua): the head's walk in the room since the last one, and the hand's offset
 function vr.fillCmd(cmd)
   if not vr.enabled then return end
-  local hx, _, hz = lovr.headset.getPosition('head')
-  hx, hz = hx or 0, hz or 0
+  local hx, hz = headXZ()
   local dx, dz = 0, 0
   if anchorX then dx, dz = toWorld(hx - anchorX, hz - anchorZ) end
   -- a jump (tracking lost, recentering): just follow it, don't move the player
@@ -300,7 +345,7 @@ function vr.setViews(pass)
   end
   local x, y, z, angle, ax, ay, az = lovr.headset.getPose('head')
   local px, py, pz = lovr.math.mat4(origin):translate(x, y, z):getPosition()
-  return px, py, pz, quat(vr.turn, 0, 1, 0) * quat(angle, ax, ay, az)
+  return px, py, pz, worldQuat(angle, ax, ay, az)
 end
 
 -- simulator: the mouse turns the simulated head (instead of LÖVR's own simulator controls, which use the same keys

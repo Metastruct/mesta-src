@@ -771,6 +771,13 @@ function view.draw(pass, dt)
 
   local cx, cy, cz, q = view.camera()
   local vfov, camYaw = 1, input.yaw
+  if view.headCamera and view.vr and view.vr.enabled then
+    -- a VR screenshot (client/main.lua): from the head, like the headset sees it; view.camera() is the right hand,
+    -- whose own arm would fill the picture
+    local x, y, z, qx, qy, qz, qw = view.vr.worldPose('head')
+    if x then cx, cy, cz, q = x, y, z, quat.pack(qx, qy, qz, qw) end
+    camYaw = view.vr.turn + view.vr.headYaw
+  end
   if view.vr and view.vr.isHeadsetPass(pass) then
     -- VR: the headset's own views and projections, moved to where the player stands
     cx, cy, cz, q = view.vr.setViews(pass)
