@@ -1,8 +1,10 @@
 # LÖVR or Godot for mesta? A side-by-side comparison
 
-Written 2026-12-21 to help decide whether mesta stays on LÖVR or moves to Godot. Each claim below was checked against
-source code or documentation on that day. Where something was not measured or not checked, the text says so.
-Estimates are for one developer who knows the codebase, and they are rough.
+Written 2026-12-21 to help decide whether mesta stays on LÖVR or moves to Godot. Claims about source code (mesta, our
+LÖVR fork, Godot 4.8) were checked against that source on that day. GitHub star counts, version numbers of
+third-party plugins and the status of third-party projects (RmlUi extensions and the like) were taken from the web and
+not re-checked. Where something was not measured or not checked, the text says so. Estimates are for one developer
+who knows the codebase, and they are rough.
 
 Sources used:
 
@@ -125,6 +127,18 @@ hybrid** only if in-world web or video, an editor, or a much larger avatar and U
 - **The catch for mesta**: "Create Physical Skeleton" is an editor action. mesta's avatars are loaded at run time
   (any `.vrm`/`.glb` in an `assets/avatars` folder, also downloaded), so the physical bones would have to be built
   from code at run time. That is possible with the same node API, but it is still our code to write.
+- **Known problems** (from the web, not tried here; nothing ragdoll-related was built in Godot for this study):
+  - Every `PhysicalBone3D` starts with an unconstrained pin joint
+    ([ragdoll docs](https://docs.godotengine.org/en/stable/tutorials/physics/ragdoll_system.html)), so each joint
+    type and limit has to be set and tuned by hand. The joint settings have little documentation on Godot's side
+    ([godot-jolt discussion #825](https://github.com/godot-jolt/godot-jolt/discussions/825)).
+  - Under Jolt, Godot ignores several joint settings (the soft-limit ones, and the cone-twist joint's bias,
+    softness and relaxation, see above), so tuning that works with Godot Physics may not carry over.
+  - Forum users report floppy or unstable ragdolls under Jolt, especially active ragdolls
+    ([floppy ragdolls](https://forum.godotengine.org/t/making-firmer-ragdolls/59387),
+    [active ragdolls with Jolt](https://forum.godotengine.org/t/active-ragdolls-in-godot-jolt-is-it-even-possible/117047)).
+  - `PhysicalBone3D` lacks much of `RigidBody3D`'s API (`apply_force`, `center_of_mass`, contact signals); a proposal
+    to add it is still open ([godot-proposals#8008](https://github.com/godotengine/godot-proposals/issues/8008)).
 
 ### Effort to get it
 
@@ -132,11 +146,12 @@ hybrid** only if in-world web or video, an editor, or a much larger avatar and U
 |---|---|---|
 | LÖVR, Lua only | Per death: capsule colliders per humanoid bone (sized from the rig we already find), Ball/Cone joints for shoulders, hips and neck, Hinge joints for elbows and knees, initial velocity from the player, then each frame copy the collider poses into the bones (`setRootQ`). Client-side only, like corpses today, so no protocol change. Without twist limits, forearms and shins can spin, so it needs damping and careful axes. | 4–6 days |
 | LÖVR plus an engine patch | Bind Jolt's `SwingTwistConstraint` as a new joint type (`physics.c`/`physics.h`/`l_physics_joints.c`, following the Cone joint). That gives real cone and twist limits. It is a small patch, but one more fork commit to carry and rebuild in CI. | +1–2 days |
-| Godot | Build `PhysicalBone3D`s at run time from the humanoid bone map (or from VRM's humanoid mapping), tune limits once per bone class, and start the simulation on death. Partial ragdoll (Influence) comes free. | 2–4 days, after the avatar pipeline exists in Godot |
+| Godot | Build `PhysicalBone3D`s at run time from the humanoid bone map (or from VRM's humanoid mapping), tune limits once per bone class, and start the simulation on death. Partial ragdoll (Influence) comes free. | 2–4 days, after the avatar pipeline exists in Godot. **Unverified**: nothing was built, and the tuning problems listed above can add to it. |
 
-**Verdict**: **Godot is easier**, and its ragdolls will look better sooner (twist limits, partial ragdoll, editor
-tuning). In LÖVR it is about one week of Lua, plus a small engine patch for good joints. That is not a reason on its
-own to switch engines.
+**Verdict**: **Godot is probably easier to start**, because the twist-limited joint, partial ragdoll (Influence) and
+editor tuning already exist. Whether its ragdolls would also look better sooner is **not shown**: nothing was built in
+Godot, and users report tuning and stability problems with `PhysicalBone3D` under Jolt. In LÖVR it is about one week
+of Lua, plus a small engine patch for good joints. That is not a reason on its own to switch engines.
 
 ---
 
@@ -313,8 +328,10 @@ What it would cost:
    lua-gdextension plus a `lovr.*` shim on the client.
    - Addons call `lovr.timer` 79 times, `lovr.graphics` 41, `lovr.math` 24, `lovr.filesystem` 19, `lovr.headset`
      18, `lovr.thread` 16, `lovr.data` 11 and `lovr.audio` 8.
-   - Client addons draw with LÖVR's immediate-mode `Pass`: **419 `pass:` calls in 34 addon files**, mostly
-     `setColor`, `setShader`, `push`/`pop`, `sphere`, `box`, `plane`, `text` and `draw`.
+   - Client addons draw with LÖVR's immediate-mode `Pass`: **419 lines containing `pass:` in 34 addon files**,
+     mostly `setColor`, `setShader`, `push`/`pop`, `sphere`, `box`, `plane`, `text` and `draw`. (Counted as lines
+     matching `pass:` in every `.lua` file under `game/addons`. Leaving out the imgui addon's `imgui_world.lua`
+     gives 409 lines in 33 files.)
    - Godot has no immediate-mode equivalent, so that is a drawing layer on `ImmediateMesh`/`MultiMesh` (MESTA-NOTES
      §8.3 estimates 3–6 weeks for the addon API).
 3. **The protocol stays the contract.** Bumping `proto.VERSION` means updating `net_client.gd` too, so CI should run
@@ -393,16 +410,23 @@ which is the same work as a full move minus the server.
   - A **chat history window** in this system is a scrollable panel of text lines, which is **1–3 days**.
 - **imgui** (`addons/imgui`, an experiment): cimgui loads over FFI. It is built by `build.sh` for **Linux only**,
   so there is no Windows DLL yet.
-  - An **engine gap** forces software rasterising: `pass:draw(mesh)` with a Lua-built `Mesh` produced zero fragments
-    in our fork (`docs/agents-experiments.md`). The addon therefore rasterises ImGui's triangles in Lua into a
-    texture, with visible artifacts.
-  - The mesh-draw problem would have to be fixed in the engine first (time unknown until it is debugged).
+  - The addon rasterises ImGui's triangles in Lua into a texture, with visible artifacts, because in that
+    experiment `pass:draw(mesh)` with a Lua-built `Mesh` produced zero fragments (`docs/agents-experiments.md`). The
+    experiment did not chase the cause.
+  - **That result is not an engine gap.** A minimal test on 2026-12-21 (a scratch LÖVR project run with our
+    `mesta.exe`, fork commit `1deef4a9`) drew Lua-built meshes into an offscreen pass and read the pixels back:
+    the default vertex format (CPU and GPU storage), a custom `VertexPosition` format, 1-based indices, and an
+    ImGui-like format (`vec2` position, `vec2` UV, `un8x4` colour) with and without a texture all rasterised as
+    expected. The experiment's zero fragments were most likely a usage problem (the same notes also misread
+    `setIndices` as 0-based upstream; it is 1-based in our fork and upstream alike). Not tested: the window
+    pass, and ImGui's real draw data with scissor rectangles.
+  - So a Windows cimgui DLL plus a real `Mesh` renderer for the addon is about **2–5 days** (an estimate; not done).
 - **RmlUi**: **no LÖVR binding exists** (searched; the only LÖVR VR GUI library found is the immediate-mode
   [lovr-ui](https://github.com/immortalx74/lovr-ui)).
   - RmlUi is C++ and produces vertices, indices and draw commands for a renderer you supply.
-  - For LÖVR that means a C shim (FFI cannot call C++), a render interface on top of `Mesh` (blocked by the same
-    mesh-draw problem) and input routing.
-  - Estimate: **2–4 weeks**, after the mesh fix.
+  - For LÖVR that means a C shim (FFI cannot call C++), a render interface on top of `Mesh` (which works, see above)
+    and input routing.
+  - Estimate: **2–4 weeks**.
 - **CEF**: nothing for LÖVR. gdcef and godot-cef are Godot extensions, and reusing them means writing CEF glue in
   `engine/` ourselves (agents-experiments.md, "godot-cef: evaluated, rejected").
   - Video today is ffmpeg as a subprocess piping RGBA and PCM (`addons/video`), because libmpv crashed in-process
@@ -450,7 +474,7 @@ project. RmlUi or CEF on Godot is mostly integration.
 | **Linux server** | Headless LÖVR, built and running on Debian. | Any Godot binary with `--headless`, or a dedicated-server export. | Same in the hybrid (the Lua server stays). |
 | **Web export** | LÖVR has a web build (WebGPU `gpu_web.c`, WebXR `headset.js`) using PUC Lua, so **mesta's FFI code would not run**; ENet (UDP) can't run in a browser. Not a target today. | Web export works for GDScript; LuaJIT is unavailable on the web (lua-gdextension falls back to Lua 5.4, so FFI code fails there too); ENet is unavailable in browsers (WebSocket and WebRTC are). | Neither engine gives mesta a web client cheaply. The server would need a WebSocket or WebRTC transport either way. |
 | **Licence** | MIT (LÖVR), MIT (Jolt). | MIT (Godot, Jolt, lua-gdextension, gdcef, XR Tools, netfox, godot-vrm). CEF is BSD; no proprietary codecs. | Equal. |
-| **Community and risk** | LÖVR: [2.6k stars](https://github.com/bjornbytes/lovr), mostly one maintainer (bjornbytes). We carry 3 fork commits and have hit engine bugs (the `pass:pop` uniform bug, the mesh-draw gap). Upstream `dev` moves fast; the fork is level with it today (0 behind). | Godot: [123k stars](https://github.com/godotengine/godot), a foundation, releases every few months. Our risk moves to third parties: lua-gdextension (one maintainer, 0.8.x), godot-vrm, XR glue on SteamVR (the port already hit an OpenXR 1.1 to 1.0 fallback). | The Godot engine is a lower risk. The Lua glue on Godot carries similar or higher risk than LÖVR itself. |
+| **Community and risk** | LÖVR: [2.6k stars](https://github.com/bjornbytes/lovr), mostly one maintainer (bjornbytes). We carry 3 fork commits and have hit engine bugs (for example `pass:pop('state')` keeping the newer shader's uniforms, worked around in `client/view.lua`). Upstream `dev` moves fast; the fork is level with it today (0 behind). | Godot: [123k stars](https://github.com/godotengine/godot), a foundation, releases every few months. Our risk moves to third parties: lua-gdextension (one maintainer, 0.8.x), godot-vrm, XR glue on SteamVR (the port already hit an OpenXR 1.1 to 1.0 fallback). | The Godot engine is a lower risk. The Lua glue on Godot carries similar or higher risk than LÖVR itself. |
 
 ---
 
@@ -460,15 +484,17 @@ project. RmlUi or CEF on Godot is mostly integration.
 
 | Option | What it means | Rough time for today's feature set | Gained | Lost |
 |---|---|---|---|---|
-| **(A) Stay on LÖVR** | Keep everything, and fill the gaps the user asked about. | Ragdoll 1–1.5 weeks (with the swing-twist patch). Hand fix 1–2 days. Full body 1.5–2 weeks. Chat history panel 1–3 days. Addon hot reload about 1 day. Windows cimgui plus the mesh-draw fix: days to weeks (unknown until debugged). RmlUi 2–4 weeks if still wanted. CEF: a large C++ project, best avoided. **About 1–1.5 months for everything the user asked about.** | Nothing is rewritten. Lua stays first-class. A tiny build. The server, tests and deploy are untouched. | Still no editor, retargeting, IK library or CEF. Renderer and avatar features remain ours to build. Exposure to a small upstream. |
-| **(B) Hybrid: Godot client, Lua server and protocol kept** | A Godot client speaks protocol 11 to the existing server. Client addons run on lua-gdextension through a `lovr.*` and `Pass` shim. | Playable client (props, chat UI, scoreboard, reconcile, `net` library, VRM avatars, VR hands): **about 2 months**. Voice: +1 week. Most addons on the client: **+1–2 months** (drawing is the hard part). **About 3–4 months** (MESTA-NOTES §8.4, §8.7). | Godot's renderer, XR, IK, ragdolls, UI, CEF, editor and importers. The server, rcon, bots, tests and deploy stay. | Two engines to maintain. Two runtimes for shared Lua (or a pmove shim). Every protocol change hits two clients. Client size grows about 10x (more with CEF). |
-| **(C) Full move** | Rewrite the server in Godot too (Lua via lua-gdextension, or GDScript). | (B) plus **1–2 months** for the server (MESTA-NOTES §8.7): **about 4–6 months**, plus re-doing the Linux deploy and tests. | One engine. | All of (B)'s losses except the dual engine. The best-tested part of mesta gets rewritten, and server-side Lua depends on a young binding. |
+| **(A) Stay on LÖVR** | Keep everything, and fill the gaps the user asked about. | Ragdoll 5–8 days (with the swing-twist patch). Hand fix 1–2 days. Full body 1.5–2 weeks. Chat history panel 1–3 days. Addon hot reload about 1 day. **Together about 15–24 working days, so 3–5 weeks, without RmlUi.** RmlUi: +2–4 weeks, so **about 5–9 weeks with it.** Windows cimgui with a real `Mesh` renderer: +2–5 days if wanted. CEF: a large C++ project, best avoided. | Nothing is rewritten. Lua stays first-class. A tiny build. The server, tests and deploy are untouched. | Still no editor, retargeting, IK library or CEF. Renderer and avatar features remain ours to build. Exposure to a small upstream. |
+| **(B) Hybrid: Godot client, Lua server and protocol kept** | A Godot client speaks protocol 11 to the existing server. Client addons run on lua-gdextension through a `lovr.*` and `Pass` shim. Playable client: **about 1–2 months**. The source gives two figures: §8.4 says 2–4 weeks for a client useful on the public server (props, chat UI, scoreboard, interpolation and reconcile, `net` library, VRM avatars), and §8.7 says about 2 months for a list that adds voice (about 1 week, §8.4) and VR hands and room-scale (1–2 weeks, §8.5). Adding those to §8.4 gives 4–7 weeks; §8.7's 2 months is the rounder, more cautious figure. Most addons on the client: **+1–2 months** (§8.7; §8.3 says 3–6 weeks for the addon API; drawing is the hard part). **About 2–4 months in total** (MESTA-NOTES §8.3–§8.5, §8.7). | Godot's renderer, XR, IK, ragdolls, UI, CEF, editor and importers. The server, rcon, bots, tests and deploy stay. | Two engines to maintain. Two runtimes for shared Lua (or a pmove shim). Every protocol change hits two clients. Client size grows about 10x (more with CEF). |
+| **(C) Full move** | Rewrite the server in Godot too (Lua via lua-gdextension, or GDScript). | (B) plus **1–2 months** for the server (MESTA-NOTES §8.7): **about 3–6 months**, plus re-doing the Linux deploy and tests. | One engine. | All of (B)'s losses except the dual engine. The best-tested part of mesta gets rewritten, and server-side Lua depends on a young binding. |
 
 ### What I would do
 
-1. **Choose (A) now.** Everything the user asked about can be done on LÖVR in about 4–6 weeks in total. The two
-   hardest items, ragdoll and full body, are about 1–2 weeks each, and the plans for them already exist
-   (`client/corpses.lua`, `docs/vr-full-body.md`).
+1. **Choose (A) now.** Ragdoll, the hand fix, full body, a chat-history panel and addon hot reload can be done on
+   LÖVR in about **3–5 weeks**. RmlUi, which was also asked about, would add 2–4 weeks (**5–9 weeks with it**); I
+   leave it out because a world panel covers the chat-history need and RmlUi on LÖVR means writing and carrying a
+   C++ binding. The two hardest items, ragdoll and full body, are about 1–2 weeks each, and the plans for them
+   already exist (`client/corpses.lua`, `docs/vr-full-body.md`).
    - Do the hand-orientation fix first (palm pose or the skeleton's wrist, and a rest frame from the finger bones).
      It is cheap and visible.
    - Build the chat history as a world panel, not RmlUi.
@@ -493,3 +519,6 @@ project. RmlUi or CEF on Godot is mostly integration.
 - Godot imgui extensions.
 - Steam Audio extensions for Godot.
 - Whether LÖVR can switch between desktop and VR at run time.
+- `pass:draw(mesh)` on the window pass, and ImGui's real draw data through a `Mesh` renderer (only offscreen mesh
+  drawing was tested).
+- Ragdolls in Godot (nothing was built; the 2–4 day estimate is a guess).

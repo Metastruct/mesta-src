@@ -57,6 +57,11 @@ video (libmpv via LuaJIT FFI) or web content (godot-cef) in mesta? Findings:
   default mesh format, and with/without an index buffer; `pass:plane` / `pass:line` /
   `pass:draw(model)` all rasterize fine in the same state, so it is specific to the mesh vertex
   source in the Pass path. Not chased further - the addon works around it instead.
+  - Correction (2026-12-21): a minimal scratch project on mesta.exe (fork 1deef4a9) drew Lua-built
+    meshes into an offscreen pass fine (default format cpu/gpu, custom VertexPosition format,
+    1-based indices, an ImGui-like vec2/vec2/un8x4 format with and without a texture; pixels read
+    back). So this was most likely a usage problem in the experiment, not an engine gap. The
+    window pass and ImGui's real draw data with scissor were not retested.
 - Workaround (game/addons/imgui/lua/autorun/client/imgui_world.lua): software-rasterize ImGui's
   axis-aligned quads in Lua (triangle edge functions into an ffi u8 buffer, font atlas sampled
   nearest from its CPU pixels, premultiplied over-blend), upload via `texture:setPixels` (the
@@ -64,5 +69,5 @@ video (libmpv via LuaJIT FFI) or web content (godot-cef) in mesta? Findings:
   widget quads show streak/triangle coverage artifacts in the demo panel; text renders readable.
 - This LuaJIT build refuses to assign fields on function values (`f.prev = 1` errors); callback
   chaining must keep the previous function in a table.
-- Fork datatypes: `setIndices` is 1-based (upstream LÖVR is 0-based); `newMesh` storages are
+- Fork datatypes: `setIndices` is 1-based (as in upstream LÖVR: `l_graphics_mesh.c` subtracts 1); `newMesh` storages are
   'cpu'/'gpu' (no 'stream'); render-target textures need the 'transfer' usage for `setPixels`.
