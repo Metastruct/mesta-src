@@ -5,7 +5,8 @@
 # LÖVR fork) comes from the third argument when given: a bundle of the fork's branches (`git -C <fork> bundle create
 # lovr.bundle mesta`) or a git URL; without it, from the url in .gitmodules.
 # Sets up: ~user/mesta (git checkout), headless LÖVR build, cfg/server.cfg with a random
-# rcon_password (first install only), a systemd user service with linger, and nginx on TCP 27016.
+# rcon_password (first install only), the optional selenite module with WebRTC (deploy/install_selenite.sh),
+# a systemd user service with linger, and nginx on TCP 27016.
 set -e
 src=${1:?usage: install_server.sh <bundle-or-url> [user]}
 user=${2:-srcds}
@@ -43,6 +44,10 @@ if [ -z "$want" ] || [ "$want" != "$have" ]; then
   as_user sh "$dir/tools/build_server_linux.sh"
   echo "$want" | as_user tee "$dir/engine/lovr/build-server/.built" >/dev/null
 fi
+
+# optional: the selenite module with selenite.rtc (WebRTC data channels) next to the server's lovr. Never fatal:
+# without it the server runs as before (MESTA_SKIP_SELENITE=1 skips it)
+sh "$dir/tools/deploy/install_selenite.sh" "$dir" "$user" || echo "WARNING: selenite step failed; continuing without it"
 
 cfg="$dir/game/cfg/server.cfg"
 if [ ! -f "$cfg" ]; then
