@@ -582,6 +582,9 @@ local function makeCmd()
     mousex = mx, mousey = my, wheel = wheel,
   }
   if cl.fillCmd then cl.fillCmd(cmd) end -- VR: room-scale walking and the hand's aim (client/vr.lua)
+  -- GMod's CreateMove: addons may change the usercmd before it is predicted and sent (the pen addon drops attack
+  -- while a pen is held; the server's StartCommand hook does the same)
+  hook.Run('CreateMove', cmd)
   return cmd
 end
 

@@ -715,6 +715,8 @@ end
 -- usercmd processing
 ---------------------------------------------------------------------------
 local function runCmd(p, cmd, dt)
+  -- GMod's StartCommand: addons may change the usercmd before it runs (the pen addon drops attack while a pen is held)
+  hook.Run('StartCommand', p, cmd)
   local s = p.state
   local w = weapons.byId[cmd.weapon]
   if w then p.weapon = cmd.weapon end

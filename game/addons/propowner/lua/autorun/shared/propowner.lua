@@ -255,7 +255,8 @@ if SERVER then
       end
     end
     -- nothing left to wait for them: no record (props are what a record keeps)
-    if SV.propCount(p) == 0 then hook.Run('OwnerExpired', info(p)) return end
+    -- (other addons can keep the record for what else the player owns: the pen's drawings, hook LeaverOwnsMore)
+    if SV.propCount(p) == 0 and not hook.Run('LeaverOwnsMore', p) then hook.Run('OwnerExpired', info(p)) return end
     local rec = { player = p, name = p.name, ip = p.ip, id = p.id, admin = p.admin == true, leftAt = now(),
       handedOver = handedOver or nil }
     if propowner.graceOf(rec) <= 0 then -- server/main.lua removes them
