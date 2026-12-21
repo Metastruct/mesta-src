@@ -4,6 +4,7 @@ extends Node3D
 
 var level: Level
 var player: Player
+var lua_host: LuaHost
 var hud: Label
 var opts := {}
 var t := 0.0
@@ -34,6 +35,11 @@ func _ready() -> void:
 		var c: PackedFloat64Array = opts.pos.split_floats(",")
 		player.spawn(Vector3(c[0], c[1], c[2]), player.yaw)
 		player.state.noclip = true
+	lua_host = LuaHost.new()
+	lua_host.name = "LuaHost"
+	add_child(lua_host)
+	lua_host.start(self)
+	if opts.has("luabench"): print("[lua bench] ", lua_host.bench())
 	print("level %s loaded, spawn %s, %d spawns" % [level.level_name, sp, level.spawns.size()])
 
 func _physics_process(_dt: float) -> void:
@@ -48,9 +54,9 @@ func _process(dt: float) -> void:
 	t += dt
 	if player:
 		var s := player.state
-		hud.text = "mesta/godot  fps %d  pos (%.1f, %.1f, %.1f)  speed %.2f  %s%s%s\nWASD move, Space jump, Shift run, Ctrl crouch, V noclip, click = mouse look, Esc = release" % [
+		hud.text = "mesta/godot  fps %d  pos (%.1f, %.1f, %.1f)  speed %.2f  %s%s%s\nWASD move, Space jump, Shift run, Ctrl crouch, V noclip, click = mouse look, Esc = release%s" % [
 			Engine.get_frames_per_second(), s.pos.x, s.pos.y, s.pos.z, player.speed(),
-			"ground" if s.onground else "air", " ducked" if s.ducked else "", " noclip" if s.noclip else ""]
+			"ground" if s.onground else "air", " ducked" if s.ducked else "", " noclip" if s.noclip else "", ("\n" + "\n".join(lua_host.chat_lines.slice(-5))) if lua_host else ""]
 		if int(t * 2) != int((t - dt) * 2) and opts.has("walk"):
 			print("t=%.1f pos=%s speed=%.2f onground=%s" % [t, s.pos, player.speed(), s.onground])
 	if opts.has("shot") and not _shot_done and t >= float(opts.get("shot_at", "4")):
