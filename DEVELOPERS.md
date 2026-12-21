@@ -9,7 +9,7 @@ testing and the public test server.
 |---|---|
 | `engine/lovr` | Our LÖVR fork (branch `mesta`: upstream `dev` plus our engine commits), a git submodule. |
 | `game/` | The LÖVR project: `main.lua` / `conf.lua` dispatch to the server, client or tests. |
-| `game/lib/` | Realm-agnostic libraries: `buf` (FFI byte buffers), `hook`, `timer` (GMod-style), `addons` (loader), `json`, `credits`, `log`, `socket`, `selenite` (optional native network runtime), `rtcchannel` (unreliable live data over WebRTC or the net library). |
+| `game/lib/` | Realm-agnostic libraries: `buf` (FFI byte buffers), `hook`, `timer` (GMod-style), `addons` (loader), `json`, `credits`, `log`, `socket`, `selenite` (optional native network runtime), `rtcchannel` (unreliable live data over WebRTC or the net library), `gurl` (safe hosts for pasted URLs, share links to direct downloads). |
 | `.github/workflows/` | CI: builds, tests and the nightly downloads. |
 | `game/shared/` | Code that runs on both sides: protocol, player movement, level loading, convars, weapons registry. |
 | `game/server/` | Dedicated server: authoritative simulation, snapshots, lag compensation, voice relay, prop carrying (`grab.lua`), REPL, status page and web console (`http.lua`, `web/`). |
@@ -146,6 +146,25 @@ GMod-style libraries:
 - `SkyLighting(L, skyName)` client hook: change this frame's lighting (`L.sun`, `L.sunColor`, `L.skyAmb`, `L.groundAmb`,
   `L.fog`; a copy of the sky's preset). `DrawShadowCasters(pass)` client hook: draw your own geometry into the shadow map.
   `cl.useBlockers[name] = true` (client): your addon takes the E key this frame (a panel under the crosshair).
+- `PlayerActivity(p)` client hook: return a short text and it shows in orange under that player's name tag and on the
+  scoreboard (the reserve addon returns its "in <activity>" label).
+- Reservations (`game/addons/reserve`, a port of Metastruct's GMod `reserveplayer.lua`): an activity (minigame) reserves
+  its players so others can see who is busy. Server: `ply:Reserve(name, data)` (false, why while reserved for another
+  activity; `data.label` is what others see, default `in <name>`, `data.clearOnDeath` ends it on death),
+  `ply:Unreserve([name])`, `ply:GetReserved()` -> name, data, `ply:IsReserved()`, `ply:IsReservedFor(name)`,
+  `player.GetReserved(name)`, `player.GetReservable()`. Both realms: `reserve.get(p)`, `reserve.isReserved(p)`,
+  `reserve.players(name)`, `reserve.free()`. Hooks: `CanReserve(p, name, data)` (return false to refuse),
+  `PlayerReserved(p, name, data, prevName)`, `PlayerUnreserved(p, name, reason, data)` (reason `unreserve`,
+  `disconnect`, `death`). Reservations end when the player leaves. Example: aowl's `!busy`, `!unbusy`, `!activities`.
+- URLs from other players (`lib/gurl.lua`, `client/urls.lua`): `gurl.transform(url)` turns share links (Dropbox,
+  Google Drive, GitHub, GitLab, OneDrive, Pastebin) into direct downloads, `gurl.check(url, trustedHosts)` says whether a
+  host is on gurl's safe list (vendored in `lib/thirdparty/gurl/url_whitelist.lua`; update it from upstream), and the
+  shared hook `CanAccessUrl(url)` can decide first (true/false). On the client, `urls.allowed(url)` adds the game
+  server's own hosts (its address, `sv_downloadurl`, `sv_photo_public`), `cl_url_allow` / `url_allow` and
+  `cl_allow_any_url`; `urls.notifyBlocked(url, what)` shows the one-time notice, and the client hook
+  `URLPolicyChanged()` runs when the user changes either convar, so blocked things can retry. Anything that fetches a
+  URL someone else chose must go through it: the photos addon (`photos.requestURL`, also the chat's pictures) and the
+  media player do; the server transforms `!photo` / `!movie` links and tells the spawner when a host is not safe.
 - `SetupLights` client hook: add point lights for the frame (`lights[#lights + 1] = { x, y, z, color = {r, g, b}, intensity, range }`, 8 max).
 - `PropSpawned(prop, spawnlistEntry, ply)` server hook: a map prop or a tool gun prop was spawned. Maps list fixed props in
   their level definition (`startProps = { { name = 'Radio', x, z, yaw } }`, by spawn-list name) and static models
@@ -288,8 +307,8 @@ Priority: keep multiplayer solid first.
 - **Photo viewer prop**: pasting a JPEG URL in chat (or `!photo <url>`) spawns a floating picture showing it. No gravity,
   but air friction (linear and angular damping), so a tossed or pushed photo slows down and stops in the air. Clients
   download the image (lovr-http, like FastDL), decode it into a texture and draw it on a thin frame sized to the image's
-  aspect ratio. Limit the size and number of images a client loads, and only fetch from allowed hosts (the photo upload
-  server at first). URL whitelisting reference: [gurl](https://github.com/Metastruct/gurl/).
+  aspect ratio. Limit the size and number of images a client loads. Allowed hosts: done with a port of
+  [gurl](https://github.com/Metastruct/gurl/) (`lib/gurl.lua`, `client/urls.lua`).
 - Port 27017 for a second server.
 - More footstep surfaces (only sand and stone now; the level picks one with `surface`, physics props sound like stone).
   Per-material surfaces from the level model would be better.

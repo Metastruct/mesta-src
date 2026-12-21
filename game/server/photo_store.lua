@@ -16,7 +16,7 @@ local photo_store = {}
 
 local uploadsVar = con.var({ name = 'sv_photos_uploads', default = 1, help = 'Allow players to upload photos to the server (JWT-signed, stored content-addressed)' })
 local secretVar = con.var({ name = 'sv_photo_secret', default = '', help = 'JWT signing secret for photo uploads (empty = a random one per boot)' })
-local publicVar = con.var({ name = 'sv_photo_public', default = '', help = 'Public base URL clients use for photo uploads/fetches (set this behind nginx); empty = derive from sv_http_ip/port' })
+local publicVar = con.var({ name = 'sv_photo_public', default = '', flags = { replicated = true }, help = 'Public base URL clients use for photo uploads/fetches (set this behind nginx); empty = derive from sv_http_ip/port. Replicated: clients trust its host for pictures (client/urls.lua)' })
 
 local MAX_UPLOAD = 4 * 1024 * 1024 -- 4 MiB per image
 photo_store.MAX_UPLOAD = MAX_UPLOAD

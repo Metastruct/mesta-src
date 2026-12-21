@@ -6,6 +6,10 @@
 -- textscreen addon. Each client fetches the image itself (the http plugin, on a background thread so a
 -- slow url never freezes the frame) and caches it in the save folder as download/photos/<hash>.<ext>.
 -- Readable from both sides: the picture is drawn twice, back to back, so it shows from either side.
+-- Links: the server turns share links into direct downloads (lib/gurl.lua: Dropbox, Google Drive, GitHub, ...)
+-- and warns the spawner when the host is not on gurl's safe list. Each client loads a picture only from a safe
+-- host, the game server, or a host it allowed (client/urls.lua: url_allow <host>, cl_allow_any_url 1); a blocked
+-- one stays a dark panel that names its host, with a one-time notice.
 --
 -- Net: photo_set (server -> everyone) u16 prop id, str url ('' = gone), float width;
 --      photo_full (server -> joiner) u16 count, then photo_set's fields x n.
@@ -16,6 +20,7 @@ _G.photos = photos
 local net = require 'shared.net'   -- networking (AddNetworkString, Start, ...)
 local util = require 'shared.util' -- viewDir and friends
 local selenite = require 'lib.selenite' -- async HTTP when the native module is present; else the thread below
+local gurl = require 'lib.gurl' -- safe hosts and share-link transforms
 
 photos.byProp = {} -- prop id -> { url =, width = }   (both realms)
 photos.MAX = 256    -- server cap on live photos
@@ -70,6 +75,7 @@ if SERVER then
   function photos.spawn(p, url, width)
     url = cleanURL(url)
     if not url then return nil, 'that is not an http(s) url' end
+    url = gurl.transform(url) -- a Dropbox/Drive/GitHub share page -> the file itself, for everyone
     if count() >= photos.MAX then return nil, 'too many photos on the server' end
     width = math.max(0.1, math.min(4, tonumber(width) or 1))
     local s = p.state
@@ -97,6 +103,12 @@ if SERVER then
     local pr, err = photos.spawn(p, url)
     if pr then
       SV.msgPrint(p, 'Photo spawned as prop #' .. pr.id .. ' (physics gun moves it, Remover/Z removes it)')
+      local d = photos.byProp[pr.id]
+      if d and not gurl.check(d.url) then
+        local host = gurl.host(d.url) or '?'
+        SV.msgPrint(p, host .. ' is not a safe image host: others see the photo only after url_allow ' .. host
+          .. ' or cl_allow_any_url 1 (imgur, Discord, Dropbox, GitHub and other big hosts just work)')
+      end
     else
       SV.msgPrint(p, 'Photo failed: ' .. tostring(err))
     end
@@ -126,10 +138,13 @@ elseif CLIENT then
   -- client: fetch the images, cache them, draw them
   ---------------------------------------------------------------------------
   local cl = require 'client.game'
+  local urls = require 'client.urls'
+  local worldtext = require 'client.worldtext'
 
   photos.tex = {}    -- url -> texture
   photos.failed = {} -- url -> true
   photos.queued = {} -- url -> true (handed to the fetch thread)
+  photos.blocked = {} -- url -> host: not fetched, the host is not trusted (client/urls.lua)
 
   -- the server's photo registry, mirrored here: photo_set updates one prop, photo_full the whole list
   local function readSet()
@@ -158,10 +173,13 @@ local okHttp, http = pcall(require, 'http')
 if not okThread then return end
 local inbox = threadModule.getChannel('photo_in')
 while true do
-  local url = inbox:pop(true)
-  if url == 'quit' then break end
+  local job = inbox:pop(true)
+  if job == 'quit' then break end
+  -- job = the url as the props and chat know it .. '\n' .. the url to fetch (gurl.transform's direct link)
+  local url, fetch = job:match('^(.-)\n(.*)$')
+  if not url then url, fetch = job, job end
   local ok, status, data
-  if okHttp then ok, status, data = pcall(http.request, url) end
+  if okHttp then ok, status, data = pcall(http.request, fetch) end
   if ok and status == 200 and data and #data > 0 then
     outbox:push(url .. '\n' .. data)
   else
@@ -196,12 +214,24 @@ end
     return nil
   end
 
-  local function request(url)
+  -- fetch a picture once; force skips the host check (the local player's own photodownload)
+  local function request(url, force)
+    if force and photos.blocked[url] then photos.failed[url], photos.blocked[url] = nil, nil end
     if photos.tex[url] or photos.queued[url] or photos.failed[url] then return end
+    local fetch = gurl.transform(url) -- chat links arrive as typed; the server already transformed !photo's
+    if not force then
+      local ok, _, host = urls.allowed(fetch)
+      if not ok then
+        photos.failed[url] = true
+        photos.blocked[url] = host or '?'
+        urls.notifyBlocked(fetch, 'Picture')
+        return
+      end
+    end
     photos.queued[url] = true
     if selenite.available then
       -- async: the callback fires from selenite.pump() in the client loop; no thread, no blocking
-      local handle = selenite.get(url, { timeout_ms = 20000 }, function(ok, status, body, err)
+      local handle = selenite.get(fetch, { timeout_ms = 20000 }, function(ok, status, body, err)
         photos.queued[url] = nil
         if ok and body and #body > 0 then
           if not cache(url, body) then photos.failed[url] = true end
@@ -213,9 +243,15 @@ end
       if handle then return end
     end
     ensureThread()
-    lovr.thread.getChannel('photo_in'):push(url)
+    lovr.thread.getChannel('photo_in'):push(url .. '\n' .. fetch)
   end
   photos.requestURL = request -- the chat's inline photos (client/chatimg.lua) fetch through here
+
+  -- url_allow / cl_allow_any_url changed: pictures that were blocked may load now
+  hook.Add('URLPolicyChanged', 'photos', function()
+    for url in pairs(photos.blocked) do photos.failed[url] = nil end
+    photos.blocked = {}
+  end)
 
   -- collect finished fetches (once a frame); on success make the texture, on failure remember it
   local function pump()
@@ -290,6 +326,17 @@ end
       pass:plane(mat4(m):rotate(side * math.pi, 0, 1, 0):translate(0, 0, 0.01):scale(width, height, 1))
     end
     pass:setMaterial()
+    local host = not tex and photos.blocked[d.url]
+    if host then
+      -- a blocked picture says why, on both sides, just in front of the panel
+      for side = 0, 1 do
+        local sm = mat4(m):rotate(side * math.pi, 0, 1, 0):translate(0, 0, 0.02)
+        local px, py, pz = sm:getPosition()
+        local text = 'not loaded: ' .. host .. ' (url_allow ' .. host .. ')'
+        local h = math.min(width * 0.06, width * 1.8 / math.max(1, #text))
+        worldtext.drawQuat(pass, text, px, py, pz, h, quat(sm:getOrientation()), 1, 0.85, 0.5, 1)
+      end
+    end
     pass:setColor(1, 1, 1)
     pass:pop('state')
     return true
@@ -375,7 +422,7 @@ end
   function photos.downloadFile(arg)
     local url = cleanURL(arg)
     if not url then con.print('photodownload: give an http(s) url') return false end
-    request(url)
+    request(url, true) -- you asked for this one yourself: no host check
     local ext = url:match('%.([%a%w]+)$') or 'img'
     if #ext > 5 then ext = 'img' end
     con.print(('photodownload: %s -> %s/download/photos/%s.%s'):format(url,

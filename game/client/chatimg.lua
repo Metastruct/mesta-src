@@ -2,7 +2,8 @@
 -- under that line in the HUD chat log. The fetch and the save-folder cache come from the photos
 -- addon (photos.requestURL / photos.tex), so an inline photo is cached and shows for everyone who
 -- typed it, exactly like a photo prop. World bubbles stay text: the log is the chat surface with
--- room for pictures.
+-- room for pictures. Share links are fetched as direct downloads and only from trusted hosts
+-- (photos.requestURL applies lib/gurl.lua and client/urls.lua); a blocked one stays a plain link.
 local chatimg = {}
 
 local EXTS = { '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp' }
@@ -68,4 +69,6 @@ function chatimg.request(line)
   local photos = _G.photos
   if photos and photos.requestURL then photos.requestURL(url) end
 end
+-- url_allow / cl_allow_any_url changed (client/urls.lua): ask again for the lines' pictures
+hook.Add('URLPolicyChanged', 'chatimg', function() asked = {} end)
 return chatimg

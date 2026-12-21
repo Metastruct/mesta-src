@@ -1,4 +1,4 @@
--- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|rtc
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|rtc|gurl|reserve
 local tests = {}
 
 function tests.level()
@@ -305,6 +305,104 @@ function tests.pen()
   print('pen ok')
 end
 
+-- lib/gurl.lua: the safe-host list (gurl's allowlist) and the share-link transforms
+function tests.gurl()
+  local gurl = require 'lib.gurl'
+  local function allowed(u, trusted) return (gurl.check(u, trusted)) end
+  -- Dropbox's new share links (scl/fi + rlkey) become direct downloads that keep their rlkey
+  local share = 'https://www.dropbox.com/scl/fi/abc123def/cat%20pic.png?rlkey=k3y9xyz&dl=0'
+  local direct = gurl.transform(share)
+  assert(direct == 'https://dl.dropboxusercontent.com/scl/fi/abc123def/cat%20pic.png?rlkey=k3y9xyz&dl=1', direct)
+  assert(allowed(direct) and allowed(share), 'dropbox is a safe host')
+  assert(gurl.transform('https://www.dropbox.com/scl/fi/x/y.jpg?rlkey=r&st=s&dl=0') ==
+    'https://dl.dropboxusercontent.com/scl/fi/x/y.jpg?rlkey=r&st=s&dl=1')
+  assert(gurl.transform('https://dropbox.com/scl/fi/x/y.jpg?rlkey=r&dl=0') == 'https://dl.dropboxusercontent.com/scl/fi/x/y.jpg?rlkey=r&dl=1')
+  assert(gurl.transform('https://www.dropbox.com/s/abcd123/efg.png?dl=0') == 'https://dl.dropboxusercontent.com/s/abcd123/efg.png')
+  assert(gurl.transform('http://dl.dropboxusercontent.com/s/a/b.png') == 'https://dl.dropboxusercontent.com/s/a/b.png')
+  -- Google Drive, GitHub, GitLab, Pastebin, OneDrive
+  assert(gurl.transform('https://drive.google.com/file/d/abc123/view') == 'https://drive.google.com/uc?export=download&id=abc123')
+  assert(allowed(gurl.transform('https://drive.google.com/file/d/abc123/view?usp=sharing')))
+  local gh = gurl.transform('https://github.com/Metastruct/mesta-src/blob/main/docs/screenshot.jpg')
+  assert(gh == 'https://raw.githubusercontent.com/Metastruct/mesta-src/main/docs/screenshot.jpg', gh)
+  assert(allowed(gh), 'raw.githubusercontent.com is safe')
+  assert(gurl.transform('https://gitlab.com/a/b/blob/master/x.png') == 'https://gitlab.com/a/b/raw/master/x.png')
+  assert(gurl.transform('https://pastebin.com/AbC123') == 'https://pastebin.com/raw.php?i=AbC123')
+  assert(gurl.transform('http://onedrive.live.com/redir?resid=1') == 'https://onedrive.live.com/download?resid=1')
+  assert(gurl.transform('  "https://i.imgur.com/abc.png"\n') == 'https://i.imgur.com/abc.png', 'trimmed, quotes gone')
+  assert(gurl.transform('https://example.com/a.png') == 'https://example.com/a.png', 'others unchanged')
+  -- the allowlist: simple hosts, patterns, the blacklist
+  assert(allowed('https://i.imgur.com/abc.png') and allowed('i.imgur.com/abc.png') and allowed('HTTPS://I.IMGUR.COM/abc.png'))
+  assert(allowed('https://cdn.discordapp.com/attachments/1/2/a.png') and allowed('https://media.discordapp.net/attachments/1/2/a.png'))
+  assert(allowed('https://avatars2.githubusercontent.com/u/1?s=460') and allowed('https://someone.github.io/a.png'))
+  assert(not allowed('https://steamcommunity.com/linkfilter/?url=http://evil.com'), 'blacklisted')
+  assert(not allowed('https://example.com/a.png'), 'unknown hosts are not safe')
+  assert(not allowed('https://i.imgur.com.evil.com/a.png') and not allowed('https://evil.com/i.imgur.com/a.png'))
+  assert(not allowed('https://i.imgur.com@evil.com/a.png') and not allowed('https://evil.com\\@i.imgur.com/a.png'), 'userinfo')
+  assert(not allowed('https://i.imgur.com:8080/a.png'), 'a port is another service')
+  assert(not allowed('file:///c:/a.png') and not allowed('ftp://i.imgur.com/a.png'), 'http(s) only')
+  assert(not allowed('https://i.imgur.com/a b.png') and not allowed('https://i.imgur.com/a\n.png'), 'whitespace')
+  assert(not allowed(nil) and not allowed(42))
+  -- trusted hosts (the game server, sv_downloadurl): exact host, any port
+  local trusted = { ['meta3.duckdns.org'] = true }
+  assert(allowed('http://meta3.duckdns.org:27018/photos/ab.jpg', trusted) and not allowed('http://x.meta3.duckdns.org/a.png', trusted))
+  assert(gurl.host('https://Meta3.DuckDNS.org:27016/x') == 'meta3.duckdns.org' and gurl.host('https://a@b/') == nil)
+  -- the CanAccessUrl hook decides first
+  hook.Add('CanAccessUrl', 'test', function(u) if u:find('example%.com') then return true end end)
+  assert(allowed('https://example.com/a.png'), 'hook allows')
+  hook.Remove('CanAccessUrl', 'test')
+  gurl.addSimple('pics.example.org')
+  assert(allowed('https://pics.example.org/a.png') and not allowed('https://x.pics.example.org/a.png'))
+  print('gurl ok')
+end
+
+-- addons/reserve: players reserved by activities (loaded in the test realm, where the server half runs too)
+function tests.reserve()
+  local reserve = _G.reserve
+  if not (reserve and reserve.set) then print('reserve skipped (reserve addon not loaded)') return end
+  local saved = reserve.byId
+  reserve.byId = {}
+  local a, b = { id = 901, name = 'alice' }, { id = 902, name = 'bob' }
+  local log = {}
+  hook.Add('PlayerReserved', 'test', function(p, name, data, prev) log[#log + 1] = 'r ' .. p.name .. ' ' .. name .. ' ' .. tostring(prev) end)
+  hook.Add('PlayerUnreserved', 'test', function(p, name, reason) log[#log + 1] = 'u ' .. p.name .. ' ' .. name .. ' ' .. reason end)
+  assert(reserve.set(a, 'tremble', { clearOnDeath = true }))
+  assert(reserve.isReserved(a) == 'tremble' and reserve.isReservedFor(a, 'tremble') and not reserve.isReservedFor(a, 'knife'))
+  assert(reserve.isReserved(a.id) == 'tremble', 'by id')
+  local ok, why = reserve.set(a, 'knife')
+  assert(not ok and why == 'already in tremble', 'one activity at a time')
+  assert(reserve.set(a, 'tremble', { label = 'playing tremble', clearOnDeath = true }), 'same activity updates')
+  local name, e = reserve.get(a)
+  assert(name == 'tremble' and e.label == 'playing tremble')
+  assert(not reserve.set(b, '') and not reserve.set(b, ' x') and not reserve.set(b, string.rep('x', 33)) and not reserve.set(b, 5))
+  assert(not reserve.set(b, 'x', 'notatable'), 'data must be a table')
+  assert(reserve.set(b, 'knife', { label = 'bad\nlabel' }))
+  assert(select(2, reserve.get(b)).label == 'bad label', 'labels are one line')
+  assert(#reserve.players('tremble') == 1 and reserve.players('tremble')[1] == a and #reserve.players() == 2)
+  -- CanReserve can refuse
+  hook.Add('CanReserve', 'test', function(p, n) if n == 'nope' then return false end end)
+  local c = { id = 903, name = 'carol' }
+  assert(not reserve.set(c, 'nope') and not reserve.isReserved(c))
+  hook.Remove('CanReserve', 'test')
+  -- unreserving: the wrong name keeps it, the right one clears it
+  assert(not reserve.clear(b, 'tremble') and reserve.isReserved(b) == 'knife')
+  assert(reserve.clear(b, 'knife') and not reserve.isReserved(b) and not reserve.clear(b))
+  -- death clears only what asked for it; leaving clears everything
+  assert(reserve.set(b, 'busy'))
+  reserve._onDeath(b)
+  assert(reserve.isReserved(b) == 'busy', 'busy survives death')
+  reserve._onDeath(a)
+  assert(not reserve.isReserved(a), 'clearOnDeath')
+  reserve._onDisconnect(b)
+  assert(not reserve.isReserved(b))
+  hook.Remove('PlayerReserved', 'test')
+  hook.Remove('PlayerUnreserved', 'test')
+  local want = { 'r alice tremble false', 'r alice tremble tremble', 'r bob knife false', 'u bob knife unreserve',
+    'r bob busy false', 'u alice tremble death', 'u bob busy disconnect' }
+  assert(table.concat(log, '|') == table.concat(want, '|'), table.concat(log, '|'))
+  reserve.byId = saved
+  print('reserve ok')
+end
+
 -- TCP and UDP over loopback with lib/socket.lua (luajitsocket)
 function tests.socket()
   local socket = require 'socket'
@@ -473,6 +571,8 @@ return function(which)
       tests.net()
       tests.socket()
       tests.pen()
+      tests.gurl()
+      tests.reserve()
       tests.rtc()
     else
       assert(tests[which], 'no test ' .. which)()

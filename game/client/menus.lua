@@ -80,6 +80,9 @@ local function drawScores(pass, w, h)
     local flag = p.country and p.country ~= '' and ('assets/flags/' .. p.country:lower() .. '.png') or nil
     if flag then ui.image(pass, flag, 24, y + 5, 32, 22) end
     ui.text(pass, (p.talking and '🔊 ' or '') .. p.name, flag and 68 or 24, y, 30, 1, 1, 1, 1)
+    -- what they are busy with (PlayerActivity hook: the reserve addon's "in <minigame>")
+    local act = hook.Run('PlayerActivity', p)
+    if act then ui.text(pass, tostring(act), w - 310, y + 4, 24, 1, 0.75, 0.3, 1, 'right') end
     ui.text(pass, localTimeStr(p.tzOff), w - 190, y, 30, 1, 1, 1, 1, 'right')
     ui.text(pass, string.format('%d', p.ping or 0), w - 30, y, 30, 0.7, 0.9, 0.7, 1, 'right')
     y = y + 44

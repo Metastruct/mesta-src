@@ -177,6 +177,16 @@ Remote Lua, like GMod:
 - Admin chat commands are in the aowl addon (`game/addons/aowl`; for now anyone can use them): `!goto <name>` teleports
   you behind that player, `!goto x,y,z` to those coordinates, `!bring <name>` brings them to where you aim. Write a comma
   in a name as `\,` and a backslash as `\\`.
+- Activities (the reserve addon): `!busy [what]` shows others you are busy (orange text under your name tag and on the
+  scoreboard), `!unbusy` ends it, `!activities` lists who is in what. Minigames reserve their players the same way.
+
+Links that others paste (`!photo <url>`, `!movie <url>`, pictures in chat) only load from safe hosts by default: the
+big image and file hosts on [gurl](https://github.com/Metastruct/gurl)'s list (imgur, Discord, Dropbox, GitHub, Google
+Drive, Steam, Reddit, ...) and the server you are on, because fetching a URL shows its host your IP address. Anything
+else stays a dark panel that names its host, with a notice. `url_allow <host>` trusts one more host (saved;
+`url_allow` alone lists them, `url_disallow <host>` undoes it), `cl_allow_any_url 1` loads everything (also in the
+settings menu, for VR), and `url_test <url>` shows what a link turns into and whether it would load. Share links become
+direct downloads, e.g. `https://www.dropbox.com/scl/fi/<id>/<name>?rlkey=...&dl=0` loads the file itself.
 
 Selected convars:
 
