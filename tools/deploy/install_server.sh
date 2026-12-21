@@ -15,7 +15,8 @@ dir="$home/mesta"
 as_user() { runuser -u "$user" -- "$@"; }
 
 if [ -d "$dir/.git" ]; then
-  as_user git -C "$dir" fetch "$src" main
+  # no submodule recursion: the engine commit comes from the engine source below, not the submodule's old remote
+  as_user git -C "$dir" fetch --no-recurse-submodules "$src" main
   as_user git -C "$dir" checkout -q --detach FETCH_HEAD
 else
   as_user git clone -q -b main "$src" "$dir"
