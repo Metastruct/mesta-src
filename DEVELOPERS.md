@@ -39,9 +39,12 @@ tools/build_server_linux.sh
 tools/run_server.sh +hostname "mesta" +sv_port 27016
 ```
 
-Optional: `tools/build_selenite.sh` builds the selenite async HTTP runtime (`build/bin/selenite.so`). With it,
-fastdl and photo fetches are async (no blocking threads); without it the game falls back to the blocking
-http-plugin paths. The source is a dependency cloned outside the repo (`~/selenite-src`); see docs/THIRD_PARTY.md.
+Optional: `tools/build_selenite.sh` (Linux) and `tools/build_selenite_win.ps1` (Windows, `selenite.dll` next to
+`mesta.exe`, dependencies from vcpkg: see the script's header) build the selenite async network runtime. With it,
+fastdl and photo fetches are async (no blocking threads), and WebRTC data channels (`selenite.rtc`) are available
+where it was built with libdatachannel; without it the game falls back to the blocking http-plugin paths. The source
+is a dependency cloned outside the repo (`~/selenite-src` on Linux, `build-natives/selenite` on Windows); see
+docs/THIRD_PARTY.md.
 
 ## Running
 
