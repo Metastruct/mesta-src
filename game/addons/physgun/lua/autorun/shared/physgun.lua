@@ -1,6 +1,8 @@
 -- Physics gun: hold attack on a prop to grab it where you hit it, move it around, let go to drop it (it keeps
 -- its momentum). While holding: hold reload and move the mouse to rotate it (the view stays still), mouse wheel
 -- pushes it away / pulls it closer, attack2 freezes it in place. Reload on a frozen prop unfreezes it.
+-- Aimed at a prop (or holding one), a small tag beside the gun shows who owns it (addons/propowner). In VR the gun
+-- has a blue laser with a dot where it hits, while it holds nothing.
 -- Server side uses the shared carrying code in server/grab.lua (SV.grab). Model: "Ray Gun" by Quaternius (CC0).
 local proto = require 'shared.proto'
 local util = require 'shared.util'
@@ -8,6 +10,7 @@ local pm = require 'shared.pmove'
 
 local MODEL = 'addons/physgun/assets/models/physgun.glb'
 local LENGTH = 0.28 -- meters, muzzle to back
+local RANGE = 4096 -- the server's grab.PHYSGUN_RANGE
 
 local model, center, scale
 
@@ -15,7 +18,7 @@ local physgun = weapons.Register({
   name = 'physgun', print = 'Physics Gun', slot = 1, pos = 2, holdtype = 'pistol',
   muzzle = { 0, 0.03, -LENGTH / 2 - 0.02 },
 
-  Draw = function(pass, m)
+  Draw = function(pass, m, pid, viewmodel)
     if model == nil then
       local ok, mdl = pcall(lovr.graphics.newModel, MODEL)
       model = ok and mdl or false
@@ -32,6 +35,7 @@ local physgun = weapons.Register({
       pass:setColor(0.3, 0.6, 0.9)
       pass:box(mat4(m):translate(0, 0.02, -0.1):scale(0.05, 0.06, 0.24))
     end
+    if viewmodel and propowner then propowner.drawHud(pass, m, RANGE, 0.35, 0.75, 1) end
   end,
 
   ViewOffset = function(m, bx, by, recoil)
@@ -201,6 +205,32 @@ hook.Add('PostDrawOpaque', 'physgun', function(pass)
   end
   pass:pop('state')
 end)
+
+-- VR: a laser along the aim while the gun holds nothing (holding, the curved beam above shows instead), with a
+-- pulsing dot where it hits, bigger on a prop it could grab. Into the open it fades out after 40 m.
+physgun.laserrange = RANGE
+physgun.DrawLaser = function(pass, x, y, z, dx, dy, dz, len, hit)
+  if holding() then return true end
+  local t = lovr.timer.getTime()
+  local s = 0.12 -- start at the muzzle, not inside the hand
+  if len <= s then return true end
+  local far = hit and len or math.min(len, 40)
+  local sx, sy, sz = x + dx * s, y + dy * s, z + dz * s
+  local ex, ey, ez = x + dx * far, y + dy * far, z + dz * far
+  pass:setColor(0.55, 0.85, 1, 0.9)
+  pass:line(sx, sy, sz, ex, ey, ez)
+  pass:setColor(0.35, 0.75, 1, 0.22)
+  pass:capsule(vec3(sx, sy, sz), vec3(ex, ey, ez), 0.004)
+  if hit then
+    local onProp = propowner and propowner.aimed(RANGE)
+    local pulse = 0.5 + 0.5 * math.sin(t * 8)
+    pass:setColor(0.7, 0.92, 1, 1)
+    pass:sphere(ex, ey, ez, onProp and 0.016 or 0.01)
+    pass:setColor(0.35, 0.75, 1, 0.25 + 0.2 * pulse)
+    pass:sphere(ex, ey, ez, (onProp and 0.035 or 0.02) + 0.01 * pulse)
+  end
+  return true
+end
 
 hook.Add('HUDPaint', 'physgun', function(pass, w, h)
   if cl.weapon ~= physgun.id or cl.dead then return end

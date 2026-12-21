@@ -118,6 +118,8 @@ distance. `cl_radio_volume` (0.6). A label over the radio says what is playing. 
 
 Physics gun (slot 1): hold Mouse1 on a prop to grab it, let go to drop it. While holding: hold R and move the mouse to rotate it,
 the wheel pushes it away or pulls it closer, Mouse2 freezes it in place. R on a frozen prop unfreezes it.
+Aim the physics gun or the tool gun at a prop and a small tag beside the gun shows who owns it (their name and player id,
+or "world" for the map's props; `game/addons/propowner`). In VR the physics gun has a blue laser while it holds nothing.
 
 Binds and archived convars are saved to `config.cfg` in the LÖVR save directory (`bind`, `unbind`, `bindlist`, `binds_default`, `host_writeconfig`).
 

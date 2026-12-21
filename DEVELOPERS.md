@@ -106,7 +106,8 @@ GMod-style libraries:
   `PlayerInitialSpawn`, `PlayerSpawn`, `PlayerDeath`, `PlayerHurt(victim, attacker, amount, health)`, `PlayerSay`,
   `PlayerDisconnected`, `PlayerPickup(p, prop, mode)`, `PlayerDrop(p, prop, thrown)`, `PlayerNoClip(p, desired)`,
   `PlayerSwitchFlashlight(p, enabled)`, `CanTool(p, trace, mode)` (return false to refuse, like GMod), `Tick`,
-  `PropSpawned(prop, entry, p)`, `PropRemoved(prop)`, `PropsSpawned()` (the map's props were (re)spawned) (server);
+  `PropSpawned(prop, entry, p)`, `PropCreated(prop)` (every new prop, from `sv.spawnProp`; `prop.owner` is set),
+  `PropRemoved(prop)`, `PropsSpawned()` (the map's props were (re)spawned) (server);
   `DrawProp(pass, prop, x, y, z, q)` draws props whose `customDraw` is set, `DrawShadowCasters(pass)` (client).
   `view.drawWorld(pass, clip, mirrored)` (`client/view.lua`) draws the world again into another pass (the mirror).
 - Players are GMod-style objects on the server (`FindMetaTable('Player')`): `ply:Nick()`, `ply:UserID()`, `ply:IsBot()`,
@@ -115,6 +116,10 @@ GMod-style libraries:
 - Usercmds carry `mousex`, `mousey` (raw mouse movement this tick) and `wheel` (wheel clicks) besides buttons and view angles,
   like GMod's `CUserCmd`. A weapon can run server logic per usercmd with `OnCmd(p, cmd, dt, pressedButtons, sv)`
   (`game/addons/physgun` uses it).
+- A weapon's client `Draw(pass, m, pid, viewmodel)` draws its model at `m`; `viewmodel` is true for your own gun as you
+  see it (desktop viewmodel or the VR hand), where `propowner.drawHud(pass, m, range, r, g, b)` (`game/addons/propowner`)
+  adds the owner tag of the prop you aim at. In VR, `laserrange` (meters, default 6) and
+  `DrawLaser(pass, x, y, z, dx, dy, dz, len, hit)` (return true) replace the right hand's red laser (the physics gun's).
 - Server addons get the server as the `SV` global: `SV.players`, `SV.props`, `SV.world`, `SV.grab` (carrying props,
   `server/grab.lua`), `SV.damage`, `SV.spawnPlayer`, `SV.addBot`, `SV.removePlayer`, `SV.rcon`, `SV.send`, `SV.broadcast`,
   `SV.msgPrint`, `SV.chatAll`, `SV.findPlayer`, and for props `SV.spawnProp(kind, size, x, y, z, opts)`, `SV.removeProp(prop)`,
