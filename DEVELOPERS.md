@@ -181,10 +181,13 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
   head, hands and trackers). To run the real OpenXR path, `powershell -File tools\vr_null_hmd.ps1 enable` backs up
   SteamVR's `steamvr.vrsettings`, switches it to the null driver (a dummy headset that shows its view in a desktop
   window, "Headset Window") and starts SteamVR; then start the game with `--vr`, and `vr_null_hmd.ps1 disable` stops
-  the SteamVR processes it started and puts the settings file back byte for byte (`status` shows the state; it refuses
-  to run while SteamVR is open, and `-Devices` keeps lighthouse/SlimeVR loaded for real trackers next to the dummy
+  the SteamVR processes it started (the ones it recorded and their child processes, never a SteamVR tool you opened
+  yourself) and puts the settings file back byte for byte (`status` shows the state; enable refuses to run while
+  SteamVR is open, and if disable finds SteamVR running without a record of starting it, close SteamVR and run disable
+  again, and `-Devices` keeps lighthouse/SlimeVR loaded for real trackers next to the dummy
   headset). The null headset lies on the floor upside down; `cl_vr_nullhmd 1` (the default) lifts it to 1.7 m and turns
-  it upright, and never touches a real headset. It has no controllers, so the right hand doesn't aim and the menus can't
+  it upright (room-scale movement uses the turned head position, so a test that moves the head with `setPose` walks
+  the way the view shows), and never touches a real headset. It has no controllers, so the right hand doesn't aim and the menus can't
   be clicked unless a test fakes the hand: wrap `lovr.headset.isTracked`, `getPose` and `isDown` for `hand/right` from
   `run_lua` (restore them afterwards). `tools\capture_window.ps1 -ProcessId <vrcompositor pid>` saves the headset
   window; the `screenshot` MCP tool renders from the head. Checked on 2026-12-21 (SteamVR 2.19): the session starts,
@@ -321,7 +324,8 @@ Priority: keep multiplayer solid first.
   them (`PF_VR`), and `avatar.poseVR` turns the
   body toward the head, sets the head bone, bends the arms to the hands (two-bone IK, elbows down and back) and lowers
   the hips when the headset is below the model's head, and curls the fingers (`vr.fingerCurls`: measured from the
-  OpenXR hand skeleton, which SteamVR gives for Index controllers, else trigger: index, grip: the others; the curl
+  OpenXR hand skeleton, which SteamVR gives for Index controllers, at least 1/255 so a measured open hand is never all
+  zeros, which mean no finger data (addon `vrgestures`); else trigger: index, grip: the others; the curl
   axis is across each finger in the rest pose; a hand without a ring finger curls its little finger by both). `avatar.fitHeight` scales the model to the player's height (the
   highest the headset has been, sinking 2 mm/s). Your own first-person body is a second copy of the model with
   its head scaled away (one model draws one pose per frame); the full one casts the shadow and shows in mirrors.

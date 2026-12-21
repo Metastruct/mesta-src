@@ -64,6 +64,18 @@ local function yawPitch(angle, ax, ay, az)
   return math.atan2(-f.x, -f.z), math.asin(math.max(-1, math.min(1, f.y)))
 end
 
+-- the head's x, z in the tracking space as the world sees it: with vr.fix that space is rolled around Z (origin
+-- below), which turns tracking x into -x for the half turn, so the room-scale anchor uses the rolled position
+local function headXZ()
+  local hx, hy, hz = lovr.headset.getPosition('head')
+  hx, hy, hz = hx or 0, hy or 0, hz or 0
+  if vr.fix then
+    local c, s = math.cos(vr.fix.roll), math.sin(vr.fix.roll)
+    hx = c * hx - s * hy
+  end
+  return hx, hz
+end
+
 -- tracking space (x, z) turned by the snap turns into world axes
 local function toWorld(x, z)
   local c, s = math.cos(vr.turn), math.sin(vr.turn)
@@ -121,8 +133,7 @@ local function updateOrigin()
   local x, y, z = cl.localPosition()
   local ax, az = anchorX, anchorZ
   if not ax then
-    local hx, _, hz = lovr.headset.getPosition('head')
-    ax, az = hx or 0, hz or 0
+    ax, az = headXZ()
   elseif prevX and cl.pred then
     local t = math.min(1, cl.tickAccum * cl.tickrate) -- the same blend as cl.localPosition
     ax, az = prevX + (anchorX - prevX) * t, prevZ + (anchorZ - prevZ) * t
@@ -183,7 +194,9 @@ function vr.fingerCurls(dev, p, base)
       local total = 0
       for k = j, j + joints - 3 do total = total + bend(sk, k, k + 1, k + 2) end
       local perJoint = total / (joints - 2)
-      p[base + f] = math.max(0, math.min(1, (perJoint - 0.15) / 1.25))
+      -- at least 1/255: a straight finger is measured, and five zeros (what proto.writePose sends for anything under
+      -- 1/510) mean no finger data (an untracked hand, controllers at rest: addons/vrgestures)
+      p[base + f] = math.max(1 / 255, math.min(1, (perJoint - 0.15) / 1.25))
     end
     return true
   end
@@ -290,8 +303,7 @@ end
 -- called for each usercmd (client/game.lua): the head's walk in the room since the last one, and the hand's offset
 function vr.fillCmd(cmd)
   if not vr.enabled then return end
-  local hx, _, hz = lovr.headset.getPosition('head')
-  hx, hz = hx or 0, hz or 0
+  local hx, hz = headXZ()
   local dx, dz = 0, 0
   if anchorX then dx, dz = toWorld(hx - anchorX, hz - anchorZ) end
   -- a jump (tracking lost, recentering): just follow it, don't move the player

@@ -18,7 +18,9 @@
 # (false unless -Devices, so lighthouse doesn't wake the base stations) and steamvr.requireHmd. "disable" copies the
 # backup back byte for byte (SteamVR rewrites the file while it runs, so it is restored after SteamVR has exited).
 # The backup is <steam>\config\steamvr.vrsettings.mesta-nullhmd.bak; it exists only while enabled, and "enable" refuses
-# to run while it exists, so a second enable can't overwrite the real settings with the null ones.
+# to run while it exists, so a second enable can't overwrite the real settings with the null ones. What enable started
+# is recorded in <steam>\config\steamvr.vrsettings.mesta-nullhmd.pids (written before SteamVR starts, completed after);
+# disable stops those processes and their children only.
 param(
   [Parameter(Position = 0)][ValidateSet('enable', 'disable', 'status')][string]$Action = 'status',
   [switch]$NoStart,
@@ -51,6 +53,33 @@ $vrstartup = Join-Path $runtime 'bin\win64\vrstartup.exe'
 function Get-SteamVRProcesses {
   $root = [IO.Path]::GetFullPath($runtime).TrimEnd('\') + '\'
   Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) }
+}
+
+# the processes this script started: the recorded ids, and every process whose parent chain leads to one of them
+# (vrwebhelper and other helpers SteamVR starts later), only those under the runtime folder and started since
+# $since. SteamVR tools the user starts on their own (from Steam, a shortcut) have other parents and are left alone.
+function Get-OurProcesses([int[]]$ids, [datetime]$since) {
+  $set = @{}
+  foreach ($i in $ids) { $set[$i] = $true }
+  $all = @(Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -ge $since })
+  do {
+    $added = $false
+    foreach ($p in $all) {
+      $id = [int]$p.ProcessId
+      if (-not $set[$id] -and $set[[int]$p.ParentProcessId]) { $set[$id] = $true; $added = $true }
+    }
+  } while ($added)
+  @(Get-SteamVRProcesses | Where-Object { $set[$_.Id] -and $_.StartTime -ge $since })
+}
+
+# the state file: "since <ticks>", "before <ids>" (SteamVR processes already running), then one "<id> <name>" line per
+# process started, and "done" once that list is complete. It is written before SteamVR starts, so a failed or
+# interrupted enable still leaves a record for disable.
+function Write-State([datetime]$since, $before, $procs, [bool]$done) {
+  $lines = @("since $($since.Ticks)", ("before " + ($before -join ',')))
+  $lines += @($procs | ForEach-Object { "$($_.Id) $($_.Name)" })
+  if ($done) { $lines += 'done' }
+  Write-Utf8NoBom $stateFile (($lines -join "`n") + "`n")
 }
 
 function Write-Utf8NoBom([string]$path, [string]$text) {
@@ -88,44 +117,74 @@ function Enable-NullHmd {
   Write-Host "null HMD enabled in $settings (backup: $backup)"
   if ($NoStart) { return }
   $before = @(Get-SteamVRProcesses | ForEach-Object Id)
-  $started = Get-Date
-  Start-Process $vrstartup | Out-Null
-  # vrstartup hands over to vrmonitor, vrserver, vrcompositor, ...: wait for the server and the compositor
-  for ($i = 0; $i -lt 60; $i++) {
-    Start-Sleep -Seconds 1
-    $names = @(Get-SteamVRProcesses | ForEach-Object Name)
-    if ($names -contains 'vrserver' -and $names -contains 'vrcompositor') { break }
+  $started = (Get-Date).AddSeconds(-1)
+  Write-State $started $before @() $false
+  $ours = @()
+  try {
+    $startup = Start-Process $vrstartup -PassThru
+    $ours = @([pscustomobject]@{ Id = $startup.Id; Name = 'vrstartup' }) # it may exit before we read its name
+    # vrstartup hands over to vrmonitor, vrserver, vrcompositor, ...: wait for the server and the compositor
+    for ($i = 0; $i -lt 60; $i++) {
+      Start-Sleep -Seconds 1
+      $names = @(Get-SteamVRProcesses | ForEach-Object Name)
+      if ($names -contains 'vrserver' -and $names -contains 'vrcompositor') { break }
+    }
+    Start-Sleep -Seconds 3
+  } finally {
+    # also after an error or Ctrl+C: record what started, so disable can stop it and restore the settings
+    $ours = @($ours | Where-Object { $_ }) + @(Get-SteamVRProcesses |
+      Where-Object { $before -notcontains $_.Id -and $_.StartTime -ge $started -and ($ours.Id -notcontains $_.Id) })
+    Write-State $started $before $ours $true
   }
-  Start-Sleep -Seconds 3
-  $ours = @(Get-SteamVRProcesses | Where-Object { $before -notcontains $_.Id -and $_.StartTime -ge $started.AddSeconds(-1) })
-  Write-Utf8NoBom $stateFile (($ours | ForEach-Object { "$($_.Id) $($_.Name)" }) -join "`n")
   Write-Host ("SteamVR started: " + (($ours | ForEach-Object { "$($_.Name)($($_.Id))" }) -join ' '))
 }
 
 function Disable-NullHmd {
-  # stop the SteamVR processes this script started (plus their later children, which also live in the runtime folder
-  # and started after them); a SteamVR the user started on their own is left alone
+  # stop the SteamVR processes this script started (plus the helpers they started later); a SteamVR the user started
+  # on their own is left alone
   if (Test-Path $stateFile) {
-    $ids = @(Get-Content $stateFile | Where-Object { $_ } | ForEach-Object { [int]($_ -split ' ')[0] })
-    $first = $null
-    $live = @(Get-SteamVRProcesses | Where-Object { $ids -contains $_.Id })
-    if ($live) { $first = ($live | Measure-Object -Property StartTime -Minimum).Minimum }
+    $since = [datetime]::MinValue
+    $before = @()
+    $ids = @()
+    $done = $false
+    foreach ($line in @(Get-Content $stateFile)) {
+      $w = $line -split ' '
+      if ($w[0] -eq 'since') { $since = New-Object DateTime ([long]$w[1]) }
+      elseif ($w[0] -eq 'before') { $before = @($w[1] -split ',' | Where-Object { $_ } | ForEach-Object { [int]$_ }) }
+      elseif ($w[0] -eq 'done') { $done = $true }
+      elseif ($w[0] -match '^\d+$') { $ids += [int]$w[0] }
+    }
+    if (-not $done -and $since -gt [datetime]::MinValue) {
+      # enable was killed before it recorded what it started: take the SteamVR processes that started after it
+      # began and were not running before
+      Write-Host 'enable did not finish; taking the SteamVR processes started since then'
+      $ids += @(Get-SteamVRProcesses | Where-Object { $before -notcontains $_.Id -and $_.StartTime -ge $since } |
+        ForEach-Object Id)
+    }
+    $live = @(Get-OurProcesses $ids $since)
+    $ids += @($live | ForEach-Object Id) # their helpers stay ours after they exit
     $monitor = $live | Where-Object Name -eq 'vrmonitor'
     if ($monitor) { $monitor | ForEach-Object { [void]$_.CloseMainWindow() } } # asks SteamVR to quit cleanly
     for ($i = 0; $i -lt 20; $i++) {
       Start-Sleep -Seconds 1
-      if (-not (Get-SteamVRProcesses | Where-Object { $ids -contains $_.Id })) { break }
+      if (-not (Get-OurProcesses $ids $since)) { break }
     }
-    # a few passes: helpers (vrwebhelper) can still be starting while the others are stopped
+    # a few passes: helpers (vrwebhelper) can still be starting while the others are stopped. Process ids of the
+    # first pass stay in $ids, so the parent chains of helpers they started still lead to us after they exit.
     for ($pass = 0; $pass -lt 3; $pass++) {
-      $left = @(Get-SteamVRProcesses | Where-Object { $ids -contains $_.Id -or ($first -and $_.StartTime -ge $first) })
+      $left = @(Get-OurProcesses $ids $since)
       if (-not $left) { break }
+      $ids += @($left | ForEach-Object Id)
       Write-Host ("stopping " + (($left | ForEach-Object { "$($_.Name)($($_.Id))" }) -join ' '))
       $left | Stop-Process -Force -ErrorAction SilentlyContinue
       Start-Sleep -Seconds 2
     }
     Remove-Item $stateFile
   } elseif (Get-SteamVRProcesses) {
+    if (Test-Path $backup) {
+      throw ("SteamVR is running and this script has no record of starting it, so it won't stop it. The null HMD " +
+        "settings are still on: close SteamVR yourself, then run disable again to restore $settings from $backup.")
+    }
     throw 'SteamVR is running but was not started by this script: close it yourself, then run disable again.'
   }
   if (Test-Path $backup) {

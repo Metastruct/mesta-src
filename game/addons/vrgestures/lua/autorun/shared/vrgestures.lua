@@ -26,6 +26,7 @@ local PATTERNS = {
 
 -- the gesture a hand's five curls spell, or nil. All five exactly 0 is no finger data, not an open palm: an untracked
 -- hand (client/vr.lua fills in 0s), or controllers without finger tracking with nothing pressed, their resting state.
+-- Measured fingers (vr.fingerCurls' hand skeleton) are never below 1/255, so a real open hand is never all zeros.
 local function spell(curls)
   if curls[1] == 0 and curls[2] == 0 and curls[3] == 0 and curls[4] == 0 and curls[5] == 0 then return nil end
   for name, want in pairs(PATTERNS) do
