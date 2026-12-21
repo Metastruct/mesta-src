@@ -36,6 +36,8 @@ func _ready() -> void:
 		var c: PackedFloat64Array = opts.pos.split_floats(",")
 		player.spawn(Vector3(c[0], c[1], c[2]), player.yaw)
 		player.state.noclip = true
+	player.vr = VRRig.try_start(player)
+	if player.vr: add_child(player.vr)
 	lua_host = LuaHost.new()
 	lua_host.name = "LuaHost"
 	add_child(lua_host)

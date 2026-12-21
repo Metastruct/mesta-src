@@ -11,6 +11,7 @@ var pitch := 0.0
 var cmd := {"buttons": 0, "yaw": 0.0, "pitch": 0.0, "forward": 0.0, "side": 0.0}
 var camera: Camera3D
 var _eye := PMove.EYE
+var vr: VRRig # set when OpenXR is running
 
 func spawn(at: Vector3, face_yaw := 0.0) -> void:
 	state = PMove.new_state(at)
@@ -49,6 +50,7 @@ func build_cmd() -> Dictionary:
 	cmd.pitch = pitch
 	cmd.forward = Input.get_axis("move_back", "move_forward")
 	cmd.side = Input.get_axis("move_left", "move_right")
+	if vr: vr.fill_cmd(cmd)
 	return cmd
 
 signal ticked(cmd: Dictionary) # once per physics tick, after moving (the net client sends it as a usercmd)
