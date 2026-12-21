@@ -1,0 +1,9 @@
+{
+  "title": "Teleport whoosh (arriving)",
+  "author": "mesta project (synthesized by tools/gen_teleport_sounds.py)",
+  "source_url": "https://github.com/Metastruct/mesta-src",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "derived_from": "tools/gen_teleport_sounds.py, teleport_in",
+  "modifications": "Generated from band-passed noise and sine glides (a whoosh sweeping down into a soft low thump); no recorded samples. OGG Vorbis q5."
+}

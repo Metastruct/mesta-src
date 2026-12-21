@@ -1,4 +1,4 @@
--- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|rtc
+-- Headless self tests:  lovr game --test all|buf|json|assets|level|move|physics|net|socket|opus|pen|blink|rtc
 local tests = {}
 
 function tests.level()
@@ -305,6 +305,45 @@ function tests.pen()
   print('pen ok')
 end
 
+-- the blink weapon's arc and landing checks (addons/blink, loaded in the test realm too)
+function tests.blink()
+  if not blink or not blink.solve then print('blink skipped (blink addon not loaded)') return end
+  local su = require 'shared.util'
+  local world = lovr.physics.newWorld({ tags = { 'world', 'prop', 'player' }, staticTags = { 'world' }, maxColliders = 64 })
+  local S = 100
+  world:newMeshCollider({ -S, 0, -S, S, 0, -S, S, 0, S, -S, 0, S }, { 1, 3, 2, 1, 4, 3 }):setTag('world')
+  local function box(x, y, z, w, h, d) world:newBoxCollider(x, y, z, w, h, d):setTag('world') end
+  box(0, 2.5, -30, 10, 5, 0.5)     -- a wall 30 m north
+  box(30, 1.45, 0, 10, 0.1, 10)    -- a low ceiling (1.4 m) over x 25..35
+  box(-29.55, 5, 0, 0.5, 10, 4)    -- two walls 0.4 m apart around x = -30
+  box(-30.45, 5, 0, 0.5, 10, 4)
+  local function try(fx, fz, ox, oy, oz, yaw, pitch)
+    local dx, dy, dz = su.viewDir(yaw, pitch)
+    return blink.solve(world, fx, 0, fz, ox, oy, oz, ox, oy, oz, dx, dy, dz)
+  end
+  -- open ground ahead: lands on the floor, within range
+  local ok, x, y, z, why = try(0, 0, 0, 1.62, 0, 0, 0)
+  assert(ok and math.abs(y) < 0.1 and z < -2 and z > -15, 'open ground: ' .. tostring(why))
+  -- aimed high: past the range
+  ok, _, _, _, why = try(0, 0, 0, 1.62, 0, 0, 0.75)
+  assert(not ok and why == 'too far', 'aimed high should be too far, got ' .. tostring(why))
+  -- straight into the wall
+  ok, _, _, _, why = try(0, -26, 0, 1.62, -26, 0, 0.1)
+  assert(not ok and why == 'wall', 'wall expected, got ' .. tostring(why))
+  -- under the low ceiling (the hand already under it)
+  ok, _, _, _, why = try(30, 0, 30, 1.0, 0, 0, -0.5)
+  assert(not ok and why == 'ceiling too low', 'ceiling expected, got ' .. tostring(why))
+  -- dropped straight down into the 0.4 m gap: no room for a 0.6 m wide player
+  ok, _, _, _, why = try(-30, 3, -30, 8, 0, 0, -1.55)
+  assert(not ok and why == 'no room', 'no room expected, got ' .. tostring(why))
+  -- the hand poked through a wall: the arc must start on the eye's side
+  local dx, dy, dz = su.viewDir(0, 0)
+  ok, _, _, _, why = blink.solve(world, 0, 0, -29.3, 0, 1.62, -29.6, 0, 1.62, -30.6, dx, dy, dz)
+  assert(not ok and why == 'blocked', 'blocked expected, got ' .. tostring(why))
+  world:destroy()
+  print('blink ok')
+end
+
 -- TCP and UDP over loopback with lib/socket.lua (luajitsocket)
 function tests.socket()
   local socket = require 'socket'
@@ -473,6 +512,7 @@ return function(which)
       tests.net()
       tests.socket()
       tests.pen()
+      tests.blink()
       tests.rtc()
     else
       assert(tests[which], 'no test ' .. which)()

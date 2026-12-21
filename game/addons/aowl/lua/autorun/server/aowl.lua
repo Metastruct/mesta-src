@@ -28,14 +28,9 @@ local function groundBelow(x, y, z, up, down)
   if c then return hy end
 end
 
-local function teleport(p, x, y, z)
-  local s = p.state
-  s.x, s.y, s.z = x, y, z
-  s.vx, s.vy, s.vz = 0, 0, 0
-  s.onground = false
-  if SV.grab and SV.grab.stop then SV.grab.stop(p) end -- let go of what they carried
-  hook.Run('PlayerTeleported', p, x, y, z)
-end
+-- SV.teleport (server/main.lua) zeroes velocity, drops what they carried and runs PlayerTeleported (addons/blink
+-- plays the teleport whoosh at both ends)
+local function teleport(p, x, y, z) SV.teleport(p, x, y, z) end
 
 -- split "a, b\,c, d\\e" on unescaped commas: { 'a', 'b,c', 'd\e' } (trimmed)
 function aowl.split(s)

@@ -110,8 +110,14 @@ GMod-style libraries:
   `PropSpawned(prop, entry, p)`, `PropCreated(prop)` (every new prop, from `sv.spawnProp`; `prop.owner` is set),
   `PropRemoved(prop)`, `PropsSpawned()` (the map's props were (re)spawned),
   `PlayerCleanup(target, by)` (aowl's `!cleanup`: remove what else the target owns), `CanCleanup(p, target)` (return
-  true or false; default: your own things, or `p.admin`, which a correct `rcon_password` in game sets) (server);
-  `DrawProp(pass, prop, x, y, z, q)` draws props whose `customDraw` is set, `DrawShadowCasters(pass)` (client).
+  true or false; default: your own things, or `p.admin`, which a correct `rcon_password` in game sets),
+  `PlayerTeleported(p, x, y, z, fromx, fromy, fromz)` (after `SV.teleport`), `CanBlink(p, x, y, z)` (return false to
+  refuse a blink) and `BlinkFailed(p, why)` (addons/blink) (server);
+  `DrawProp(pass, prop, x, y, z, q)` draws props whose `customDraw` is set, `DrawShadowCasters(pass)`,
+  `VRButton(device, button, down, action)` (a VR button bound in `client/vr.lua`'s HELD table changed; return true to
+  take that press or release for yourself, and then take its release too), `WeaponHidden(w)` (return true to leave a
+  weapon out of the main menu's weapon list), `VRQuickMenu(entries)` / `VRQuickMenuChose(dir, entry)` and
+  `VRHolster(what, w)` (below) (client).
   `view.drawWorld(pass, clip, mirrored)` (`client/view.lua`) draws the world again into another pass (the mirror).
 - Players are GMod-style objects on the server (`FindMetaTable('Player')`): `ply:Nick()`, `ply:UserID()`, `ply:IsBot()`,
   `ply:Alive()`, `ply:Health()`, `ply:GetPos()`, `ply:Kill()`, `ply:ChatPrint(text)`, `ply:SetMoveType(MOVETYPE_NOCLIP)` /
@@ -128,7 +134,9 @@ GMod-style libraries:
   `server/grab.lua`), `SV.damage`, `SV.spawnPlayer`, `SV.addBot`, `SV.removePlayer`, `SV.rcon`, `SV.send`, `SV.broadcast`,
   `SV.msgPrint`, `SV.chatAll`, `SV.findPlayer`, and for props `SV.spawnProp(kind, size, x, y, z, opts)`, `SV.removeProp(prop)`,
   `SV.weld(a, b)` (b = nil welds to the world), `SV.unweld(prop)`, `SV.nocollide(a, b)`, `SV.clearNocollide(prop)`,
-  `SV.propById(id)`, `SV.trace(p, cmd, range)` (what the view ray hits). `SV.setGhost(prop)` makes a prop touch nothing and float (text
+  `SV.propById(id)`, `SV.trace(p, cmd, range)` (what the view ray hits), `SV.teleport(p, x, y, z)` (also `ply:SetPos`:
+  moves the feet there, zeroes velocity, drops what they carry, runs `PlayerTeleported`; the client's prediction just
+  replays from the next snapshot, so nothing else is needed). `SV.setGhost(prop)` makes a prop touch nothing and float (text
   screens, the mirror; tools still aim at it). Model props: `SV.spawnProp('model', nil, x, y, z,
   { model = props.model(path, size, com) })` with `props = require 'shared.props'`.
   `SV.propCount(p)`. Each player can spawn `sbox_maxprops` (30) props; `sv_maxprops_total` (250) caps the whole server.
@@ -179,6 +187,12 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
   Unlike `cl_bot` test clients they need no client process.
 - `sv_grab_debug 1` prints why carried props get dropped.
 - `tools/fix_glb.py in.glb out.glb`: adds smooth normals and RGBA vertex colors to glTF files that lack them.
+- `python -I tools/gen_teleport_sounds.py <dir> --ogg`: makes the teleport whooshes (`addons/blink`), like
+  `tools/gen_ui_sounds.py` makes the UI sounds.
+- Faking VR input in a `--vr-sim` client (with `run_lua`): wrap `lovr.headset.isDown` to report buttons, and wrap
+  `lovr.simulate` (`client/vr.lua`) to `lovr.headset.setPose` the hands after it runs. A minimized client clears
+  `input.actions` every frame, so fake desktop buttons by wrapping `input.down`. In a sim client the desktop window
+  renders from the right hand (`view.camera`); for screenshots, wrap `view.camera` to look from behind the head.
 - **MCP bridge** (`game/addons/mcp_bridge` + `tools/mcp/mesta_mcp.py`): lets AI coding agents look inside running
   clients and servers on your own machine. Tools: `list_games`, `run_lua` (returned values as JSON plus printed text),
   `run_command` (console output), `screenshot` (client, returns the image) and `read_log`. `.mcp.json` registers it for
@@ -310,6 +324,11 @@ Priority: keep multiplayer solid first.
   axis is across each finger in the rest pose; a hand without a ring finger curls its little finger by both). `avatar.fitHeight` scales the model to the player's height (the
   highest the headset has been, sinking 2 mm/s). Your own first-person body is a second copy of the model with
   its head scaled away (one model draws one pose per frame); the full one casts the shadow and shows in mirrors.
+  VR input addons: `addons/vr_quickmenu` (double-tap and hold the mic button: six actions around the hand, chosen by
+  moving the hand; `quickmenu.set(dir, { label, action })`, hook `VRQuickMenu(entries)` to change them for one
+  opening) and `addons/vr_holster` (a weapon behind the head, the blink weapon at first: grip there takes or holsters;
+  `cl_vr_holster`). Both take buttons with the `VRButton` hook. `vr.roomToWorld(x, y, z)` puts a tracking-space
+  point in the world.
   Pinned world panels (`follow`) carry the wrist chat; the keyboard panel types into `hud.chatText` (and sets
   `hud.vrTyping`, so live chat bubbles show it). Still missing:
   - full-body tracking, finger spread and twist (only curl is sent), eye height when seated;
