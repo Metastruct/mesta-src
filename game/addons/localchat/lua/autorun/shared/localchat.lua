@@ -59,7 +59,7 @@ elseif CLIENT then
     local id = net.ReadUInt(16)
     local text = net.ReadString()
     local p = cl.players[id]
-    cl.chatLocalChat(p and p.name or ('#' .. tostring(id)), text)
+    cl.chatLocalChat(p and p.name or ('#' .. tostring(id)), text, (id == cl.myId and cl.dead) or (p and p.dead))
   end)
 
   -- who would hear a /l right now (for the hint the HUD shows while you type one)

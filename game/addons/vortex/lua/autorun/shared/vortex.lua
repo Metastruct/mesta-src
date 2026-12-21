@@ -1,4 +1,5 @@
--- Vortex: a swirling column of air (spawn list "Vortex") that gently lifts players and props. Its base is a small
+-- Vortex: a swirling column of air (spawn list "Vortex"; one stands on dunes, vortex.MAP) that gently lifts players
+-- and props. Its base is a small
 -- ghost prop (it touches nothing; the physics gun moves it, the Remover removes it); the column above it is
 -- vortex.R meters wide and vortex.H high.
 --   players: shared/pmove.lua's lifts (pm.lifts): float up at about 3 m/s while swirling around the axis; near
@@ -64,6 +65,19 @@ if SERVER then
     SV.setGhost(pr)
   end)
   hook.Add('PropRemoved', 'vortex', function(pr) vortex.ids[pr.id] = nil end)
+
+  -- the map's own vortex: on dunes, out in the open dunes away from the camp, the lake, the hut and the tower
+  vortex.MAP = { dunes = { 30, 30 } }
+  hook.Add('PropsSpawned', 'vortex', function()
+    local at = vortex.MAP[SV.level and SV.level.name]
+    if not at then return end
+    local level = require 'shared.level'
+    local gy = level.groundAt(SV.world, at[1], at[2]) or 0
+    local pr = SV.spawnProp('crate', vortex.BASE, at[1], gy + vortex.BASE / 2, at[2], {})
+    if not pr then return end
+    vortex.ids[pr.id] = true
+    SV.setGhost(pr)
+  end)
   -- E would pick the base up with hands; the physics gun still moves it
   hook.Add('PlayerUse', 'vortex', function(p, pr) if pr and vortex.ids[pr.id] then return true end end)
 

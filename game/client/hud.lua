@@ -357,7 +357,6 @@ function hud.draw(pass, w, h, dt)
       ui.text(pass, tostring(cl.clip), w - 95, h - 54, 40, 1, cl.clip == 0 and 0.3 or 0.85, cl.clip == 0 and 0.3 or 0.4, 1, 'right', 'middle')
       ui.text(pass, '/ ' .. tostring(cl.reserve), w - 88, h - 46, 18, 1, 0.85, 0.4, 0.9, 'left', 'middle')
     end
-    if cl.dead then ui.text(pass, 'You are dead. Press JUMP to respawn', w / 2, h / 2 + 60, 28, 1, 0.3, 0.3, 1, 'center') end
 
     -- voice: who is talking
     local y = 200
