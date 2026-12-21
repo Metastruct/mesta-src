@@ -7,6 +7,8 @@
 --   bot_add [count] [name]    bot_kick [name|all]
 --   bot_range 60   bot_accuracy 0.035 (aim wobble, radians)   bot_reaction 0.35 (seconds)   bot_turnspeed 7 (rad/s)
 --   bot_default 1: bots to spawn when the server starts (0 disables)
+-- A bot answers each +use with a line in local chat, also spoken (tts); after 5 answers in a row it stops talking
+-- to that player until they leave it alone for 30 seconds.
 local proto = require 'shared.proto'
 local util = require 'shared.util'
 local pm = require 'shared.pmove'
@@ -36,6 +38,29 @@ local function approach(cur, want, max)
   return cur + util.clamp(d, -max, max)
 end
 
+-- What a bot says when +used into each mode: spoken (addons/tts) and written to local chat (addons/localchat).
+local LINES = {
+  stand = { 'Okay, I will wait here.', 'Standing by.', 'Sure, I will stay put.' },
+  follow = { 'Right behind you.', 'Lead the way.', 'Following you.' },
+  wander = { 'I will go look around.', 'See you later.', 'Off I go.' },
+}
+local SPAM_LINES = 5 -- a bot answers someone at most this many times in a row...
+local SPAM_QUIET = 30 -- ...then ignores them until they leave it alone for this many seconds
+
+local function say(bot, b, user, kind)
+  local last = b.saidTo and b.saidTo[user]
+  if not last or sv.time - last.time > SPAM_QUIET then last = { count = 0 } end
+  last.time = sv.time
+  last.count = last.count + 1
+  b.saidTo = b.saidTo or setmetatable({}, { __mode = 'k' })
+  b.saidTo[user] = last
+  if last.count > SPAM_LINES then return end
+  local text = last.count == SPAM_LINES and 'Okay, that is enough. I am not talking to you any more.'
+    or LINES[kind][lovr.math.random(#LINES[kind])]
+  if _G.localchat and localchat.Send then localchat.Send(bot, text) end
+  if _G.espeak and espeak.Speak then espeak.Speak(bot, text) end
+end
+
 -- +use on a bot cycles it: stand still facing you -> follow you -> back to normal
 hook.Add('PlayerUsed', 'bots', function(user, target)
   if not target.bot or not target.ready or target.state.dead then return end
@@ -43,6 +68,7 @@ hook.Add('PlayerUsed', 'bots', function(user, target)
   if not b.mode then b.mode = 'stand' elseif b.mode == 'stand' then b.mode = 'follow' else b.mode = nil end
   b.user = user
   b.target = nil -- the mode replaces combat
+  say(target, b, user, b.mode or 'wander')
 end)
 
 con.cmd('bot_add', function(args)

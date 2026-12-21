@@ -18,13 +18,8 @@ if SERVER then
   })
   localchat.rangeVar = rangeVar
 
-  hook.Add('PlayerSay', 'localchat', function(p, text)
-    -- the word is checked plainly (Lua patterns have no alternation); admin's remote-lua commands
-    -- own the words "l" and "lm", so local chat uses "lo" / "local" instead
-    local word = text:match('^[!/%.]([%a]+)')
-    if not word or not (word == 'lo' or word == 'local') then return end
-    local rest = text:match('^[!/%.]' .. word .. '%s+(.+)$')
-    if not rest then return end
+  -- localchat.Send(p, text): p says text in local chat (players within range hear it); bots use this too
+  function localchat.Send(p, rest)
     local range = rangeVar:num()
     local list = { p } -- the speaker hears themselves
     if range > 0 then
@@ -44,6 +39,16 @@ if SERVER then
     net.WriteUInt(p.id, 16)
     net.WriteString(rest)
     net.Send(list)
+  end
+
+  hook.Add('PlayerSay', 'localchat', function(p, text)
+    -- the word is checked plainly (Lua patterns have no alternation); admin's remote-lua commands
+    -- own the words "l" and "lm", so local chat uses "lo" / "local" instead
+    local word = text:match('^[!/%.]([%a]+)')
+    if not word or not (word == 'lo' or word == 'local') then return end
+    local rest = text:match('^[!/%.]' .. word .. '%s+(.+)$')
+    if not rest then return end
+    localchat.Send(p, rest)
     return '' -- keep the command out of the public chat
   end)
 

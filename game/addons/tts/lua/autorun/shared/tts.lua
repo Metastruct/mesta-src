@@ -154,12 +154,17 @@ if SERVER then
     local now = lovr.timer.getTime()
     if last[p.id] and now - last[p.id] < 1 then return end
     last[p.id] = now
+    tts.Speak(p, text, voice)
+  end)
+
+  -- tts.Speak(p, text [, voice]): everyone hears p say text, from where p stands (bots use this too)
+  function tts.Speak(p, text, voice)
     net.Start('S_TTS')
     net.WriteUInt(p.id, 16)
-    net.WriteString(voice:sub(1, 40))
+    net.WriteString((voice or ''):sub(1, 40))
     net.WriteString(text)
     net.Broadcast()
-  end)
+  end
 
   hook.Add('PlayerDisconnected', 'tts', function(p) last[p.id] = nil end)
 end
