@@ -266,7 +266,11 @@ local function capture(prefix, withHud)
   local tex = lovr.graphics.newTexture(w, h, { format = 'rgba8', usage = { 'render', 'transfer', 'sample' }, mipmaps = false })
   local pass = lovr.graphics.newPass(tex)
   pass:setClear(0, 0, 0, 1)
-  view.draw(pass, 0)
+  -- VR: a screenshot shows the world from the head (what the headset sees); a photo keeps the camera in the hand
+  view.headCamera = vr.enabled and prefix == 'screenshot'
+  local ok, err = pcall(view.draw, pass, 0)
+  view.headCamera = false
+  if not ok then error(err, 0) end
   if withHud then hud.draw(pass, w, h, 0) end
   lovr.graphics.submit(pass)
   savePass(tex, prefix)
