@@ -15,6 +15,13 @@ home=$(getent passwd "$user" | cut -d: -f6)
 dir="$home/mesta"
 as_user() { runuser -u "$user" -- "$@"; }
 
+# This script takes UDP 27016 and the nginx site on TCP 27016. Where the Godot version's server has them (meta3 since
+# 2026-12-22), stop before changing anything; the LOVR server runs beside it there on UDP 27020 (DEVELOPERS.md).
+if systemctl is-active -q mesta-godot.service; then
+  echo "mesta-godot.service has UDP 27016 and its web site here; not installing over it (see DEVELOPERS.md)" >&2
+  exit 1
+fi
+
 if [ -d "$dir/.git" ]; then
   # no submodule recursion: the engine commit comes from the engine source below, not the submodule's old remote
   as_user git -C "$dir" fetch --no-recurse-submodules "$src" main

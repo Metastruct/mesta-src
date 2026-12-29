@@ -32,9 +32,17 @@ local cl = require 'client.game'
 local pm = require 'shared.pmove'
 local vrhand = require 'client.vrhand'
 
+-- --vr without a working OpenXR runtime: our own simulator (mouse and keyboard), not LÖVR's, whose hands never move
+local noHeadset = MESTA_VR == true and not MESTA_VR_SIM and lovr.headset ~= nil and not lovr.headset.isActive()
+if noHeadset then
+  local _, why = lovr.headset.connect()
+  con.print('VR: no headset (' .. tostring(why) .. '). Start Monado or SteamVR first, then the game again. ' ..
+    'Until then the mouse moves a simulated head.')
+end
+
 local vr = {
   enabled = MESTA_VR == true and lovr.headset ~= nil,
-  simulated = MESTA_VR_SIM == true,
+  simulated = MESTA_VR_SIM == true or noHeadset,
   turn = 0,           -- snap turn total (radians): the tracking space's yaw in the world
   headYaw = 0, headPitch = 0,
   move = { forward = 0, side = 0 },

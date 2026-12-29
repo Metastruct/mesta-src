@@ -307,7 +307,7 @@ Required fields: `title`, `author`, `license`, `source_url`; also used: `author_
   A 60 s section crossfaded into a seamless loop and normalized; the background sound under day skies.
 - `game/addons/park_ambience/assets/sounds/night_crickets_loop.ogg`: "night-crickets-ambience-on-rural-property.wav" by Ashe Kirk
   ([OwlStorm](https://freesound.org/people/OwlStorm/), Owlish Arts), CC0, looped the same way; the background sound under night skies.
-- `game/assets/application.png` and `engine/mesta.ico`: the Metastruct community logo, the window, taskbar and SteamVR
+- `game/assets/application.png` and `engine/mesta.ico` (and `tools/mesta.png`, made from it): the Metastruct community logo, the window, taskbar and SteamVR
   icon. Copyright Metastruct, all rights reserved: not covered by the project's open licenses.
 - `game/addons/base_weapons/assets/models/crowbar.glb`: "Crowbar" by Clint Bellanger, via
   [OpenGameArt](https://opengameart.org/content/crowbar), CC0 (exported from the .blend with Blender).

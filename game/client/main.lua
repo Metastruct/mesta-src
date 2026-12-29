@@ -19,6 +19,7 @@ view.vr = vr
 local worldui = require 'client.worldui'
 worldui.init(view)
 view.worldui = worldui
+local worldtext = require 'client.worldtext'
 local menus = require 'client.menus'
 
 local autoconnect = con.var({ name = 'cl_autoconnect', default = 1, flags = { archive = true }, help = 'Connect to cl_defaultserver on startup' })
@@ -79,6 +80,8 @@ function lovr.load(args)
       con.print('key binds reset to the new defaults (config.cfg was from an older version)')
     end
   end
+  -- the Godot server took this address over on 2026-12-22; config.cfg files from before still name it
+  if defaultServer.value == 'meta3.duckdns.org:27016' then defaultServer:set('meta3.duckdns.org:27020') end
   if lovr.filesystem.isFile('cfg/autoexec.cfg') then con.exec('exec autoexec') end
 
   -- +convar value / +connect host style command line
@@ -109,6 +112,14 @@ end
 function lovr.quit()
   saveConfig()
   cl.disconnect('quit')
+end
+
+-- an error ends the game (as without this handler), but the settings are kept and the server is told
+function lovr.errhand(message)
+  print(debug.traceback('Error:\n' .. tostring(message), 2))
+  pcall(saveConfig)
+  pcall(cl.disconnect, 'error')
+  return function() return 1 end
 end
 
 function lovr.focus(focused)
@@ -298,6 +309,16 @@ function lovr.draw(pass)
     vr.pass = pass
     vr.dt = dt
     view.draw(pass, dt)
+    -- no connection: say so in front of the head, there is no HUD in the headset
+    if cl.state ~= 'connected' and view.cam then
+      local msg = cl.state == 'connecting' and ('Connecting to ' .. tostring(cl.address) .. '...')
+        or cl.retryAt and ('No connection to ' .. tostring(cl.address) .. ', trying again soon') or 'Not connected'
+      local c = view.cam
+      local q = quat.pack(c.qx, c.qy, c.qz, c.qw)
+      local p = vec3(c[1], c[2], c[3]) + q * vec3(0, 0, -2)
+      pass:setShader()
+      worldtext.draw(pass, msg, p.x, p.y, p.z, 0.09, c.yaw)
+    end
     return
   end
   view.draw(pass, dt)

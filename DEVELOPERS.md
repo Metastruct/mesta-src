@@ -32,6 +32,11 @@ This builds `engine\lovr\build-win\Release\mesta.exe` (LÖVR named mesta, with
 `engine/mesta.ico`; SteamVR shows that icon and `t.headset.name` from conf.lua). The run scripts fall back to `X:\do\GMod\lovr\build-win\Release\lovr.exe`,
 or use the `LOVR` environment variable when it is set.
 
+Linux client: `cmake -S engine/lovr -B build -G Ninja -D CMAKE_BUILD_TYPE=Release && cmake --build build` (needs curl's headers,
+`libcurl4-openssl-dev`), then `tools/run_client.sh` or `tools/run_client.sh --vr`, or the icons that `tools/make_shortcuts.sh` makes.
+VR uses Monado as Envision installs it. Switch the controllers on before Monado starts; it takes none later. After a crash of Monado
+the NVIDIA driver may keep the headset's display (`vkAcquireDrmDisplayEXT failed`): unplug its display cable for a moment.
+
 Linux headless server (no window, graphics, audio or headset; runs the public test server):
 
 ```sh
@@ -281,6 +286,9 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
 
 The public test server runs on `meta3.duckdns.org` (Debian), as the `srcds` user's systemd user service, with linger enabled:
 
+- **Since 2026-12-22 the Godot version's server has UDP 27016 and the web site there.** This one runs beside it since 2026-12-29: UDP
+  **27020**, HTTP 27028 on 127.0.0.1 only, by a drop-in (`~srcds/.config/systemd/user/mesta.service.d/port.conf`). `install_server.sh`
+  refuses to run there; update with git as `srcds` and restart the service. What follows describes a machine of its own.
 - Game: UDP 27016. nginx on TCP 27016 serves `addons/` and `assets/` from disk (for the future `sv_downloadurl`) and proxies
   everything else to the game server's own HTTP server on 127.0.0.1:27018 (`server/http.lua`): a status page for browsers
   (players, map, uptime, tick rate), `GET /api/status` (JSON) and a web console that runs console commands with the

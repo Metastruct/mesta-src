@@ -118,10 +118,21 @@ function cl.connect(address)
   cl.peer = peer
   cl.state = 'connecting'
   cl.connectStart = lovr.timer.getTime()
+  cl.answered = false
   con.printf('Connecting to %s...', address)
 end
 
+-- after a lost connection or no answer: try again by itself, after 5 s and then less often, up to 30 s. Any connect
+-- or disconnect of the player's own ends that (cl.retryAt).
+local retryWait = 5
+local function retryLater()
+  cl.retryAt = lovr.timer.getTime() + retryWait
+  con.printf('Trying again in %d s', retryWait)
+  retryWait = math.min(30, retryWait * 1.5)
+end
+
 function cl.disconnect(reason)
+  cl.retryAt = nil
   if cl.peer then
     cl.peer:disconnect_now(0)
     cl.host:flush()
@@ -218,6 +229,7 @@ handlers[proto.S_WELCOME] = function(r)
   cl.hostname = r:str()
   cl.loadLevel(levelName)
   cl.state = 'connected'
+  retryWait = 5
   cl.connectedAt = lovr.timer.getTime()
   setInfo('tz', tostring(tzOffsetMinutes())) -- for the scoreboard's local time column
   if colorVar.value ~= '' then sendColor() end
@@ -535,8 +547,11 @@ end
 local recvQueue = {}
 
 function cl.poll()
-  if not cl.host then return end
   local now = lovr.timer.getTime()
+  if not cl.host then
+    if cl.retryAt and now >= cl.retryAt then cl.connect(cl.address) end
+    return
+  end
   -- fake lag (outgoing)
   while #lagQueue > 0 and lagQueue[1].t <= now do
     local q = table.remove(lagQueue, 1)
@@ -546,9 +561,12 @@ function cl.poll()
   while ok and event do
     if event.type == 'connect' then
       con.print('Connection established, joining...')
+      cl.answered = true
       sendHello()
     elseif event.type == 'disconnect' then
       cl.disconnect('connection lost')
+      -- 2: another protocol version, 3: kicked (server/main.lua); the server said why, and asking again won't help
+      if event.data ~= 2 and event.data ~= 3 then retryLater() end
       return
     elseif event.type == 'receive' then
       if fakelag:num() > 0 then
@@ -564,8 +582,13 @@ function cl.poll()
     onReceive(table.remove(recvQueue, 1).data)
   end
   if cl.state == 'connecting' and now - cl.connectStart > 10 then
-    con.print('Connection timed out')
+    if cl.answered then
+      con.printf('%s answers, but not as a LOVR mesta server: another version, or the Godot one', tostring(cl.address))
+    else
+      con.print('Connection timed out')
+    end
     cl.disconnect()
+    retryLater()
   end
 end
 

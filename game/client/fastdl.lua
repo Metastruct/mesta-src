@@ -70,6 +70,11 @@ local function sources()
   local cl = require 'client.game'
   local host = tostring(cl.address or ''):match('^%[?([^%]]-)%]?:%d+$') or tostring(cl.address or '')
   if host ~= '' then
+    -- what the server says its web side is, if that is not only its own machine
+    local base = con.vars.sv_photo_base and con.vars.sv_photo_base.value or ''
+    if base:match('^https?://') and not base:match('^https?://127%.') and not base:match('^https?://localhost') then
+      out[#out + 1] = base:gsub('/*$', '/')
+    end
     out[#out + 1] = 'http://' .. host .. ':27016/'
     out[#out + 1] = 'http://' .. host .. ':27018/'
   end
@@ -122,7 +127,7 @@ local function trySource(path, urls, i, errors)
   end
 end
 
-local function startNext()
+function startNext() -- the local declared above trySource
   if busy or #queue == 0 then return end
   local path = table.remove(queue, 1)
   local urls = sources()
