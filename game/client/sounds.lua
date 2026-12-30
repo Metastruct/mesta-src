@@ -47,6 +47,11 @@ function sounds.init()
   sounds.pool = {}
 end
 
+-- a sound made from a function of the time, for sounds.play; made when first asked for
+function sounds.add(name, duration, fn)
+  if lovr.audio and not sounds.defs[name] then sounds.defs[name] = synth(duration, fn) end
+end
+
 -- LÖVR creates spatial Sources with spatialization 0 and no distance falloff (minFalloffVolume 1),
 -- so they would sound flat at any distance. Turn on HRTF panning and 1/distance attenuation:
 -- full volume within `inner` meters, then 1 / (1 + (d - inner)), never below minVolume.

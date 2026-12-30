@@ -15,6 +15,7 @@ local props = require 'shared.props'
 local http = require 'server.http' -- at load time, so server.cfg can set its sv_http_* convars
 local geoip = require 'server.geoip' -- at load time, so server.cfg can set sv_geoip_url
 local playercolor = require 'shared.playercolor'
+local bigmap = require 'server.bigmap'
 
 local sv = {
   players = {},      -- by id
@@ -29,7 +30,7 @@ grab.init(sv)
 sv.grab = grab
 
 local port = con.var({ name = 'sv_port', default = proto.DEFAULT_PORT, help = 'UDP port (set on the command line)' })
-local mapname = con.var({ name = 'sv_mapname', default = level.default, help = 'Map to load (a key of level.defs in shared/level.lua)' })
+local mapname = con.var({ name = 'sv_mapname', default = level.default, help = 'Map to load (a key of level.defs in shared/level.lua, or a file maps/<name>.mmap)' })
 local hostname = con.var({ name = 'hostname', default = 'Mesta server', flags = { replicated = true }, help = 'Server name' })
 local maxplayers = con.var({ name = 'sv_maxplayers', default = 32, help = 'Max players' })
 local snaprate = con.var({ name = 'sv_snapshotrate', default = 0, help = 'Snapshots per second (0 = every tick)' })
@@ -482,7 +483,9 @@ local function sanitizeModel(s)
   return s
 end
 
+local join
 local function onHello(p, r)
+  if p.mapWait or p.refused then return end -- said already
   local version = r:u16()
   local name, model = r:str(), r:str()
   if version ~= proto.VERSION then
@@ -491,6 +494,12 @@ local function onHello(p, r)
     return
   end
   p.name, p.model = sanitizeName(name), sanitizeModel(model)
+  -- newer clients end their hello with a byte: 1 = I can load maps from a file
+  if not bigmap.hold(p, r:remaining() > 0 and r:u8() >= 1) then join(p) end
+end
+
+-- after the hello; on a map from a file once the client has loaded it (server/bigmap.lua)
+function join(p)
   -- player collider (kinematic, pushes props; ignored by movement casts)
   p.collider = sv.world:newCapsuleCollider(0, -100, 0, pm.RADIUS, pm.HEIGHT - 2 * pm.RADIUS)
   p.collider:setKinematic(true)
@@ -754,7 +763,12 @@ local function runCmd(p, cmd, dt)
     return
   end
 
+  local fx, fy, fz = s.x, s.y, s.z
   local touched = pm.move(sv.world, s, cmd, dt)
+  if s.warped then -- one of the map's own teleports
+    if p.held then grab.stop(p) end
+    hook.Run('PlayerTeleported', p, s.x, s.y, s.z, fx, fy, fz)
+  end
   hook.Run('PlayerPostMove', p, cmd, dt) -- addons move/lock the player after the server-authoritative move
   -- shove props we walked into
   for _, t in ipairs(touched) do
@@ -788,6 +802,8 @@ local function runCmd(p, cmd, dt)
     end
     -- these presses were for the carried prop, not for the weapon (the physics gun would grab it right back)
     pressed = bit.band(pressed, bit.bnot(proto.IN_ATTACK + proto.IN_ATTACK2 + proto.IN_USE + proto.IN_RELOAD))
+  elseif bit.band(pressed, proto.IN_USE) ~= 0 and bigmap.use(p, cmd) then
+    pressed = bit.band(pressed, bit.bnot(proto.IN_USE)) -- a door of the map
   elseif bit.band(pressed, proto.IN_USE) ~= 0 then
     -- E on a player: addons react through the PlayerUsed hook (the bots addon cycles a bot's mode,
     -- the player_use addon makes a player look at whoever used them)
@@ -1023,6 +1039,8 @@ local function onReceive(peer, data)
     local t = r:u8()
     if t == proto.C_HELLO then
       if not p.ready then onHello(p, r) end
+    elseif t == proto.C_MAP then
+      if not p.ready and bigmap.receive(p, r) then join(p) end
     elseif p.ready and handlers[t] then
       handlers[t](p, r)
     end
@@ -1121,7 +1139,7 @@ local function simulate(dt)
         p.respawnAt = nil
         spawnPlayer(p)
       end
-      if p.state.y < -100 then spawnPlayer(p) end
+      if p.state.y < sv.level.bottom then spawnPlayer(p) end
 
       local s = p.state
       if p.collider then
@@ -1143,7 +1161,7 @@ local function simulate(dt)
           p.collider:moveKinematic(s.x, s.y + pm.height(s) / 2, s.z, math.pi / 2, 1, 0, 0, dt)
         end
       end
-    elseif sv.time - p.joinTime > 15 then
+    elseif sv.time - p.joinTime > 15 and not bigmap.patient(p) then
       -- connected but never finished the handshake: free the slot
       p.joinTime = math.huge
       p.peer:disconnect_later(0)
@@ -1156,20 +1174,19 @@ local function simulate(dt)
       if not ok then ErrorNoHalt('grab: ' .. tostring(err)) pcall(grab.stop, p) p.held = nil end
     end
   end
-  -- water: buoyancy + drag for props in the lake (pm.water, set by the level def). Forces go on
+  -- water: buoyancy + drag for props in the lake or a pool (pm.surface). Forces go on
   -- before the world steps; a prop's submerged fraction comes from its vertical half-extent.
-  local w = pm.water
-  if w then
+  if pm.water or #pm.pools > 0 then
     for _, pr in ipairs(sv.props) do
       if not pr.frozen and not pr.heldBy and not pr.ghost then
         local c = pr.collider
         local x, y, z = c:getPosition()
-        local dx, dz = x - w.cx, z - w.cz
-        local inWater = dx * dx + dz * dz < w.radius * w.radius
+        local halfH = (pr.model and pr.model.half[2] or pr.size / 2)
+        local top = pm.surface(x, y - halfH, z, 2 * halfH)
+        local inWater = top ~= nil
         if inWater then
           local m = c:getMass()
-          local halfH = (pr.model and pr.model.half[2] or pr.size / 2)
-          local sub = (w.level - (y - halfH)) / (2 * halfH)
+          local sub = (top - (y - halfH)) / (2 * halfH)
           sub = sub < 0 and 0 or (sub > 1 and 1 or sub)
           if sub > 0 then
             -- buoyancy lifts (1.35x weight when fully submerged, so props rise and bob), water
@@ -1187,14 +1204,16 @@ local function simulate(dt)
   end
   sv.world:update(dt)
 
+  local big = sv.level.big
+  local bottom = big and sv.level.bottom or -60
   for i = #sv.props, 1, -1 do
     local pr = sv.props[i]
     local x, y, z = pr.collider:getPosition()
     -- pushed under the ground: the level is one thin triangle mesh, so a prop squeezed past its surface (pushed by
     -- a player, held into it, stacked on) ends up underneath and falls. A prop with no ground below it but ground
     -- above goes back on top (a prop inside the house has its floor below, so it's never moved).
-    -- Each prop is checked about 3 times a second.
-    if (sv.tick + i) % 20 == 0 and y > -60 and not pr.heldBy and not pr.ghost and not pr.frozen
+    -- Each prop is checked about 3 times a second. Not on maps from a file: "above" may be another storey there.
+    if not big and (sv.tick + i) % 20 == 0 and y > -60 and not pr.heldBy and not pr.ghost and not pr.frozen
       and pr.collider:isAwake() and not sv.world:raycast(x, y, z, x, y - 300, z, 'world') then
       local gy = level.groundAt(sv.world, x, z)
       if gy and gy > y then
@@ -1205,7 +1224,7 @@ local function simulate(dt)
         y = gy + up
       end
     end
-    if y < -60 then
+    if y < bottom then
       if not pr.spawn then
         sv.removeProp(pr)
       else
@@ -1327,6 +1346,7 @@ function lovr.load(args)
   sv.level = level.load(mapname.value)
   sv.world = sv.level.world
   setupWorld(sv.world)
+  bigmap.init(sv)
   vars.sky:set(sv.level.def.sky or vars.sky.value)
   spawnProps()
 

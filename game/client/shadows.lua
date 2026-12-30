@@ -113,6 +113,13 @@ function shadows.render(drawCasters)
   lovr.graphics.submit(pass)
 end
 
+-- an empty map: nothing casts, everything is in the sun
+function shadows.clear()
+  if not enabled then return end
+  pass:reset()
+  lovr.graphics.submit(pass)
+end
+
 function shadows.enabled() return enabled end
 
 return shadows

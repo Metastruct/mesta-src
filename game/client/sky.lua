@@ -66,6 +66,12 @@ function sky.lighting(name)
     local src = P[k]
     for i = 1, #src do t[i] = src[i] end
   end
+  -- a map from a file (client/bigmap.lua) may have a sun direction of its own, and less fog. It goes with its own sky
+  local own = sky.map
+  if own and own.sky == name then
+    for i = 1, 3 do L.sun[i] = own.sun[i] end
+    L.fog[4] = L.fog[4] * own.fog
+  end
   hook.Run('SkyLighting', L, name)
   return L
 end

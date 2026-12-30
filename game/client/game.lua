@@ -18,6 +18,7 @@ local avatar = require 'client.avatar'
 local props = require 'shared.props'
 local sounds = require 'client.sounds'
 local playercolor = require 'shared.playercolor'
+local mapfetch = require 'client.mapfetch'
 
 local cl = {
   state = 'disconnected',
@@ -48,6 +49,7 @@ local cl = {
   hostname = '',
 }
 CL = cl
+mapfetch.init(cl)
 
 local cl_interp = con.var({ name = 'cl_interp', default = 0.1, min = 0, max = 0.5, flags = { archive = true }, help = 'Interpolation delay, seconds' })
 local cl_interp_ratio = con.var({ name = 'cl_interp_ratio', default = 2, min = 1, max = 5, flags = { archive = true }, help = 'Snapshots to buffer (interp = max(cl_interp, ratio/updaterate))' })
@@ -92,11 +94,21 @@ cl.send = send
 ---------------------------------------------------------------------------
 -- level
 ---------------------------------------------------------------------------
-function cl.loadLevel(name)
-  if cl.level and cl.level.name == name then return end
-  cl.level = level.load(name)
+-- path, hash: of a map from a file (client/mapfetch.lua)
+function cl.loadLevel(name, path, hash)
+  if cl.level and cl.level.name == name and cl.level.hash == hash then return end
+  local old = cl.level
+  cl.level = level.load(name, path)
+  cl.level.hash = hash
+  if old and old.big then old.big.file:close() end
   cl.world = cl.level.world
-  if cl.events.levelLoaded then cl.events.levelLoaded(cl.level) end
+  if cl.events.levelLoaded then
+    local ok, err = pcall(cl.events.levelLoaded, cl.level)
+    if not ok then -- not half of it: the next try starts anew
+      cl.level, cl.world = nil, nil
+      error(err, 0)
+    end
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -119,6 +131,7 @@ function cl.connect(address)
   cl.state = 'connecting'
   cl.connectStart = lovr.timer.getTime()
   cl.answered = false
+  cl.problem = nil
   con.printf('Connecting to %s...', address)
 end
 
@@ -133,6 +146,7 @@ end
 
 function cl.disconnect(reason)
   cl.retryAt = nil
+  mapfetch.reset()
   if cl.peer then
     cl.peer:disconnect_now(0)
     cl.host:flush()
@@ -152,7 +166,7 @@ function cl.disconnect(reason)
 end
 
 local function sendHello()
-  send(W:reset():u8(proto.C_HELLO):u16(proto.VERSION):str(nameVar.value):str(modelVar.value):tostring())
+  send(W:reset():u8(proto.C_HELLO):u16(proto.VERSION):str(nameVar.value):str(modelVar.value):u8(1):tostring()) -- 1: can load maps from a file
 end
 
 local function setInfo(key, value)
@@ -220,6 +234,8 @@ end
 cl.sample = sample
 
 local handlers = {}
+handlers[proto.S_MAPINFO] = mapfetch.info
+handlers[proto.S_MAPDATA] = mapfetch.data
 
 handlers[proto.S_WELCOME] = function(r)
   cl.myId = r:u16()
@@ -227,7 +243,7 @@ handlers[proto.S_WELCOME] = function(r)
   local tick = r:u32()
   local levelName = r:str()
   cl.hostname = r:str()
-  cl.loadLevel(levelName)
+  if not (cl.level and cl.level.big and cl.level.name == levelName) then cl.loadLevel(levelName) end
   cl.state = 'connected'
   retryWait = 5
   cl.connectedAt = lovr.timer.getTime()
@@ -581,7 +597,7 @@ function cl.poll()
   while #recvQueue > 0 and recvQueue[1].t <= now do
     onReceive(table.remove(recvQueue, 1).data)
   end
-  if cl.state == 'connecting' and now - cl.connectStart > 10 then
+  if cl.state == 'connecting' and now - cl.connectStart > (cl.progress and 30 or 10) then
     if cl.answered then
       con.printf('%s answers, but not as a LOVR mesta server: another version, or the Godot one', tostring(cl.address))
     else
@@ -668,6 +684,10 @@ function cl.update(dt)
       cl.predPrev = pm.copy(cl.pred, cl.predPrev)
       local wasDucked, wasGround = cl.pred.ducked or false, cl.pred.onground
       pm.move(cl.world, cl.pred, cmd, interval)
+      if cl.pred.warped then -- through one of the map's teleports: no sweeping across the map
+        cl.predPrev = pm.copy(cl.pred, cl.predPrev)
+        cl.errorX, cl.errorY, cl.errorZ = 0, 0, 0
+      end
       -- crouching / standing in the air moves the feet by the height difference in one tick: move the
       -- previous state too, so the blend between the two (localPosition) doesn't sweep across it
       if (cl.pred.ducked or false) ~= wasDucked and not wasGround then
@@ -719,6 +739,8 @@ function cl.playerState(p)
     if secs < 0 then secs = 0 end
     return a.x + a.vx * secs, a.y + (bit.band(a.flags, proto.PF_ONGROUND) ~= 0 and 0 or a.vy * secs), a.z + a.vz * secs, a.yaw, a.pitch, a
   end
+  -- through a teleport or a lift: there at once, not across the map
+  if (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2 > 64 then return b.x, b.y, b.z, b.yaw, b.pitch, b end
   return util.lerp(a.x, b.x, t), util.lerp(a.y, b.y, t), util.lerp(a.z, b.z, t),
     util.lerpAngle(a.yaw, b.yaw, t), util.lerp(a.pitch, b.pitch, t), b
 end

@@ -33,7 +33,7 @@ This builds `engine\lovr\build-win\Release\mesta.exe` (LÖVR named mesta, with
 or use the `LOVR` environment variable when it is set.
 
 Linux client: `cmake -S engine/lovr -B build -G Ninja -D CMAKE_BUILD_TYPE=Release && cmake --build build` (needs curl's headers,
-`libcurl4-openssl-dev`), then `tools/run_client.sh` or `tools/run_client.sh --vr`, or the icons that `tools/make_shortcuts.sh` makes.
+`libcurl4-openssl-dev`), `tools/build_crash.sh` for crash reports, then `tools/run_client.sh` or `tools/run_client.sh --vr`, or the icons that `tools/make_shortcuts.sh` makes.
 VR uses Monado as Envision installs it. Switch the controllers on before Monado starts; it takes none later. After a crash of Monado
 the NVIDIA driver may keep the headset's display (`vkAcquireDrmDisplayEXT failed`): unplug its display cable for a moment.
 
@@ -86,6 +86,51 @@ Filter them with `log_level debug|info|warn|error`, `log_channels name1,name2` a
 - Other players are interpolated `cl_interp` behind the newest snapshot, like Source.
 - Hitscan shots are lag compensated: the server rewinds player capsules to the shooter's view tick.
 - Voice: 16 kHz mono, 20 ms frames, mu-law, relayed over an unreliable channel and played back spatially.
+
+## Maps
+
+Built-in maps are tables in `shared/level.lua` (`dunes`, `map2`); `sv_mapname` chooses one when the server starts.
+
+### Maps from a file
+
+When `sv_mapname` names no built-in map, the server looks for `<name>.mmap` in `maps/` beside `game/`, then in `maps/`
+and `download/maps/` in the save folder. There is one so far, `metastruct` (Garry's Mod's gm_construct_m3, 15 MB):
+
+```sh
+tools/run_server.sh +sv_mapname metastruct
+```
+
+- **The file is not in git and must not get there**: its data comes from Valve's and Metastruct's files. `maps/` and
+  `*.mmap` are git-ignored, and `metastruct.mmap.json` with the credits belongs beside it. The file and the converter that
+  makes it from the BSP are on the private branch `metastruct-map-data` of the Godot version's repository; both versions
+  read the same file.
+- **Clients that lack it** get it from the server before they join (`sv_allowdownload`, `sv_maprate` KB/s for all
+  together; `cl_allowdownload`; up to 256 MB), into the save folder, checked by SHA-256. When that is not possible, the HUD, the headset and
+  the console say which file is missing and where to put it. Clients from before maps from files are told to update.
+- It needs `libzstd` on both sides (Debian: `libzstd1`; Windows: a `libzstd.dll` or `zstd.dll` next to the game, untested).
+- The format is described at the top of `shared/mapfile.lua`, which also checks every number of a file before
+  anything uses it: a file may come from a stranger's server.
+
+| File | What |
+|---|---|
+| `shared/mapfile.lua` | Finding, reading and checking the file. |
+| `shared/bigmap.lua` | Walls and ground in Jolt, doors, lifts, spawn points; the same on both sides. |
+| `shared/pmove.lua` | Ladders, pools and teleports are part of the predicted movement (`pm.ladders`, `pm.pools`, `pm.gates`; `pm.surface(x, y, z)` is the water's surface there, also on built-in maps). |
+| `server/bigmap.lua` | Sends the file, E on doors, lift rides. |
+| `client/mapfetch.lua` | Gets the file before joining. |
+| `client/bigmap.lua`, `shaders/map*.glsl` | Drawing: what can be seen from each 16 m of the map is in the file, and of that only what is in the view is drawn. The lamps' light is in the file; people and props get the light of the air around the camera, with the nearest lamps as real lights. |
+| `client/lifts.lua` | The panel in a lift, and its sounds. |
+
+Convars: `r_mapstats 1` prints what is drawn, `r_novis 1` ignores what the file says about what can be seen, `r_maplamps` is
+the number of real lamps. In addons, `level.current.big` (client: `CL.level.big`) is set on such a map: the ground
+is not flat, there is no camp, and "above" may be another storey.
+
+Known gaps: colours and patterns instead of the textures; one ladder of the ten cannot be climbed to its top; the map's zones
+are not used; chrome cubes show no reflection there.
+
+Measured on a RTX 4080 SUPER (2026-12-30, simulated headset with an Index's 2 x 2016x2240 pixels, 4x antialiasing): 2.2 ms a
+frame (median; 95 % under 3.8 ms, 144 Hz allows 6.9), 0.03 % of the frames over 6.9 ms on a walk (`dunes`: 0.22 %).
+The server loads the map in 0.24 s and then takes 90 MB (`dunes`: 51 MB); one player's move costs 0.11 ms (`dunes`: 0.013 ms).
 
 ## Addons
 
@@ -246,6 +291,7 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
 - `lovr game --test all`: headless tests (byte buffers, JSON, asset credits, level loading and collision, movement,
   net library, TCP/UDP sockets over loopback, the blink weapon's arc and its server side, the VR quick menu's choice
   and the holster zone, the VR hand frame; one alone with `--test blink`, `blink_server`, `quickmenu`, `vrhand`, ...).
+  `--test metastruct` walks all over the real map from a file and is skipped where the file is missing; `bigmap` and `mapsend` use a made-up one.
   CI runs them on Windows (the Linux CI jobs are switched off to save CI minutes).
 - `powershell -File tools\test_mp.ps1 -Seconds 10 -Bots 2 -BotMode 2 -ViewerArgs "+thirdperson 1 +net_graph 2"`:
   starts a server, bots (`cl_bot 1` wanders, `cl_bot 2` aims and shoots) and a viewer, then saves a screenshot of the viewer.
@@ -288,6 +334,26 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
   `+debugport 0` turns it off, and deleting the addon folder removes it.
 - Machine-specific notes for agents (local LLM, MCP targets, server access) can go in `agents_local.md` in the repo
   root; it is gitignored, so each developer keeps their own.
+
+## Crash reports (Linux)
+
+When the client or the server gets a fatal signal (SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT), it writes
+`crashes/crash-<date>-<time>-<pid>.txt` in its save folder (`~/.local/share/LOVR/mesta` or `mesta-server`; the newest is also
+`latest.txt`, the last 20 stay) and then crashes as usual: same exit status, same core dump. The next start says in the
+log where the report is. In it: the native stack, the Lua stack with files, lines and locals (also within compiled traces and
+in `lovr.thread` threads), the hook, addon file and net message that ran, the last 64 breadcrumbs, registers and modules.
+
+- `tools/build_crash.sh` builds `mesta_crash.so` next to the engine (`tools/build_server_linux.sh` does it too). Without the
+  file the game runs the same, without reports. It reads LuaJIT's internals: run it again after LuaJIT was built anew.
+- `crash_report` in the console, or `kill -USR2 <pid>`, writes a `report-...txt` and the game goes on (one a second, 20 a run).
+- Code: `game/lib/crash.lua` (`crash.note(kind, text)` adds a breadcrumb), `tools/crash/`.
+- Reports must hold no passwords, tokens or chat: strings in Lua variables show only their length, unless they are written
+  like that in a source file, and Lua errors only their place. Keep such text out of breadcrumbs. A core dump holds everything.
+- The engine's binaries are stripped, so their frames are `lovr+0x4009a`: for names, `addr2line` on a build of the same commit
+  with `RelWithDebInfo`, or `coredumpctl debug <pid>`.
+- Tests: `tools/build_crash.sh --test` (the C part alone) and `python3 -I tools/test_crash.py` (crashes a headless server and a
+  desktop client in every way; `LOVR` names the engine). `--crash-test` on the game's command line adds the console command
+  `crash_test null|loop|call|abort|overflow|thread|hook|error [seconds]`.
 
 ## Deployment (public test server)
 

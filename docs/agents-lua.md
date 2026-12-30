@@ -52,6 +52,10 @@ Back to [AGENTS.md](../AGENTS.md). The APIs (hooks, `net`, `SV.*`, timers, conva
 - Sounds: `require('client.sounds').playFile(path, x, y, z, volume, pitch)`; without a position it plays flat. Menu
   buttons click with `require('client.notify').click()`.
 
+- Drawing with an own shader inside `pass:push('state')`: set the old shader again (`view.lit`) *before* the `pop`, then send its
+  constants. `pop` brings the old shader back but keeps the newer one's store of constants; if that is smaller, the next
+  `pass:send` writes past its end and the game crashes somewhere else.
+
 ## LuaJIT and FFI
 
 - LuaJIT 2.1: `bit` and `ffi` are available, but LÖVR sandboxes the global env: the global `ffi` is **nil** in every

@@ -187,6 +187,7 @@ end
 
 -- Simulate one step on the GPU (PreDrawOpaque runs before the opaque geometry each frame).
 hook.Add('PreDrawOpaque', 'fireflies', function(pass)
+  if CL.level and CL.level.big then return end -- a map from a file has no camp
   if disabled then return end
   local n = countVar:int()
   if n <= 0 then return end
@@ -208,7 +209,7 @@ end)
 
 -- Draw the fireflies as additive, camera-facing quads.
 hook.Add('PostDrawOpaque', 'fireflies', function(pass)
-  if disabled then return end
+  if disabled or CL.level and CL.level.big then return end
   local n = math.min(countVar:int(), simCount)
   if n <= 0 or not ffBuffer then return end
 

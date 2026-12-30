@@ -22,6 +22,7 @@ fonts in `game/assets`) are credited one by one in the `.json` file next to each
 | [libdatachannel](https://github.com/paullouisageneau/libdatachannel) | WebRTC data channels for selenite's optional `selenite.rtc`, linked into the selenite module. Linux: built from source into a prefix named by `LIBDATACHANNEL_ROOT` (see `tools/build_selenite.sh`); without it selenite builds with rtc off. Tested with v0.25.0, static, against the system OpenSSL. Windows: vcpkg static, inside `selenite.dll` (with libjuice, MPL-2.0, and usrsctp, BSD-3-Clause). | MPL-2.0 |
 | [libcurl](https://curl.se), [OpenSSL](https://www.openssl.org), [libsodium](https://libsodium.org), [nghttp2](https://nghttp2.org), zlib, Brotli, Zstandard | linked statically into the Windows `selenite.dll` (vcpkg) | curl, Apache-2.0, ISC, MIT, zlib, MIT, BSD-3-Clause |
 | [Opus](https://opus-codec.org) | voice chat codec (`opus.dll` next to the exe on Windows, built by `tools/build_natives_win.ps1`; the system libopus on Linux). Optional: voice falls back to mu-law without it | BSD-3-Clause |
+| [Zstandard](https://github.com/facebook/zstd) | reading maps from files (`game/shared/mapfile.lua`, through FFI): the system's libzstd, not shipped. Optional: the built-in maps work without it | BSD-3-Clause |
 | [Dear ImGui](https://github.com/ocornut/imgui) via [cimgui](https://github.com/cimgui/cimgui) and [LuaJIT-ImGui](https://github.com/sonoro1234/LuaJIT-ImGui) | optional UI library for the imgui addon (`game/addons/imgui/lib/<os>/`, built by `tools/build_natives_win.ps1` or the addon's `build.sh`; Lua bindings vendored in the addon). LuaJIT-ImGui at `58f11f3` | MIT |
 | [Chromium Embedded Framework](https://github.com/chromiumembedded/cef) (CEF 156, Chromium) through our cef-offscreen library | optional web pages for the web addon (`build/bin/cefoff/`, installed by cef-offscreen's `tools/install.sh`), in a process of its own; not in the release downloads. Chromium's own list of licenses is `CREDITS.html` in the CEF download | BSD-3-Clause; Chromium's parts under their own licenses |
 | [FreeType](https://freetype.org) | font rasterizer linked statically into cimgui | FreeType License (FTL) |
@@ -29,3 +30,9 @@ fonts in `game/assets`) are credited one by one in the `.json` file next to each
 | Microsoft Visual C++ runtime | `vcruntime140*.dll`, `msvcp140.dll` in the Windows zip | Microsoft Visual Studio redistributable files |
 
 lua-enet and ENet have no license file in the LÖVR tree. Both are MIT: lua-enet by Leaf Corcoran, ENet by Lee Salzman.
+
+The crash reports (`tools/crash`, `mesta_crash.so`) were written for mesta after the ideas of
+[plugin_crashcapture](https://github.com/blueshank-gh/plugin_crashcapture) by BlueShank (Apache-2.0),
+[gmsv_segfault](https://github.com/python1320/gmsv_segfault) by Python1320 and others (Apache-2.0) and
+[GCrash](https://github.com/Thomasims/GCrash) by Thomasims; no code of theirs is in it. The walk over Lua's stack follows
+LuaJIT (MIT, Mike Pall).

@@ -151,3 +151,8 @@ game/addons/imgui/build/
 
 # native libraries built by tools/build_natives_win.ps1
 build-natives/
+
+# maps from files (docs: DEVELOPERS.md, "Maps from a file"): other people's work, never in git
+/maps/
+*.mmap
+*.mmap.json

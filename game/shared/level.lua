@@ -1,6 +1,7 @@
 -- Level description + physics world construction, shared by server and client so that
 -- prediction collides against exactly the same geometry.
 local pm = require 'shared.pmove'
+local mapfile = require 'shared.mapfile'
 
 local level = {}
 
@@ -56,6 +57,12 @@ level.defs = {
 }
 
 level.default = 'dunes'
+
+-- what a map from a file (maps/<name>.mmap, shared/mapfile.lua) has where the others have a def
+level.fileDef = { sky = 'day', surface = 'stone' }
+
+-- is there such a map: in this file, or as a file?
+function level.exists(name) return level.defs[name] ~= nil or mapfile.find(name) ~= nil end
 
 -- world transform of every node of a ModelData (lovr ModelData poses are parent-relative)
 local function nodeWorldTransforms(data)
@@ -117,16 +124,12 @@ local function groundAt(world, x, z)
 end
 level.groundAt = groundAt
 
--- Creates the physics World with level geometry. Returns info table:
---   { world, def, trees = { {x,y,z,yaw,scale}, ... }, spawns = {...}, propSpawns = {...},
---     models = { {path, x, y, z, yaw, scale, offset = {x, y, z}, collider}, ... } }
-function level.load(name)
-  name = name or level.default
-  local def = assert(level.defs[name], 'unknown level ' .. tostring(name))
+local TAGS = { 'world', 'prop', 'player', 'debris', 'held', 'ghost', 'rider', 'clip' }
 
+local function newWorld()
   local world = lovr.physics.newWorld({
-    tags = { 'world', 'prop', 'player', 'debris', 'held', 'ghost', 'rider' },
-    staticTags = { 'world' },
+    tags = TAGS,
+    staticTags = { 'world', 'clip' },
     maxColliders = 4096,
     allowSleep = true,
   })
@@ -137,8 +140,45 @@ function level.load(name)
   -- a rider's capsule is tagged 'rider' while they ride a plane/vehicle; it must not collide with
   -- props or the kinematic capsule inside the hull shoves it around (mounted planes sank)
   world:disableCollisionBetween('rider', 'prop')
-  -- ghost props (text screens, mirrors) touch nothing; tools still aim at them (raycasts that include 'ghost')
-  for _, tag in ipairs({ 'world', 'prop', 'player', 'debris', 'held', 'ghost', 'rider' }) do world:disableCollisionBetween('ghost', tag) end
+  -- ghost props (text screens, mirrors) touch nothing; tools still aim at them (raycasts that include 'ghost').
+  -- 'clip' walls stop only people, and those move by pmove's casts
+  for _, tag in ipairs(TAGS) do
+    world:disableCollisionBetween('ghost', tag)
+    world:disableCollisionBetween('clip', tag)
+  end
+  return world
+end
+
+-- A map from a file: like level.load, but the info has `big` (shared/bigmap.lua) and no data, ground, trees or models
+function level.loadFile(name, path)
+  path = path or mapfile.find(name)
+  if not path then
+    error(string.format('there is no map "%s": it is not in shared/level.lua, and no %s.mmap in %s', tostring(name), tostring(name),
+      table.concat(mapfile.folders(), ' or ')), 0)
+  end
+  local file, why = mapfile.open(path)
+  if file then why = file:check(lovr.graphics == nil or not lovr.graphics.isInitialized()) end
+  if why then error(string.format('the map %s cannot be used: %s', path, why), 0) end
+  local def = level.fileDef
+  local world = newWorld()
+  local big = require('shared.bigmap').build(file, world)
+  pm.water, pm.pools, pm.ladders, pm.gates = nil, big.pools, big.ladders, big.gates
+  pm.FILTER = 'world prop clip'
+  local info = { name = name, def = def, world = world, big = big, path = path, bottom = big.bottom, trees = {}, spawns = big.spawns,
+    propSpawns = {}, lights = {}, models = {} }
+  level.current = info
+  return info
+end
+
+-- Creates the physics World with level geometry. Returns info table:
+--   { world, def, bottom (who falls below it starts again), trees = { {x,y,z,yaw,scale}, ... }, spawns = {...}, propSpawns = {...},
+--     models = { {path, x, y, z, yaw, scale, offset = {x, y, z}, collider}, ... } }
+-- A name that is not in level.defs is a map from a file (path: which one, default: mapfile.find)
+function level.load(name, path)
+  name = name or level.default
+  if not level.defs[name] then return level.loadFile(name, path) end
+  local def = level.defs[name]
+  local world = newWorld()
 
   local data = lovr.data.newModelData(def.model)
   local verts, indices = collisionMesh(data, def)
@@ -146,11 +186,13 @@ function level.load(name)
   ground:setTag('world')
   ground:setFriction(0.9)
 
-  local info = { name = name, def = def, world = world, data = data, ground = ground, trees = {}, spawns = {}, propSpawns = {} }
+  local info = { name = name, def = def, world = world, data = data, ground = ground, trees = {}, spawns = {}, propSpawns = {},
+    bottom = -100 }
 
   -- the lake (if any): swimming reads pm.water, the client draws the surface from it
   info.water = def.water
-  pm.water = def.water
+  pm.water, pm.pools, pm.ladders, pm.gates = def.water, {}, {}, {}
+  pm.FILTER = 'world prop'
 
   -- spawns snapped onto the ground
   for i, sp in ipairs(def.spawns) do
@@ -241,6 +283,7 @@ function level.load(name)
     end
   end
 
+  level.current = info
   return info
 end
 
