@@ -75,6 +75,9 @@ function kinds.error()
   lovr.event.poll = function() error('crash_test: a Lua error on purpose') end -- nothing catches it in the main loop
 end
 
+-- no crash either: a web page, opened once the client has joined
+function kinds.web() con.execOne('web ' .. os.getenv('MESTA_CRASH_WEB')) end
+
 con.cmd('crash_test', function(args)
   local kind = kinds[args[1]]
   if type(kind) ~= 'function' then return con.print('crash_test null|loop|call|abort|overflow|thread|hook|error [seconds]') end

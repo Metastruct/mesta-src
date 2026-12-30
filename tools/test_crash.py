@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Crashes a headless server and a desktop client in every way of game/lib/crashtest.lua and checks the reports.
 
-usage: python3 -I tools/test_crash.py [server|client|together] ...   (default: the first three)
+usage: python3 -I tools/test_crash.py [server|client|together|web] ...   (default: all; web needs cefoff beside the engine)
 LOVR names the engine (default build/bin/lovr). Needs tools/build_crash.sh. The client opens a window for some seconds.
 Save folders and output go to build/crash/, not to the player's; ports are free ones on this machine. Only processes
 started here are stopped.
 """
-import os, re, resource, shutil, signal, socket, subprocess, sys, time
+import http.server, os, re, resource, shutil, signal, socket, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOVR = os.environ.get('LOVR', ROOT + '/build/bin/lovr')
@@ -243,11 +243,78 @@ def together():
     check('client and server together, no secrets in the reports', problems, *files)
 
 
+def children(pid):
+    """The processes below this one."""
+    out = subprocess.run(['ps', '-eo', 'pid=,ppid='], capture_output=True, text=True).stdout
+    parents = [tuple(map(int, line.split())) for line in out.splitlines()]
+    found, new = set(), {pid}
+    while new:
+        new = {p for p, parent in parents if parent in new} - found
+        found |= new
+    return found
+
+
+def web():
+    """A client that crashes while a web page is on: the report is written and the browser goes too."""
+    if not os.path.isdir(os.path.dirname(LOVR) + '/cefoff'):
+        return print('skip web: no cefoff beside the engine')
+    beats = []
+
+    class Page(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            beats.append(self.path)
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html')
+            self.end_headers()
+            self.wfile.write(b'<title>t</title><script>setInterval(()=>fetch("/beat"+Date.now()),200)</script>')
+
+        def log_message(self, *_):
+            pass
+
+    site = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Page)
+    threading.Thread(target=site.serve_forever, daemon=True).start()
+    server = Game('server', data='data-web')
+    problems = [] if server.ready() else ['the server did not start']
+    client = Game('client', '+connect', f'127.0.0.1:{server.port}', '+cl_autoquit', '60', '--crash-test',
+        '+crash_test', 'web', '8', data='data-web', env={'MESTA_CRASH_WEB': f'127.0.0.1:{site.server_port}'})
+    if not server.wait_for('crashtest'):
+        problems.append('the client did not join')
+    end = time.time() + 20
+    while time.time() < end and len(beats) < 10:
+        time.sleep(0.1)
+    if len(beats) < 10:
+        problems.append(f'the page does not run ({len(beats)} requests): this test proves nothing')
+    browser = children(client.process.pid)
+    client.process.send_signal(signal.SIGUSR2)
+    if not client.wait_for('mesta: report: ', 5):
+        problems.append('no report on demand')
+    before = len(beats)
+    time.sleep(2)
+    if len(beats) - before < 4:
+        problems.append('the page stopped after a report on demand')
+    client.process.send_signal(signal.SIGSEGV)
+    if client.end() != -signal.SIGSEGV:
+        problems.append('the client did not crash')
+    files = [f'{client.folder}/{f}' for f in reports(client.folder, 'crash-')]
+    if not files or 'end of the report' not in open(files[-1]).read():
+        problems.append('no complete crash report')
+    end = time.time() + 10
+    while time.time() < end and (left := [p for p in browser if os.path.exists(f'/proc/{p}')]):
+        time.sleep(0.2)
+    if not browser:
+        problems.append('no process of the browser was seen')
+    if left:
+        problems.append(f'processes of the browser stayed: {left}')
+    server.say('quit')
+    server.end()
+    check(f'client with a web page ({len(browser)} processes of the browser)', problems, *files)
+
+
 def main():
-    what = sys.argv[1:] or ['server', 'client', 'together']
+    what = sys.argv[1:] or ['server', 'client', 'together', 'web']
     for w in what:
-        if w == 'together':
-            together()
+        if w in ('together', 'web'):
+            globals()[w]()
         else:
             crashes(w)
     print(f'{failed} FAILED' if failed else 'all passed')
