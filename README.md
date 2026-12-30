@@ -241,6 +241,7 @@ Selected convars:
   many were hidden, so continuous traffic and spam show once. `net_debug_filter flashlight,chat` keeps names containing
   a word, `-snapshot` hides them.
 - Server: `sv_tickrate`, `sv_snapshotrate`, `sv_lagcompensation`, `sv_maxunlag`, `sv_maxplayers`, `sv_voice_range`, `sv_respawn_time`, `sv_forcerespawn_time`, `hostname`
+- `cl_bob 1`: the view goes up and down with your steps (0)
 - Sound: `cl_footsteps`, `cl_footsteps_volume`, `volume` (master), `volume_ambience` (background sound: crickets at night, birds by day, 0.1; `game/addons/park_ambience`)
 - View: `fov_desired`, `thirdperson`, `r_drawviewmodel`, `cl_drawnames`, `r_fog`, `r_sky`, `r_shadows`, `r_shadowmapsize`, `r_shadowdist`, `r_shadow_near`, `r_shadow_bias`, `r_shadow_debug` (tints the cascades), `r_shadow_self`, `r_mirror_scale`, `r_mirror_dist`, `r_mirror_probe`, `cl_showpos`, `fps_max`, `hud_fastswitch`, `crosshair`, `r_decals` (bullet holes, 128)
 - Voice: `voice_mode` (toggle, ptt or open), `voice_mute`, `voice_icon`, `voice_enable`, `voice_scale`, `voice_loopback`, `voice_threshold`, `voice_spatial`, `voice_devices` (`voice_openmic 1`, the old open mic, now sets `voice_mode open`)

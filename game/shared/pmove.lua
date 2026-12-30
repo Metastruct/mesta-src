@@ -115,12 +115,12 @@ local function cast(world, x, y, z, dx, dy, dz, ducked)
   -- normals of mesh triangles can face either way; make it oppose the motion
   if nx * dx + ny * dy + nz * dz > 0 then nx, ny, nz = -nx, -ny, -nz end
   -- On the edge of a solid piece the normal may be that of its other face: the top of a wall, or the underside of a
-  -- ladder's rung, while we rise along it, and it would hold us there. The way from the contact to the capsule's axis
-  -- tells: when the normal does not point along it at all, that way is the normal.
+  -- ladder's rung, while we rise along it, or the front of a step we come down on, and it would hold us there. A round
+  -- body touches along the way from the contact to its axis: when the normal is not that way, that way is the normal.
   local ax, ay, az = x + dx * frac - px, y + dy * frac + pm.RADIUS - py, z + dz * frac - pz
   ay = ay + math.max(0, math.min(2 * half - 2 * pm.RADIUS, -ay))
   local l = math.sqrt(ax * ax + ay * ay + az * az)
-  if l > 1e-4 and nx * ax + ny * ay + nz * az < 0.1 * l and shape:getType() ~= 'mesh' then nx, ny, nz = ax / l, ay / l, az / l end
+  if l > 1e-4 and nx * ax + ny * ay + nz * az < 0.97 * l and shape:getType() ~= 'mesh' then nx, ny, nz = ax / l, ay / l, az / l end
   return frac, nx, ny, nz, collider, px, py, pz
 end
 pm.cast = cast
@@ -248,6 +248,18 @@ local function stepSlideMove(world, s, dt, touched)
   slideMove(world, t, dt, nil)
   -- step back down
   local down, nx, ny, nz = cast(world, t.x, t.y, t.z, 0, -(stepUp + pm.STEP), 0, s.ducked)
+  if down < 1 and ny < 0.7 then
+    -- The rounded bottom came down on the edge of a step, and that looks like a steep slope: at a walk's speed one never got
+    -- up a stair whose steps are that high. Some centimetres further on it stands on the step itself.
+    local l = math.sqrt(svx * svx + svz * svz)
+    for d = 0.03, 0.121, 0.03 do
+      if l < 0.01 then break end
+      local f = { x = t.x, y = t.y, z = t.z, vx = svx / l * d / dt, vy = 0, vz = svz / l * d / dt, ducked = s.ducked }
+      slideMove(world, f, dt, nil)
+      local d2, nx2, ny2, nz2 = cast(world, f.x, f.y, f.z, 0, -(stepUp + pm.STEP), 0, s.ducked)
+      if d2 < 1 and ny2 >= 0.7 and t.y - d2 * (stepUp + pm.STEP) > sy + 0.02 then t.x, t.z, down, nx, ny, nz = f.x, f.z, d2, nx2, ny2, nz2 break end
+    end
+  end
   if down < 1 then
     if ny < 0.7 then return end -- would land on a steep slope, keep the plain move
     t.y = t.y - math.max(0, down * (stepUp + pm.STEP) - pm.SKIN)

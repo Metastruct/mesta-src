@@ -228,6 +228,10 @@ function bigmap.moverOf(collider)
 end
 
 ---------------------------------------------------------------------------
+-- Metres: the side walls (0.07) and the ceiling (0.12) of a lift lie outside the size the map gives. The pattern on them has to
+-- count from the middle too (client/bigmap.lua); nothing else is that near
+bigmap.LIFT_MORE = { 0.2, 0.3, 0.06 }
+
 -- lifts: rooms that are all alike. The file says where they are, the doorway is measured
 ---------------------------------------------------------------------------
 local function addLifts(big)

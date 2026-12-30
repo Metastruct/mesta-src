@@ -462,6 +462,13 @@ function M.metastruct()
   print(string.format('  %d of %d doors move', works, #big.movers))
   assert(works >= #big.movers * 0.95, 'doors')
 
+  -- the stairs up from the build area: open steps of 20 cm. From a stand and slowly, too
+  for _, w in ipairs { { 0, 1, 0 }, { 0.4, 1, 0 }, { -0.8, 1, 0.5 }, { 0, 0.3, 0 }, { 0.4, 0.3, 0 }, { 0, 1, -2 } } do
+    local s = state(-120.4636 + w[1], -347.7, -71.878 + math.min(w[3], 0))
+    for _ = 1, 700 do pm.move(world, s, { buttons = 0, yaw = math.pi + math.max(w[3], 0), pitch = 0, forward = w[2], side = 0 }, DT) end
+    assert(s.y > -347.7 + (w[2] == 1 and 9 or 2), string.format('the stairs %s %s %s: only %.2f m up', w[1], w[2], w[3], s.y + 347.7))
+  end
+
   assert(#big.lifts >= 15, 'lifts')
   local a = big.lifts[1]
   for _, l in ipairs(big.lifts) do
@@ -469,6 +476,15 @@ function M.metastruct()
     local _, y = floorAt(l.x + 0.6, l.y, l.z + 0.4, 4)
     local _, y1 = floorAt(a.x + 0.6, a.y, a.z + 0.4, 4)
     assert(y and y1 and math.abs((y - l.y) - (y1 - a.y)) < 0.02, 'the floor of the lift ' .. l.place)
+    -- the walls, the back and the ceiling are where the pattern counts from the lift's middle, else it jumps in a ride
+    for _, d in ipairs { { 1, 0, 0, 1 }, { -1, 0, 0, 1 }, { 0, 0, -1, 3 }, { 0, 1, 0, 2 } } do
+      for _, up in ipairs { -0.9, 0.6 } do
+        local x, y2, z = l.x + 0.9 * math.abs(d[3]), l.y + up, l.z
+        local c, _, hx, hy, hz = world:raycast(x, y2, z, x + d[1] * 5, y2 + d[2] * 5, z + d[3] * 5, 'world')
+        local far = c and math.abs(d[4] == 1 and hx - l.x or d[4] == 2 and hy - l.y or hz - l.z)
+        assert(far and far < l.size[d[4]] / 2 + require('shared.bigmap').LIFT_MORE[d[4]], 'a wall outside the pattern of the lift ' .. l.place .. ' ' .. d[4] .. ' ' .. tostring(far))
+      end
+    end
   end
   world:destroy()
   big.file:close()

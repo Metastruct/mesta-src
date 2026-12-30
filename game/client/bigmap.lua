@@ -386,7 +386,8 @@ local function begin(pass, kind, setLighting, mirrored)
   local l = nearLift()
   pass:send('liftAt', l and l.x or 0, l and l.y or 0, l and l.z or 0, 0)
   local s = l and l.size
-  pass:send('liftHalf', s and s[1] / 2 + 0.06 or -1, s and s[2] / 2 + 0.06 or -1, s and s[3] / 2 + 0.06 or -1, 0) -- its walls lie on the edge
+  local more = shared.LIFT_MORE
+  pass:send('liftHalf', s and s[1] / 2 + more[1] or -1, s and s[2] / 2 + more[2] or -1, s and s[3] / 2 + more[3] or -1, 0)
   if kind == 'face' then pass:send('lightSheet', cur.sheet) end
   pass:setWinding(mirrored and 'counterclockwise' or 'clockwise') -- the file's triangles go the other way round
 end

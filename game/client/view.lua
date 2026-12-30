@@ -24,6 +24,7 @@ local playercolor = require 'shared.playercolor'
 local view = { models = {}, bob = 0, recoil = 0, punch = 0, flash = 0 }
 
 local fov = con.var({ name = 'fov_desired', default = 90, min = 50, max = 120, flags = { archive = true }, help = 'Horizontal field of view, degrees' })
+local bob = con.var({ name = 'cl_bob', default = 0, flags = { archive = true }, help = 'The view goes up and down with your steps (not in VR)' })
 local thirdperson = con.var({ name = 'thirdperson', default = 0, help = 'Third person camera' })
 local shadowSelf = con.var({ name = 'r_shadow_self', default = 1, help = 'In first person your own body still casts a shadow' })
 local drawViewmodel = con.var({ name = 'r_drawviewmodel', default = 1, flags = { archive = true }, help = 'Draw first person weapon' })
@@ -89,9 +90,9 @@ function view.eye()
   view.eyeHeight = view.eyeHeight + (targetEye - view.eyeHeight) * math.min(edt * 14, 1)
   if math.abs(targetEye - view.eyeHeight) > 1 then view.eyeHeight = targetEye end
   local eyeY = y + view.eyeHeight
-  -- view bob while walking on ground
+  -- up and down with every step
   local p = cl.pred
-  if p and p.onground then
+  if bob:bool() and p and p.onground then
     local speed = math.sqrt(p.vx * p.vx + p.vz * p.vz)
     eyeY = eyeY + math.sin(view.bob * 2) * 0.025 * math.min(speed / 4.5, 1.5)
   end
