@@ -1,8 +1,9 @@
-/* Crash capture (crash.h says how to use it).
+/* Crash capture (crash.h says how to use it). Written for mesta's Godot version (dev/lua/crash.c there); this copy also
+   knows Lua states on other threads, numbered texts for what goes on now, and can keep strings out of the report.
 
    On a fatal signal a report file is written: signal and address, what was going on, the native stack, the Lua
    stack of the running state (with the place within a compiled trace), breadcrumbs, registers, versions, modules.
-   Then the handler that was there before gets the same signal, so Godot's own message and the core dump still come.
+   Then the handler that was there before gets the same signal, so the core dump and the exit status stay as they were.
 
    Ideas from three Garry's Mod modules; no code of theirs is in here:
    - plugin_crashcapture by BlueShank (Apache-2.0, https://github.com/blueshank-gh/plugin_crashcapture): sections
@@ -27,6 +28,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <gnu/libc-version.h>
+#include <sched.h>
 #include <setjmp.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -83,6 +85,11 @@ static note notes[NOTES];
 static atomic_uint note_next;
 static char now_text[CRASH_NOW_MAX][96];
 static const char *const now_name[CRASH_NOW_MAX] = { "owner", "event", "chunk", "call" };
+#define LABELS		2048
+static char labels[LABELS][48];			/* [0] stays empty */
+static atomic_int label_count = 1;
+static volatile int now_label[CRASH_NOW_MAX];	/* written by the program, so checked before use */
+static int hide_strings;
 static char versions[512];
 static char system_text[512];
 static char folder[1024];
@@ -117,6 +124,17 @@ void crash_now(int kind, const char *text)
 	if (kind >= 0 && kind < CRASH_NOW_MAX) copy_text(now_text[kind], text, sizeof(now_text[0]));
 }
 
+int crash_label(const char *text)
+{
+	int i = atomic_load(&label_count);
+	if (i >= LABELS || (i = atomic_fetch_add(&label_count, 1)) >= LABELS) { atomic_store(&label_count, LABELS); return 0; }
+	copy_text(labels[i], text, sizeof(labels[i]));
+	return i;
+}
+
+volatile int *crash_now_labels(void) { return now_label; }
+void crash_hide_strings(int on) { hide_strings = on; }
+
 void crash_note(const char *kind, const char *text)
 {
 	static __thread int tid;
@@ -144,16 +162,19 @@ void crash_set_lua(const crash_lua *table)
 
 int crash_add_state(lua_State *L, const char *realm)
 {
+	static atomic_flag busy = ATOMIC_FLAG_INIT;	/* threads with states of their own may start at the same time */
 	int i;
-	for (i = 0; i < MAX_STATES; i++) {
-		if (own_states[i].L) continue;
+	while (atomic_flag_test_and_set(&busy)) sched_yield();
+	for (i = 0; i < MAX_STATES && own_states[i].L; i++) {}
+	if (i < MAX_STATES) {
 		copy_text(own_realm[i], realm, sizeof(own_realm[i]));
 		own_states[i].realm = own_realm[i];
-		atomic_signal_fence(memory_order_seq_cst);
+		own_states[i].tid = my_tid();
+		atomic_thread_fence(memory_order_seq_cst);
 		own_states[i].L = L;
-		return 1;
 	}
-	return 0;
+	atomic_flag_clear(&busy);
+	return i < MAX_STATES;
 }
 
 void crash_remove_state(lua_State *L)
@@ -376,7 +397,9 @@ static void maps_line(const char *s)
 	if (!path && (path = strchr(s, '[')) && strncmp(path, "[vdso]", 6)) path = NULL;
 	if (path) {
 		n = strlen(path);
-		if (mod_count && !strcmp(paths + mods[mod_count - 1].path, path)) mods[mod_count - 1].end = b;
+		/* Far away it is another mapping of the same file: LÖVR maps its own program to look for a game in it. */
+		if (mod_count && !strcmp(paths + mods[mod_count - 1].path, path) && a - mods[mod_count - 1].end < (uptr)1 << 30)
+			mods[mod_count - 1].end = b;
 		else if (mod_count < 512 && path_len + n + 1 < sizeof(paths)) {
 			module *m = &mods[mod_count++];
 			memcpy(paths + path_len, path, n + 1);
@@ -538,6 +561,14 @@ static const char *sig_name(int s)
 	return "unknown signal";
 }
 
+static int has_lua(int tid)
+{
+	int i;
+	if (tid == home_tid) return 1;
+	for (i = 0; i < MAX_STATES; i++) if (own_states[i].L && own_states[i].tid == tid) return 1;
+	return 0;
+}
+
 static void write_head(void)
 {
 	unsigned p[6];
@@ -577,9 +608,13 @@ static void write_head(void)
 		if (n > 0 && name[n - 1] == '\n') name[n - 1] = 0;
 		close(fd);
 	}
-	out(" \""); out_text(name, 16); out(c_tid == home_tid ? "\", the one with Lua\n" : "\", not the one with Lua\n");
-	for (i = 0; i < CRASH_NOW_MAX; i++) if (now_text[i][0]) {
-		out(now_name[i]); out("    "); out_text(now_text[i], 95); out_c('\n');
+	out(" \""); out_text(name, 16); out(has_lua(c_tid) ? "\", one with Lua\n" : "\", one without Lua\n");
+	for (i = 0; i < CRASH_NOW_MAX; i++) {
+		int label = now_label[i];
+		const char *text = label > 0 && label < LABELS ? labels[label] : now_text[i];
+		if (!text[0]) continue;
+		out(now_name[i]); out("    "); out_text(text, 95);
+		out(c_tid == home_tid ? "\n" : "  (in the main thread)\n");
 	}
 }
 
@@ -708,6 +743,8 @@ static void out_str(GCstr *s, size_t max)
 	if (peek_str(s, t, max, NULL)) out_text(t, max); else out_c('?');
 }
 
+#define NAME_CHARS	"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./ "
+
 static void out_chunk(GCproto *pt)
 {
 	static char t[256];
@@ -715,6 +752,8 @@ static void out_chunk(GCproto *pt)
 	if (!peek_str(strref(pt->chunkname), t, sizeof(t), NULL)) { out("?"); return; }
 	if (t[0] == '@' || t[0] == '=') { out_text(t + 1, sizeof(t)); return; }
 	if ((nl = strchr(t, '\n'))) *nl = 0;
+	/* A chunk without a name is called by its text: only what looks like a name is shown then. */
+	if (hide_strings && (nl || strlen(t) > 60 || t[strspn(t, NAME_CHARS)])) { out("[string]"); return; }
 	out("[string \""); out_text(t, 60); out("\"]");
 }
 
@@ -823,7 +862,17 @@ static void out_called(GCproto *at, GCproto *pt, BCPos pc)
 	}
 }
 
-static void out_value(const TValue *v)
+/* Is the string written in the source of this function? Then it is no secret. Code typed into a console is no source. */
+static int is_literal(GCproto *pt, GCstr *s)
+{
+	char first[2];
+	MSize i;
+	if (!peek_str(strref(pt->chunkname), first, sizeof(first), NULL) || first[0] != '@') return 0;
+	for (i = 0; i < pt->sizekgc && i < 4096; i++) if (proto_string(pt, i) == s) return 1;
+	return 0;
+}
+
+static void out_value(GCproto *of, const TValue *v)
 {
 	uint32_t t = itype(v);
 	if (tvisnum(v)) { out_num(v->n); return; }
@@ -832,6 +881,13 @@ static void out_value(const TValue *v)
 	if (tvisfalse(v)) { out("false"); return; }
 	if (tvistrue(v)) { out("true"); return; }
 	if (tvislightud(v)) { out("light userdata"); return; }
+	if (t == LJ_TSTR && hide_strings && !is_literal(of, gco2str(gcval(v)))) {
+		GCstr s;
+		out("string of ");
+		if (peek(&s, gcval(v), sizeof(s))) out_u(s.len); else out_c('?');
+		out(" bytes");
+		return;
+	}
 	if (t == LJ_TSTR) { out_c('"'); out_str(gco2str(gcval(v)), 60); out_c('"'); return; }
 	switch (t) {
 	case LJ_TTHREAD: out("thread "); break;
@@ -865,7 +921,7 @@ static void out_locals(GCproto *at, GCproto *pt, BCPos pc, const TValue *base)
 		TValue v;
 		if (!name || !peek(&v, base + s, sizeof(v))) break;
 		out(n++ ? ", " : "         ");
-		out_text(name, 40); out(" = "); out_value(&v);
+		out_text(name, 40); out(" = "); out_value(pt, &v);
 	}
 	if (n) out_c('\n');
 }
@@ -1087,7 +1143,7 @@ static const BCIns *out_trace(TraceNo n, GCtrace *T, uptr pc)
 	return out_trace_place(T, pc);
 }
 
-static void out_state(lua_State *main, const char *realm)
+static void out_state(lua_State *main, const char *realm, int tid)
 {
 	static const char *const vm[] = { "interpreter", "a C function", "garbage collector", "leaving a trace",
 		"recording a trace", "optimising a trace", "assembling a trace" };
@@ -1096,9 +1152,10 @@ static void out_state(lua_State *main, const char *realm)
 	const TValue *base;
 	const BCIns *pc = NULL;
 	int32_t vs;
-	int i, here = c_tid == home_tid, in_code = 0;
+	int i, here = c_tid == tid, in_code = 0;
 	global_State *g;
 	out("state "); if (realm) out_text(realm, 24); out_c(' '); out_x((uptr)main);
+	if (tid != home_tid) { out(" of thread "); out_d(tid); }
 	if (!peek(&M, main, sizeof(M)) || M.gct != (uint8_t)~LJ_TTHREAD || !peek(&l_g, g = mref(M.glref, global_State), sizeof(l_g))) {
 		out(": not a Lua state (closed, or overwritten)\n");
 		return;
@@ -1154,16 +1211,23 @@ static void find_states(void)
 	int i, n;
 	state_count = 0;
 	for (i = 0; i < MAX_STATES; i++) if (own_states[i].L) states[state_count++] = own_states[i];
+	memset(states + state_count, 0, MAX_STATES * sizeof(states[0]));
 	n = lua_table.states ? lua_table.states(lua_table.user, states + state_count, MAX_STATES) : 0;
 	if (n > MAX_STATES) n = MAX_STATES;
-	for (i = 0; i < n; i++) if (states[state_count + i].L) states[state_count] = states[state_count + i], state_count++;
+	for (i = n, n = state_count; i > 0; i--, n++) if (states[n].L) states[state_count++] = states[n];
+	for (i = 0; i < state_count; i++) if (!states[i].tid) states[i].tid = home_tid;
+	for (i = 1; i < state_count; i++) if (states[i].tid == c_tid && states[0].tid != c_tid) {	/* the one that crashed first */
+		crash_state t = states[0];
+		states[0] = states[i];
+		states[i] = t;
+	}
 }
 
 static void write_state(void)
 {
 	char realm[24] = "";
 	if (states[state_at].realm) peek(realm, states[state_at].realm, sizeof(realm) - 1);
-	out_state(states[state_at].L, realm);
+	out_state(states[state_at].L, realm, states[state_at].tid);
 }
 
 /* -- The rest of the report ------------------------------------------------ */
@@ -1390,6 +1454,8 @@ const char *crash_report(const char *reason)
 	return live_ok && report_path[0] ? report_path : NULL;
 }
 
+static __thread void *thread_stack;
+
 int crash_thread(void)
 {
 	stack_t old, new;
@@ -1401,9 +1467,19 @@ int crash_thread(void)
 	memset(&new, 0, sizeof(new));
 	new.ss_sp = p + 4096;
 	new.ss_size = ALT_STACK;
-	if (sigaltstack(&new, NULL) == 0) return 1;
+	if (sigaltstack(&new, NULL) == 0) { thread_stack = new.ss_sp; return 1; }
 	munmap(p, ALT_STACK + 4096);
 	return 0;
+}
+
+void crash_thread_end(void)
+{
+	stack_t old, none;
+	if (!thread_stack || sigaltstack(NULL, &old) || old.ss_sp != thread_stack) return;
+	memset(&none, 0, sizeof(none));
+	none.ss_flags = SS_DISABLE;
+	if (sigaltstack(&none, NULL) == 0) munmap((char *)thread_stack - 4096, ALT_STACK + 4096);
+	thread_stack = NULL;
 }
 
 static _Unwind_Reason_Code no_frame(struct _Unwind_Context *ctx, void *arg)

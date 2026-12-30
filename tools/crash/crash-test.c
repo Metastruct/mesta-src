@@ -1,5 +1,5 @@
-/* Tests crash.c without Godot: every case runs in a process of its own that crashes, and the report is checked.
-   crash-test.sh builds and runs it; `crash-test FOLDER case` runs one, `crash-test FOLDER` all. */
+/* Tests crash.c without the game: every case runs in a process of its own that crashes, and the report is checked.
+   tools/build_crash.sh --test builds and runs it; `crash-test FOLDER case` runs one, `crash-test FOLDER` all. */
 #define _GNU_SOURCE
 #include "crash.h"
 #include "lua.h"
@@ -52,6 +52,28 @@ static int l_thread(lua_State *L)
 	pthread_t t;
 	(void)L;
 	pthread_create(&t, NULL, thread_main, NULL);
+	pthread_join(t, NULL);
+	return 0;
+}
+/* A thread with a Lua state of its own. */
+static void *worker_main(void *arg)
+{
+	lua_State *L = luaL_newstate();
+	luaL_openlibs(L);
+	lua_pushcfunction(L, l_boom);
+	lua_setglobal(L, "boom");
+	crash_thread();
+	crash_add_state(L, "worker");
+	if (luaL_loadbuffer(L, arg, strlen(arg), "@worker.lua") || lua_pcall(L, 0, 0, 0)) printf("LUA ERROR: %s\n", lua_tostring(L, -1));
+	crash_remove_state(L);
+	lua_close(L);
+	crash_thread_end();
+	return NULL;
+}
+static int l_worker(lua_State *L)
+{
+	pthread_t t;
+	pthread_create(&t, NULL, worker_main, (void *)luaL_checkstring(L, 1));
 	pthread_join(t, NULL);
 	return 0;
 }
@@ -127,8 +149,17 @@ static const test tests[] = {
 	{ "trap", SIGILL, "trap()\n", { "SIGILL", "trap+", "case.lua:1", "end of the report" } },
 	{ "divide", SIGFPE, "divide(0)\n", { "SIGFPE", "divide+", "case.lua:1", "end of the report" } },
 	{ "nowhere", SIGSEGV, "nowhere(0)\n", { "jumped there", "(no code there)", "l_nowhere+", "case.lua:1", "end of the report" } },
-	{ "thread", SIGSEGV, "thread()\n", { "not the one with Lua", "native_boom+", "thread_main+", "another thread than",
+	{ "thread", SIGSEGV, "thread()\n", { "one without Lua", "native_boom+", "thread_main+", "another thread than",
 			"case.lua:1", "end of the report" } },
+	{ "own_state", SIGSEGV,	/* the second thread crashes in a Lua state of its own, the first one has ended well */
+		"worker('local a = 1')\nworker('local function f(n)\\n\\tboom(n)\\nend\\nf(24)')\n",
+		{ "one with Lua", "state worker", "worker.lua:2, function of line 1, calling boom", "n = 24", "worker.lua:4",
+			"state server", "another thread than", "case.lua:2", "end of the report" } },
+	{ "hidden", SIGSEGV,
+		"local function f(password)\n\tlocal mode = 'literal'\n\tboom(8)\n\treturn mode\nend\n"
+		"loadstring('local f, chat = ... f(\"se\" .. \"cret\") return chat', nil)(f, 'sec' .. 'ret talk')\n",
+		{ "password = string of 6 bytes, mode = \"literal\"", "chat = string of 11 bytes", "[string]:1", "event    Think",
+			"end of the report" } },
 	{ "sent", SIGSEGV, "kill(11)\n", { "sent by", "(this one)", "case.lua:1", "end of the report" } },
 	{ "gc", SIGSEGV, "do local u = newproxy(true)\ngetmetatable(u).__gc = function() boom(8) end end\ncollectgarbage()\n",
 		{ "case.lua:2", "case.lua:3", "end of the report" } },
@@ -169,7 +200,7 @@ static int l_smash(lua_State *L)
 static int run_one(const test *t)
 {
 	static const luaL_Reg lib[] = { { "boom", l_boom }, { "overflow", l_overflow }, { "abort", l_abort }, { "trap", l_trap },
-		{ "divide", l_divide }, { "nowhere", l_nowhere }, { "kill", l_kill }, { "report", l_report }, { "thread", l_thread },
+		{ "divide", l_divide }, { "nowhere", l_nowhere }, { "kill", l_kill }, { "report", l_report }, { "thread", l_thread }, { "worker", l_worker },
 		{ "call", l_call }, { NULL, NULL } };
 	struct rlimit core = { 1, 1 };	/* 1: no core dump, not even through a pipe to systemd-coredump */
 	const luaL_Reg *r;
@@ -208,6 +239,11 @@ static int run_one(const test *t)
 	crash_note("load", "something");
 	crash_now(CRASH_OWNER, "addon:test");
 	crash_now(CRASH_EVENT, "Think");
+	if (!strcmp(t->name, "hidden")) {	/* and the numbered texts */
+		crash_hide_strings(1);
+		crash_now(CRASH_EVENT, "");
+		crash_now_labels()[CRASH_EVENT] = crash_label("Think");
+	}
 	if (!strcmp(t->name, "usr2_hot")) {
 		pid_t parent = getpid();
 		if (!fork()) { usleep(400000); kill(parent, SIGUSR2); _exit(0); }
@@ -266,6 +302,7 @@ static int check(const char *self, const test *t, int show)
 	if (!t->want[0] && report[0]) { printf("  a report that should not be there\n"); bad = 1; }
 	if (!strcmp(t->name, "old_handler") && !strstr(output, "OLD HANDLER")) { printf("  the old handler was not called\n"); bad = 1; }
 	if (!strncmp(t->name, "top_", 4) && !strstr(output, "TOP HANDLER")) { printf("  the top handler was not called\n"); bad = 1; }
+	if (!strcmp(t->name, "hidden") && strstr(report, "secret")) { printf("  a secret is in the report\n"); bad = 1; }
 	/* In the storm the unwinder may fail: LuaJIT's assembler parts do not describe their stack at each instruction. */
 	if (strcmp(t->name, "storm") && strstr(report, "broke off: signal")) { printf("  a section crashed\n"); bad = 1; }
 	if (bad || !quiet) printf("%s %s\n", bad ? "FAIL" : "ok  ", t->name);
