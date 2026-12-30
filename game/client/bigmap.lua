@@ -338,6 +338,34 @@ local function setOf(x, y, z)
   return c and cur.which[c] or 0
 end
 
+-- the numbers of the pieces of the map that touch a box (its middle, half its size), for bigmap.seen
+function bigmap.piecesAt(x, y, z, hx, hy, hz)
+  local out, has = {}, {}
+  for _, k in pairs(cur and cur.kinds or {}) do
+    for i = 0, k.n - 1 do
+      local o, p = i * 6, k.piece[i]
+      if not has[p] and abs(k.box[o] - x) < k.box[o + 3] + hx and abs(k.box[o + 1] - y) < k.box[o + 4] + hy
+        and abs(k.box[o + 2] - z) < k.box[o + 5] + hz then
+        has[p] = true
+        out[#out + 1] = p
+      end
+    end
+  end
+  return out
+end
+
+-- may one of these pieces be seen from where the camera is?
+function bigmap.seen(pieces)
+  if not cur or not cur.x then return true end
+  local set = setOf(cur.x, cur.y, cur.z)
+  if set == 0 or #pieces == 0 then return true end
+  local from = (set - 1) * cur.views.bytes
+  for _, p in ipairs(pieces) do
+    if bit.band(bit.rshift(cur.sets[from + bit.rshift(p, 3)], bit.band(p, 7)), 1) ~= 0 then return true end
+  end
+  return false
+end
+
 local function begin(pass, kind, setLighting, mirrored)
   pass:setShader(shaders[kind])
   setLighting()

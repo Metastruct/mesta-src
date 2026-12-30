@@ -119,7 +119,7 @@ tools/run_server.sh +sv_mapname metastruct
 | `server/bigmap.lua` | Sends the file, E on doors, lift rides. |
 | `client/mapfetch.lua` | Gets the file before joining. |
 | `client/bigmap.lua`, `shaders/map*.glsl` | Drawing: what can be seen from each 16 m of the map is in the file, and of that only what is in the view is drawn. The lamps' light is in the file; people and props get the light of the air around the camera, with the nearest lamps as real lights. |
-| `client/lifts.lua` | The panel in a lift, and its sounds. |
+| `client/lifts.lua` | When the panel in a lift (`lua_screens/elev.lua`) is there, and the lifts' sounds. |
 
 Convars: `r_mapstats 1` prints what is drawn, `r_novis 1` ignores what the file says about what can be seen, `r_maplamps` is
 the number of real lamps. In addons, `level.current.big` (client: `CL.level.big`) is set on such a map: the ground
@@ -131,6 +131,33 @@ are not used; chrome cubes show no reflection there.
 Measured on a RTX 4080 SUPER (2026-12-30, simulated headset with an Index's 2 x 2016x2240 pixels, 4x antialiasing): 2.2 ms a
 frame (median; 95 % under 3.8 ms, 144 Hz allows 6.9), 0.03 % of the frames over 6.9 ms on a walk (`dunes`: 0.22 %).
 The server loads the map in 0.24 s and then takes 90 MB (`dunes`: 51 MB); one player's move costs 0.11 ms (`dunes`: 0.013 ms).
+
+### Screens on a map
+
+Garry's Mod's lua_screens, for maps from a file: `game/lua_screens/<kind>.lua` is one kind of screen, `<map>.screens.json` beside the
+map file says where each hangs, with its texts. The server reads the list and sends it to everyone who joins, so clients need
+no copy. Such a list of an original map is made by `tools/gmod_screens.py`; like the map, it stays out of git.
+
+```lua
+ENT.Width, ENT.Height, ENT.Scale = 240, 56, 0.3   -- inches, and inches per pixel, as in Garry's Mod
+if SERVER then return end
+function ENT:Key() return os.time() end           -- ours: drawn again only when this changes (without it: 30 times a second)
+function ENT:Draw3D2D(w, h)
+  surface.SetDrawColor(12, 14, 18)
+  surface.DrawRect(0, 0, w, h)
+  draw.SimpleText(os.date('%H:%M:%S'), 'DermaLarge', w / 2, h / 2, Color(90, 230, 255), TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER)
+end
+function ENT:OnMouseClick() end                   -- with this one can point at it: self.targeted, self:MousePos(), self:MouseInBox(x, y, w, h)
+```
+
+`client/screens.lua` (top of the file: all that a kind can have) draws them, `client/gsurface.lua` is the part of `surface`, `draw` and
+friends that there is. Of the 71 screens of Meta Construct, 17 draw a first picture unchanged without an error; the others mostly miss `GetPos`,
+`EyePos`, `CreateMaterial`, or pictures from the web. Kinds so far, all written anew: `motd`, `welcome_info_screen`, `clock_digital`,
+`weather`, `addonlist`, `elev` (the lift's panel).
+
+A screen has a picture only while one is near (8 m + 6 x its size), in front of it, and the map's visibility data says that it can be
+seen; it is drawn anew only in view and when its `Key` changes. `r_screens 0` turns them off except the lifts', `r_screens_max` limits
+how many have a picture at a time. They are not lit by the map: like monitors, they shine at the same brightness everywhere.
 
 ## Addons
 

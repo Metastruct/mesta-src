@@ -15,6 +15,7 @@
 -- Pinned screens are moved again right before they are drawn (head-locked ones would lag a frame behind otherwise).
 -- reach = meters makes it a thing in the world: walls and props cover it, and it is pointed at only from within reach and not
 -- through them. texture = function() return tex end shows that texture instead of calling draw (addons/web).
+-- own = true: whoever made it draws it (client/screens.lua); only the pointing is done here.
 -- headsetOnly = true draws a screen only in the VR headset's pass (not in photos, mirrors or the desktop window).
 -- title = 'Settings' names the menu for others (addons/presence shows a blue panel with it in front of you and
 -- where you point on it); presence = false keeps a screen private (the scoreboard, the VR keyboard). Pinned and
@@ -52,7 +53,7 @@ function worldui.new(name, opts)
     scroll = opts.scroll, -- function(pixels): the VR right stick's up/down while pointing at the panel
     onOpen = opts.onOpen, onClose = opts.onClose, open = false, pose = lovr.math.newMat4(), placed = false, width = WIDTH_VR,
     pinned = opts.pinned, attached = opts.attached, follow = opts.follow, headsetOnly = opts.headsetOnly,
-    reach = opts.reach, texture = opts.texture,
+    reach = opts.reach, texture = opts.texture, own = opts.own,
     title = opts.title, presence = opts.presence,
   }
   worldui.screens[name] = s
@@ -187,7 +188,7 @@ function worldui.draw(pass)
   local passes = {}
   local headset = view.vr and view.vr.isHeadsetPass(pass)
   for _, s in pairs(worldui.screens) do
-    s.shown = s.open and not (s.headsetOnly and not headset)
+    s.shown = s.open and not s.own and not (s.headsetOnly and not headset)
     if s.shown and s.pinned then place(s) end
     s.shown = s.shown and s.placed
     if s.shown and not s.texture then

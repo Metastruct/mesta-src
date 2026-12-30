@@ -15,6 +15,7 @@ local voice = require 'client.voice'
 local footsteps = require 'client.footsteps'
 local shadows = require 'client.shadows'
 local bigmap = require 'client.bigmap'
+local screens = require 'client.screens'
 local worldtext = require 'client.worldtext'
 local corpses = require 'client.corpses'
 local playercolor = require 'shared.playercolor'
@@ -612,6 +613,7 @@ function view.drawWorld(pass, clip, mirrored)
   if view.levelModel then pass:draw(view.levelModel, view.levelTransform) end
   bigmap.draw(pass, function() setLighting(pass, skyName, true) end, function() setLit(pass, skyName) end, mirrored)
   bigmap.drawPlain(pass)
+  screens.draw(pass, function() setLit(pass, skyName) end, clipPlane)
   pass:setFaceCull('none')
   if cl.level and view.treeModel then
     for _, t in ipairs(cl.level.trees) do pass:draw(view.treeModel, t[1], t[2], t[3], t[5], t[4], 0, 1, 0) end
@@ -851,6 +853,7 @@ function view.draw(pass, dt)
   end
   bigmap.draw(pass, function() setLighting(pass, skyName, true) end, function() setLit(pass, skyName) end)
   bigmap.drawPlain(pass)
+  screens.draw(pass, function() setLit(pass, skyName) end)
   if cl.level and view.treeModel then
     pass:setFaceCull('none')
     for _, t in ipairs(cl.level.trees) do

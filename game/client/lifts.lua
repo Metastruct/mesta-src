@@ -1,17 +1,12 @@
--- Lifts of maps from a file, for the client (server/bigmap.lua runs them): a panel on the back wall of the one we are in
--- to say where to, and their sounds. The sounds are those of the Godot version (mesta/features/map/cl_lifts.gd).
-local ui = require 'client.ui'
+-- Lifts of maps from a file, for the client (server/bigmap.lua runs them): a panel (lua_screens/elev.lua) on the back wall of
+-- the one we are in to say where to, and their sounds. The sounds are those of the Godot version (mesta/features/map/cl_lifts.gd).
 local cl = require 'client.game'
 local net = require 'shared.net'
 local sounds = require 'client.sounds'
-local notify = require 'client.notify'
-local worldui = require 'client.worldui'
+local screens = require 'client.screens'
 
 local lifts = { going = {} } -- number of a lift -> number of where it goes
-local W, H, WIDE = 620, 960, 1.1
 local GO, HUM, BELL, FREE = 1, 2, 3, 4 -- server/bigmap.lua
-local here -- the lift we are in
-local buttons = {}
 local sin, exp, min, TAU = math.sin, math.exp, math.min, math.pi * 2
 
 local function big() return cl.state == 'connected' and cl.level and cl.level.big or nil end
@@ -62,48 +57,19 @@ function lifts.ask(to)
   net.SendToServer()
 end
 
-local function draw(pass, w, h)
-  buttons = {}
-  local map = big()
-  if not here or not map then return end
-  ui.rect(pass, 0, 0, w, h, 0.04, 0.045, 0.06, 0.94)
-  ui.text(pass, here.name, w / 2, 46, 40, 1, 0.9, 0.7, 1, 'center', 'middle')
-  local to = lifts.going[here.index]
-  ui.text(pass, to and 'Going to ' .. map.lifts[to].name or 'Where to?', w / 2, 94, 26, 0.7, 0.72, 0.78, 1, 'center', 'middle')
-  local mx, my = ui.mouse()
-  local n = 0
-  local function add(label, which)
-    local x, y = 20 + (n % 2) * 295, 130 + math.floor(n / 2) * 84
-    n = n + 1
-    local over = not to and mx >= x and mx <= x + 285 and my >= y and my <= y + 72
-    ui.rect(pass, x, y, 285, 72, over and 0.3 or 0.12, over and 0.24 or 0.13, over and 0.14 or 0.16, 0.95)
-    local dim = to and 0.4 or 0.95
-    local size = min(26, 26 * 265 / math.max(ui.textWidth(label, 26), 1))
-    ui.text(pass, label, x + 142, y + 36, size, dim, dim, dim, 1, 'center', 'middle')
-    if not to then buttons[n] = { x = x, y = y, to = which } end
-  end
-  for i, l in ipairs(map.lifts) do if l ~= here and not l.hidden then add(l.name, i) end end
-  add('Back again', 0)
-end
-
-local screen = worldui.new('lift', { w = W, h = H, attached = true, presence = false, draw = draw,
-  click = function(x, y)
-    for _, b in pairs(buttons) do
-      if x >= b.x and x <= b.x + 285 and y >= b.y and y <= b.y + 72 then notify.click() lifts.ask(b.to) return end
-    end
-  end,
-  follow = function(pose)
-    if not here then return nil end
-    pose:identity():translate(here.x - 0.762, here.y + 0.17, here.wall + 0.02)
-    return WIDE
-  end })
-
+local panel
 hook.Add('Think', 'lifts', function()
   local map = big()
   local s = cl.pred
-  here = map and s and not cl.dead and map:liftAt(s.x, s.y + 0.1, s.z) or nil
-  if here and not screen.open then worldui.open(screen)
-  elseif not here and screen.open then worldui.close(screen) end
+  local here = map and s and not cl.dead and map:liftAt(s.x, s.y + 0.1, s.z) or nil -- the lift we are in
+  if panel and (panel.gone or panel.lift ~= here) then
+    if not panel.gone then screens.remove(panel) end
+    panel = nil
+  end
+  if here and not panel then
+    panel = screens.add('elev', here.x - 0.762, here.y + 0.17, here.wall + 0.02, 0, 0, nil,
+      { always = true, lifts = lifts, lift = here, all = map.lifts })
+  end
 end)
 
 return lifts

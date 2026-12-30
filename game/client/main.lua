@@ -18,6 +18,7 @@ local vr = require 'client.vr'
 view.vr = vr
 local worldui = require 'client.worldui'
 worldui.init(view)
+require('client.screens').init(view)
 view.worldui = worldui
 local worldtext = require 'client.worldtext'
 local menus = require 'client.menus'

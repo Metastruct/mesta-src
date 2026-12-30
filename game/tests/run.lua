@@ -1,7 +1,9 @@
 -- Headless self tests:  lovr game --test all|buf|json|assets|level|lake|move|physics|net|socket|opus|pen|propprotect|rtc|
---   gurl|reserve|playercolor|blink|blink_server|quickmenu|vrhand|bigmap|mapsend|metastruct|crash|web
+--   gurl|reserve|playercolor|blink|blink_server|quickmenu|vrhand|bigmap|mapsend|metastruct|screens|metascreens|crash|web
 local tests = {}
-for name, fn in pairs(require 'tests.bigmap') do tests[name] = fn end
+for _, file in ipairs({ 'bigmap', 'screens' }) do
+  for name, fn in pairs(require('tests.' .. file)) do tests[name] = fn end
+end
 
 function tests.level()
   local level = require 'shared.level'
@@ -963,6 +965,7 @@ return function(which)
       tests.bigmap()
       tests.mapsend()
       tests.metastruct()
+      tests.metascreens()
       tests.move()
       tests.physics()
       tests.opus()
@@ -978,6 +981,7 @@ return function(which)
       tests.blink_server()
       tests.quickmenu()
       tests.vrhand()
+      tests.screens()
       tests.crash()
       tests.rtc()
     else
