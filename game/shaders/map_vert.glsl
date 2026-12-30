@@ -12,6 +12,8 @@ layout(location = 0) out vec4 cornerLight;
 #endif
 layout(location = 1) out vec3 tint;
 layout(location = 2) flat out float kind;
+layout(location = 3) out vec3 spot; // where on the part itself, and which way it faces there:
+layout(location = 4) out vec3 facing; // the pattern stays on a door that turns
 
 vec4 lovrmain() {
   vec2 f = oct * 2.0 - 1.0;
@@ -19,6 +21,8 @@ vec4 lovrmain() {
   float t = max(-n.z, 0.0);
   n.xy += vec2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
   Normal = NormalMatrix * normalize(n);
+  spot = VertexPosition.xyz;
+  facing = abs(normalize(n));
   tint = colour.rgb;
   kind = floor(colour.a * 255.0 + 0.5);
 #ifdef SHEET

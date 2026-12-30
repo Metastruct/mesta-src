@@ -9,6 +9,8 @@ layout(location = 0) in vec4 cornerLight;
 #endif
 layout(location = 1) in vec3 tint;
 layout(location = 2) flat in float kind;
+layout(location = 3) in vec3 spot;
+layout(location = 4) in vec3 facing;
 
 float hash(vec2 p) {
   vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -79,8 +81,7 @@ vec4 lovrmain() {
   vec3 seen = c * light + light * graze * 0.15;
   return vec4(mix(soft(seen), fogColor.rgb, fog), mix(a, 0.95, graze * 0.5));
 #else
-  vec3 facing = abs(n);
-  vec2 p = facing.y > 0.6 ? PositionWorld.xz : facing.x > facing.z ? PositionWorld.zy : PositionWorld.xy;
+  vec2 p = facing.y > 0.6 ? spot.xz : facing.x > facing.z ? spot.zy : spot.xy;
   vec2 w = fwidth(p);
   int k = int(kind + 0.5) >> 4;
   if (k >= 8) return vec4(mix(soft(c * 1.2), fogColor.rgb, fog), 1.0); // a lamp's glass, a screen
