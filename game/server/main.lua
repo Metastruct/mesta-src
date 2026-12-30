@@ -16,6 +16,7 @@ local http = require 'server.http' -- at load time, so server.cfg can set its sv
 local geoip = require 'server.geoip' -- at load time, so server.cfg can set sv_geoip_url
 local playercolor = require 'shared.playercolor'
 local bigmap = require 'server.bigmap'
+local screens = require 'server.screens'
 
 local sv = {
   players = {},      -- by id
@@ -1347,6 +1348,7 @@ function lovr.load(args)
   sv.world = sv.level.world
   setupWorld(sv.world)
   bigmap.init(sv)
+  screens.init(sv.level.path)
   vars.sky:set(sv.level.def.sky or vars.sky.value)
   spawnProps()
 

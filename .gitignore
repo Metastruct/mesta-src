@@ -156,3 +156,4 @@ build-natives/
 /maps/
 *.mmap
 *.mmap.json
+*.screens.json
