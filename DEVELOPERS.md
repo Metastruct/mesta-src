@@ -306,6 +306,8 @@ GMod-style libraries:
   Lua: `web.open(url)`, `web.close(panel)`, `web.onMessage(panel, text)`. World panels made for it: `worldui.new(name, { attached = true,
   reach = 8, texture = fn })` (covered by walls, pointed at only from nearby, shows a texture); `menus.typeTarget` makes
   the VR keyboard type into something else than the chat.
+  Textures of another process (Linux, our engine): `lovr.graphics.importTexture(fd, bytes, format, w, h, mipmaps)`, `tex:acquire()`
+  before each new picture, `lovr.graphics.getTick()` / `isTickComplete(tick)` to know when the GPU has stopped reading one.
 - Menu presence (`game/addons/presence`): an open world panel (`client/worldui.lua`) shows to everyone else as a blue
   panel where it hangs, with its name and a dot where its owner points (`presence_menu` reliable on change,
   `presence_cursor` unreliable at ~12 Hz; the server checks names, poses (bounded width and height), cursor values and

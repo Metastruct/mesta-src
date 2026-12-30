@@ -1,5 +1,5 @@
-/* Crash capture (crash.h says how to use it). Written for mesta's Godot version (dev/lua/crash.c there); this copy also
-   knows Lua states on other threads, numbered texts for what goes on now, and can keep strings out of the report.
+/* Crash capture (crash.h says how to use it). The same file serves both versions of mesta:
+   dev/lua/crash.c for Godot, tools/crash/crash.c for LÖVR. Change both.
 
    On a fatal signal a report file is written: signal and address, what was going on, the native stack, the Lua
    stack of the running state (with the place within a compiled trace), breadcrumbs, registers, versions, modules.
