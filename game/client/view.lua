@@ -13,6 +13,7 @@ local cl = require 'client.game'
 local sounds = require 'client.sounds'
 local voice = require 'client.voice'
 local footsteps = require 'client.footsteps'
+local gait = require 'client.gait'
 local shadows = require 'client.shadows'
 local bigmap = require 'client.bigmap'
 local worldtext = require 'client.worldtext'
@@ -939,21 +940,23 @@ function view.draw(pass, dt)
         bodyYaw = p.bodyYaw
         if p.avatar then avatar.fitHeight(p.avatar, pose, dt) end
       end
+      local ducked = (isMe and cl.pred and cl.pred.ducked) or (not isMe and p.ducked)
+      p.gait = p.gait or gait.new()
+      local foot = gait.update(p.gait, dt, speed, onground, ducked)
       do
         -- standing on a physics prop sounds like stone, otherwise the level's surface
         local surface = cl.level and cl.level.def and cl.level.def.surface or 'sand'
         local gc = isMe and cl.pred and cl.pred.groundCollider
         if gc and not gc:isDestroyed() and gc:getTag() == 'prop' then surface = 'stone' end
         local noclip = isMe and cl.pred and cl.pred.noclip
-        footsteps.update(id, dt, x, y, z, speed, onground, isMe, surface, dead or noclip)
+        footsteps.update(id, dt, x, y, z, speed, onground, isMe, surface, dead or noclip, foot)
       end
       -- first person: your body isn't drawn, but it still casts its shadow
       local shadowOnly = not visible and isMe and (shadowSelf:bool() or view.wantSelf) and p.avatar ~= nil
       if (visible or shadowOnly) and p.avatar then
-        local ducked = (isMe and cl.pred and cl.pred.ducked) or (not isMe and p.ducked)
         -- acts (addons/acts) show while standing still
         p.avatar.act = (p.act and not p.act.done and not dead and speed < 0.5) and p.act or nil
-        avatar.animate(p.avatar, dt, speed, onground, pitch, wdef and wdef.holdtype, ducked, pose ~= nil and not dead)
+        avatar.animate(p.avatar, dt, speed, onground, pitch, wdef and wdef.holdtype, ducked, pose ~= nil and not dead, p.gait)
         local talk = isMe and (voice.transmitting and voice.level or 0) or voice.speakerLevel(id)
         avatar.face(p.avatar, dt, talk, dead)
         local base
@@ -967,7 +970,7 @@ function view.draw(pass, dt)
           if not p.fpAvatar then p.fpAvatar = avatar.new(p.model) end
           local fp = p.fpAvatar
           fp.size = p.avatar.size
-          avatar.animate(fp, dt, speed, onground, pitch, nil, ducked, true)
+          avatar.animate(fp, dt, speed, onground, pitch, nil, ducked, true, p.gait)
           local fm = avatar.poseVR(fp, avatar.matrix(fp, x, y, z, bodyYaw), pose, x, y, z, bodyYaw, isMe)
           avatar.hideHead(fp)
           avatarTint(pass, p)

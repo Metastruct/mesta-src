@@ -98,8 +98,8 @@ end
 
 -- Is the game window really the foreground window? GLFW (Windows) traps the cursor when the window is its thread's
 -- active window, which a window started in the background can be without ever being in front: the cursor then stays
--- caught in a window that never got focus, so no focus-lost event releases it. Other platforms: assume yes.
-local foreground = function() return true end
+-- caught in a window that never got focus, so no focus-lost event releases it. Other platforms: whether it has the focus.
+local foreground = function() return lovr.system.isWindowFocused() end
 if package.config:sub(1, 1) == '\\' then
   local ffi = require 'ffi'
   pcall(ffi.cdef, 'void* GetForegroundWindow(void); void* GetActiveWindow(void);')

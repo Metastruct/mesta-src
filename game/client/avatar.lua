@@ -200,7 +200,10 @@ local function load(name)
   for i = 1, data:getAnimationCount() do
     local n = (data:getAnimationName(i) or ''):lower()
     for _, k in ipairs({ 'idle', 'walk', 'run', 'jump' }) do
-      if n:find(k, 1, true) and not e.anims[k] then e.anims[k] = i end
+      if n:find(k, 1, true) and not e.anims[k] then
+        e.anims[k] = i
+        if k == 'walk' then e.walkTime = data:getAnimationDuration(i) end
+      end
     end
   end
 
@@ -301,7 +304,7 @@ end
 function avatar.new(name)
   local e = avatar.get(name)
   if not e then return nil end
-  return { e = e, model = e.template:clone(), phase = 0, blend = 0, air = 0, gaitT = 0, locoJog = false,
+  return { e = e, model = e.template:clone(), blend = 0, air = 0,
     nextBlink = lovr.timer.getTime() + 1 + math.random() * 3, blinkT = -1, mouth = 0 }
 end
 
@@ -347,16 +350,19 @@ local function rotateBone(inst, key, q)
   inst.model:setNodeOrientation(node, { l.x, l.y, l.z, l.w })
 end
 
+local STILL = require('client.gait').new()
+
 -- Animate one frame. speed = horizontal speed m/s, onground, pitch (look), dt, weapon holdtype
+-- g: how far the player is through their stride (client/gait)
 -- vr: posed by avatar.poseVR afterwards (the arms and head are left alone, the crouch comes from inst.vrDuck)
-function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr)
+function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr, g)
+  g = g or STILL
   local e = inst.e
   local model = inst.model
   model:resetNodeTransforms()
 
   local moving = math.min(speed / 4.5, 1.6)
   inst.blend = inst.blend + (moving - inst.blend) * math.min(dt * 10, 1)
-  inst.phase = inst.phase + dt * (2.2 + speed * 0.9) * (speed > 0.2 and 1 or 0)
   inst.air = inst.air + ((onground and 0 or 1) - inst.air) * math.min(dt * 8, 1)
   local duckTarget = vr and (inst.vrDuck or 0) or (ducked and 1 or 0)
   inst.duck = (inst.duck or 0) + (duckTarget - (inst.duck or 0)) * math.min(dt * 12, 1)
@@ -369,22 +375,13 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr)
   end
 
   -- locomotion gait: the retargeted UAL walk/jog clips (client/anims.lua) drive the legs while the
-  -- player moves along the ground; the cadence scales with speed and the clip switches to jog when
-  -- running. Procedural leg swing stays the fallback (VR, crouched, airborne, standing, no usable rig).
+  -- player moves along the ground, at the point of the stride client/gait says. Procedural leg swing stays the fallback (VR, crouched, airborne, standing, no usable rig).
   local locoLegs = false
-  if not vr and onground and speed > 0.5 and (inst.duck or 0) < 0.5 and inst.air < 0.5 then
-    inst.locoJog = (inst.locoJog and speed >= 5.0) or speed >= 6.0
-    local name = inst.locoJog and 'jog' or 'walk'
+  if not vr and g.moving and (inst.duck or 0) < 0.5 and inst.air < 0.5 then
+    local name = g.jog and 'jog' or 'walk'
     if anims.has(name) then
-      -- stride rate matches the pace so the feet don't slide: cycles/sec = speed / stride length, and
-      -- the clip loops once per stride (gaitT is clip-seconds, so scale by the clip's duration)
-      local dur = anims.duration(name) or 1
-      local strideLen = inst.locoJog and 2.2 or 1.5
-      inst.gaitT = inst.gaitT + dt * math.min(speed / strideLen * dur, dur * 4.5)
-      locoLegs = anims.apply(inst, name, inst.gaitT)
+      locoLegs = anims.apply(inst, name, g.cycle * (anims.duration(name) or 1))
     end
-  else
-    inst.locoJog = false
   end
 
   local f = e.forward
@@ -400,7 +397,7 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr)
   -- the model's own walk/idle clips (if it ships any) only when the UAL gait isn't driving the legs
   if not locoLegs then
     if e.anims.walk and speed > 0.2 then
-      model:animate(e.anims.walk, inst.phase * 0.5)
+      model:animate(e.anims.walk, g.cycle * (e.walkTime or 1))
       if flinch > 0 then
         rotateBone(inst, 'rArm', X(0.6 * flinch))
         rotateBone(inst, 'spine', X(-0.2 * flinch))
@@ -411,7 +408,7 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr)
     end
   end
 
-  local s = math.sin(inst.phase * 2)
+  local s = math.cos(g.cycle * 2 * math.pi) -- 1: the left foot is in front and comes down
   local b = inst.blend
   local side = e.leftArmSide or 1
 
@@ -468,7 +465,7 @@ function avatar.animate(inst, dt, speed, onground, pitch, holdtype, ducked, vr)
 
   if e.rig.hips then
     local x, y, z = model:getNodePosition(e.rig.hips)
-    local drop = math.abs(math.cos(inst.phase * 2)) * 0.03 * b + 0.45 * d
+    local drop = math.abs(s) * 0.03 * b + 0.45 * d
     model:setNodePosition(e.rig.hips, x, y - drop / e.scale, z)
   end
 end

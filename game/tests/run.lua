@@ -1,5 +1,5 @@
 -- Headless self tests:  lovr game --test all|buf|json|assets|level|lake|move|physics|net|socket|opus|pen|propprotect|rtc|
---   gurl|reserve|playercolor|blink|blink_server|quickmenu|vrhand|bigmap|mapsend|metastruct|crash|web
+--   gurl|reserve|playercolor|blink|blink_server|quickmenu|vrhand|gait|bigmap|mapsend|metastruct|crash|web
 local tests = {}
 for name, fn in pairs(require 'tests.bigmap') do tests[name] = fn end
 
@@ -691,6 +691,31 @@ function tests.quickmenu()
   print('quickmenu ok')
 end
 
+-- the walk cycle (client/gait.lua): feet alternate, at a pace people walk and run at, whatever the frame rate
+function tests.gait()
+  local gait = require 'client.gait'
+  local function steps(speed, fps, ducked)
+    local g, n, last = gait.new(), 0, nil
+    for _ = 1, fps * 10 do
+      local foot = gait.update(g, 1 / fps, speed, true, ducked)
+      if foot then assert(foot ~= last, 'the same foot twice') last, n = foot, n + 1 end
+    end
+    return n / 10, g
+  end
+  for _, fps in ipairs({ 20, 60, 144 }) do
+    local walk, crouch, run, sprint = steps(1.5, fps), steps(1.5, fps, true), steps(4.5, fps), steps(7.5, fps)
+    assert(walk > 1.8 and walk < 2.5 and crouch < 2.6, 'walking: ' .. walk .. ' steps/s')
+    assert(run > 1.9 and run < 2.6, 'normal speed: ' .. run .. ' steps/s')
+    assert(sprint > 2.5 and sprint < 3.2, 'running: ' .. sprint .. ' steps/s')
+  end
+  local g = gait.new()
+  for _ = 1, 100 do assert(not gait.update(g, 0.02, 0.2, true) and not gait.update(g, 0.02, 6, false), 'a step without walking') end
+  local wait = 0
+  repeat wait = wait + 0.01 until gait.update(g, 0.01, 4.5, true) or wait > 1
+  assert(wait < 0.3, 'the first step comes late')
+  print('gait ok')
+end
+
 -- VR hands (client/vrhand.lua): the hand frame turned from an OpenXR grip pose. A controller held naturally with the
 -- laser (aim) pointing forward has its grip's -Z up the handle, 55 degrees above; the drawn fingers must point forward
 function tests.vrhand()
@@ -978,6 +1003,7 @@ return function(which)
       tests.blink_server()
       tests.quickmenu()
       tests.vrhand()
+      tests.gait()
       tests.crash()
       tests.rtc()
     else
