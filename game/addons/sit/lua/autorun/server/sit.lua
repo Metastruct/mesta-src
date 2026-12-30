@@ -11,6 +11,7 @@ local function stand(p)
   if not p.sitting then return end
   p.sitting = nil
 end
+hook.Add('PlayerTeleported', 'sit', stand) -- or the seat would take them back
 
 local function sit(p)
   local s = p.state

@@ -178,6 +178,7 @@ if SERVER then
   end)
 
   -- the rider rides: override their position to the seat; remember their cmd for the drive
+  hook.Add('PlayerTeleported', 'vehicles', function(p) dismount(p) end) -- or the seat would take them back
   hook.Add('PlayerPostMove', 'vehicles', function(p, cmd, dt)
     p.lastVcmd = cmd
     local v = p.vehicle

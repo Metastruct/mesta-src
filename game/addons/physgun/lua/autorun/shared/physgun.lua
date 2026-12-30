@@ -113,7 +113,7 @@ hook.Add('PlayerPostMove', 'physgun', function(p, cmd, dt)
     local pg = o.physGrab
     if pg then
       local holder = pg.by
-      if not holder:IsValid() or holder.state.dead or o.state.dead then
+      if not holder:IsValid() or holder.state.dead or o.state.dead or holder.weapon ~= physgun.id then
         o.physGrab = nil
       else
         local ox, oy, oz = eyeOf(holder)

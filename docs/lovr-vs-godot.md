@@ -113,8 +113,8 @@ hybrid** only if in-world web or video, an editor, or a much larger avatar and U
     `2743`), but **LÖVR does not bind them**.
   - Because joltc is linked statically, LuaJIT FFI cannot reach those functions, and it has no way to get a
     collider's `JPH_Body*` anyway.
-- **What mesta has**: `client/corpses.lua` is a "cheap ragdoll". It freezes an avatar clone, lets it topple over
-  0.45 s, keeps it for `cl_corpse_time` and fades it out. Its header calls a real Jolt ragdoll "a stretch goal".
+- **What mesta has**: `client/corpses.lua` lets a clone of the avatar collapse as a ragdoll of our own (`client/ragdoll.lua`:
+  16 points, no Jolt joints), keeps it for `cl_corpse_time` and fades it out. `cl_ragdoll 0`: it topples over stiffly.
 - **Skinned avatars**: LÖVR gives `Model:getNodePose`/`setNodePose`/`setNodeOrientation` and `animate` (blend
   shapes too).
   - mesta already finds the humanoid bones of Mixamo, VRoid and Unity-named rigs, including the Toastacuga's, in

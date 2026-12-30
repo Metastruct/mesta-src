@@ -188,6 +188,7 @@ if SERVER then
   end)
 
   -- the rider rides: override their position to the seat; remember their cmd for the fly
+  hook.Add('PlayerTeleported', 'plane', function(p) dismount(p) end) -- or the seat would take them back
   hook.Add('PlayerPostMove', 'plane', function(p, cmd, dt)
     p.lastVcmd = cmd
     local v = p.plane

@@ -65,6 +65,7 @@ if SERVER then
     pr.collider:setAngularVelocity(dz * -4, 1, dx * 4)
     pr.printName = w.print
     pr.droppedWeapon = w.name
+    pr.hurtless = true -- who runs would run into their own
     lying[pr] = { weapon = w, by = p, since = SV.time }
     weapon_drop.props[pr.id] = w.name
     p.weaponsGone = p.weaponsGone or {}
@@ -167,6 +168,9 @@ if CLIENT then
       if w then gone[w.id] = true end
     end
     weapons.setGone(gone)
+    -- the open list counts places, and they are others now
+    local hud = require 'client.hud'
+    if hud.closeSelector then hud.closeSelector() end
   end)
 
   hook.Add('Think', 'weapon_drop', function()

@@ -51,7 +51,10 @@ end
 -- what the grip does here now: 'take', 'back' or 'swap', and the weapon it's about
 local function plan()
   local cur, hw = holding(), holster.weapon()
-  if not cur then return hw and 'take' or nil, hw end
+  if not cur then
+    if hw and not weapons.gone[hw.id] then return 'take', hw end
+    return nil
+  end
   if cur == hw then return 'back', cur end
   return 'swap', cur
 end

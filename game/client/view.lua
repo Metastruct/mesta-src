@@ -917,6 +917,7 @@ function view.draw(pass, dt)
     end
     if x then
       p.rx, p.ry, p.rz = x, y, z
+      local wasDrawn = p.shadowDrawn -- in the last frame: p.shadowM and the pose are of then
       p.shadowDrawn = false
       local visible = not isMe or thirdperson:bool() or cl.dead
       if not p.avatar then p.avatar = avatar.new(p.model) end
@@ -931,7 +932,7 @@ function view.draw(pass, dt)
       local wdef = weapons.byId[isMe and cl.weapon or (p.weapon or 1)]
       local dead = isMe and cl.dead or p.dead
       -- track deaths client-side so the body lingers as a corpse after respawn (client/corpses)
-      corpses.note(id, dead, x, y, z, yaw, p.model)
+      corpses.note(id, dead, x, y, z, yaw, p.model, p.avatar, wasDrawn and p.shadowM or nil, dt)
       -- VR players: the head and hands pose the avatar, and the body turns toward where the head looks
       local pose
       if isMe then pose = view.vr and view.vr.enabled and view.vr.bodyPose(x, y, z) or nil
@@ -1045,6 +1046,7 @@ function view.draw(pass, dt)
   end
 
   -- lingering corpses (client/corpses): death bodies that stay for cl_corpse_time after respawn
+  corpses.update(dt)
   corpses.draw(pass)
 
   -- networked entities (shared/ents.lua): each entity draws itself here
