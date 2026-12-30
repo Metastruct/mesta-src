@@ -1,5 +1,5 @@
 /* Tests crash.c without the game: every case runs in a process of its own that crashes, and the report is checked.
-   tools/build_crash.sh --test builds and runs it; `crash-test FOLDER case` runs one, `crash-test FOLDER` all. */
+   crash-test.sh (Godot) or tools/build_crash.sh --test (LÖVR) builds and runs it; `crash-test FOLDER case` runs one, `crash-test FOLDER` all. */
 #define _GNU_SOURCE
 #include "crash.h"
 #include "lua.h"
