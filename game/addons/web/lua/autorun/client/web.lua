@@ -10,7 +10,7 @@
 -- scrolls. Clicking a text field sends the keys to the page until Escape or a click elsewhere; in VR the keyboard panel
 -- opens. The bar under the page: back, forward, reload, the address (click it to type one), Keys (sends the keys to the
 -- page without a text field), Move (the panel follows your aim until you click), close.
--- convars: cl_web_width (meters), cl_web_w / cl_web_h (pixels), cl_web_fps, cl_web_volume, cl_web_dist, cl_web_home.
+-- convars: cl_web_width (meters), cl_web_w / cl_web_h (pixels), cl_web_fps, cl_web_volume, cl_web_dist, cl_web_gpu, cl_web_home.
 --
 -- Lua: web.open(url) -> panel or nil, why; web.close(panel); web.panels; web.onMessage(panel, text) gets what a page passes
 -- to window.cefoff.post(string). Whatever a page sends is a stranger's text: never run it.
@@ -42,6 +42,7 @@ local pyVar = var('cl_web_h', 720, 'Height of a web page in pixels', 200, 2160)
 local fpsVar = var('cl_web_fps', 30, 'Web pages draw at most this often a second', 1, 60)
 local volumeVar = var('cl_web_volume', 0.7, 'Volume of web pages', 0, 1)
 local distVar = var('cl_web_dist', 30, 'Web panels farther away than this (meters) stop drawing', 2, 500)
+local gpuVar = var('cl_web_gpu', 1, 'Web pages come straight from the graphics card (new pages; 0: through memory)', 0, 1)
 local homeVar = var('cl_web_home', 'https://duckduckgo.com/', 'The page `web` opens without an address')
 
 ---------------------------------------------------------------------------
@@ -302,13 +303,22 @@ local function setPose(p, pose)
   pose:identity():translate(p.x, p.y, p.z):rotate(p.yaw, 0, 1, 0):rotate(p.pitch, 1, 0, 0)
 end
 
+-- the graphics card's identity, for pages whose pictures stay on it (needs our engine's shared textures); nil: through memory
+local noGpu
+local function gpuId()
+  if noGpu or gpuVar:num() < 0.5 or not lovr.graphics.importTexture then return nil end
+  return lovr.graphics.getDevice().uuid
+end
+
 local function openPage(p, url)
   local b, why = start()
   if not b then return nil, why end
   local page
-  page, why = b:open { url = url, width = p.w, height = p.h, fps = fpsVar:num(), rgba = true, audio = true }
+  local gpu = gpuId()
+  page, why = b:open { url = url, width = p.w, height = p.h, fps = fpsVar:num(), rgba = true, audio = true, gpu = gpu }
   if not page then return nil, why end
   page.panel = p
+  p.gpu, p.images, p.shown, p.old = gpu ~= nil, nil, nil, {}
   p.page, p.url, p.problem, p.loading, p.hidden, p.wantsText = page, url, nil, true, false, false
   p.canBack, p.canForward = false, false
   return page
@@ -388,6 +398,19 @@ function web.revive(p)
   if not ok then p.problem = why end
 end
 
+-- another page for the panel, at the address it is at
+local function reopen(p)
+  p.page:close()
+  local ok, why = openPage(p, p.url)
+  if not ok then p.problem = why end
+end
+local function gpuFailed(p, why)
+  if noGpu then return end
+  noGpu = why
+  con.print('web: pages go through memory instead of staying on the graphics card (' .. why .. ')')
+  for _, q in ipairs(web.panels) do if q.gpu then reopen(q) end end
+end
+
 local function onEvent(e, page)
   if e.type == 'host_gone' then
     browser:stop()
@@ -404,6 +427,7 @@ local function onEvent(e, page)
     p.loading = e.a == 1
     p.canBack, p.canForward = bit.band(e.b, 1) ~= 0, bit.band(e.b, 2) ~= 0
     if p.loading then p.problem = nil end
+  elseif e.type == 'gpu_failed' then gpuFailed(p, e.text)
   elseif e.type == 'load_error' then p.problem = e.text
   elseif e.type == 'page_crashed' then p.problem = 'The page crashed. Reload tries again'
   elseif e.type == 'cursor' then p.cursor = e.text
@@ -413,8 +437,44 @@ local function onEvent(e, page)
   elseif e.type == 'message' and web.onMessage then web.onMessage(p, e.text) end
 end
 
+-- The page's pictures lie in a few textures that the browser's process draws into; nothing is copied here. A texture goes back to
+-- the browser when the GPU has finished the last frame that showed it.
+local function freeImages(p)
+  for i = #p.old, 1, -1 do
+    local o = p.old[i]
+    if lovr.graphics.isTickComplete(o.tick) then
+      p.page:gpu_free(o.set, o.image)
+      table.remove(p.old, i)
+    end
+  end
+end
+local function gpuUpload(p)
+  freeImages(p)
+  local f = p.page:gpu_frame()
+  if not f then return end
+  local t0 = lovr.timer.getTime()
+  if f.new_set == 1 then
+    local images, why = {}, nil
+    for i = 0, cefoff.GPU_IMAGES - 1 do
+      images[i], why = lovr.graphics.importTexture(f.fds[i], tonumber(f.bytes), 'bgra8', f.width, f.height, f.mipmaps, 'web')
+      if not images[i] then
+        for k = i + 1, cefoff.GPU_IMAGES - 1 do cefoff.close_fd(f.fds[k]) end
+        return gpuFailed(p, why)
+      end
+    end
+    p.images, p.shown, p.old = images, nil, {}
+  end
+  if p.shown then p.old[#p.old + 1] = { set = f.set, image = p.shown, tick = lovr.graphics.getTick() } end
+  p.shown = f.image
+  p.tex = p.images[f.image]
+  p.tex:acquire()
+  local t, s = lovr.timer.getTime() - t0, web.stats
+  s.frames, s.seconds, s.worst = s.frames + 1, s.seconds + t, math.max(s.worst, t)
+end
+
 -- what changed of the page: shared memory -> image -> texture
 local function upload(p)
+  if p.gpu then return gpuUpload(p) end
   local f = p.page:frame()
   if not f then return end
   local t0 = lovr.timer.getTime()

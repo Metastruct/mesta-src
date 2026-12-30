@@ -21,5 +21,8 @@ What to know:
 - Nothing is kept between runs: no cookies, no logins. Camera, microphone, downloads, file dialogs and `file://` are off.
 - The sites you open see your IP address, as in any browser. Pages are never opened by other players or the server.
 - CEF's builds have no H.264 or AAC, so some videos don't play (WebM, VP9, AV1 and Opus do).
-- Measured (RTX 4080 SUPER, 1280x720 page, 1600x872 window): 0.41 ms a frame without a page, 0.47 ms with one,
-  whether it stands still or changes completely 30 times a second; a frame in which the whole page changed costs about 0.5 ms.
+- Pictures stay on the graphics card: Chromium's process draws into textures that the engine has imported (`lovr.graphics.importTexture`, our
+  LÖVR fork). That needs a Wayland session, and the engine and Chromium on the same card and driver. Otherwise, or with
+  `cl_web_gpu 0`, they go through memory, and the console says why.
+- Measured (RTX 4080 SUPER, a page that changes completely 60 times a second): each picture costs the game 0.002 ms, at 3840x2160 too.
+  Through memory it is 0.8 ms at 1280x720 and 4.5 ms at 3840x2160.
