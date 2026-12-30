@@ -466,6 +466,7 @@ local function gpuUpload(p)
   end
   if p.shown then p.old[#p.old + 1] = { set = f.set, image = p.shown, tick = lovr.graphics.getTick() } end
   p.shown = f.image
+  p.texW, p.texH = nil, nil -- should this page go through memory later, it needs a texture of its own
   p.tex = p.images[f.image]
   p.tex:acquire()
   local t, s = lovr.timer.getTime() - t0, web.stats
