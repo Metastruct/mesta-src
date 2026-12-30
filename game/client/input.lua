@@ -113,8 +113,12 @@ if package.config:sub(1, 1) == '\\' then
 end
 input.isForeground = foreground
 
+-- The mouse stays free until the player has clicked into the window since it came to the front (input.clicked, set by
+-- lovr.mousepressed): a client that starts, or closes its chat, while somebody works in another program must not take it.
+input.clicked = false
+
 function input.capture(state)
-  if state and not foreground() then state = false end -- capture when the player clicks into the window instead
+  if state and not (input.clicked and foreground()) then state = false end -- capture when the player clicks into the window instead
   input.captured = state
   lovr.system.setMouseMode(state and 'relative' or 'normal')
   if not state then input.releaseAll() end
