@@ -259,6 +259,11 @@ GMod-style libraries:
   the replicated `sv_downloadurl` (space separated base URLs; default GitHub's raw files of branch `main` of this repo,
   `https://raw.githubusercontent.com/Metastruct/mesta-src/main/game/`; the http plugin refuses jsDelivr's `repo@branch` URLs), then the server machine's nginx (TCP 27016) and its own
   web port (27018, `server/http.lua` serves `/addons/` and `/assets/` like nginx does). The radio's songs come this way.
+- Web pages (`game/addons/web`, Linux, its README): `web [url]` hangs a page on a panel in front of you, only for you.
+  Chromium runs in its own process (the cef-offscreen library); without it the command says what is missing. From
+  Lua: `web.open(url)`, `web.close(panel)`, `web.onMessage(panel, text)`. World panels made for it: `worldui.new(name, { attached = true,
+  reach = 8, texture = fn })` (covered by walls, pointed at only from nearby, shows a texture); `menus.typeTarget` makes
+  the VR keyboard type into something else than the chat.
 - Menu presence (`game/addons/presence`): an open world panel (`client/worldui.lua`) shows to everyone else as a blue
   panel where it hangs, with its name and a dot where its owner points (`presence_menu` reliable on change,
   `presence_cursor` unreliable at ~12 Hz; the server checks names, poses (bounded width and height), cursor values and

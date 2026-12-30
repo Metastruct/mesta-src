@@ -1,5 +1,5 @@
 -- Headless self tests:  lovr game --test all|buf|json|assets|level|lake|move|physics|net|socket|opus|pen|propprotect|rtc|
---   gurl|reserve|playercolor|blink|blink_server|quickmenu|vrhand|bigmap|mapsend|metastruct|crash
+--   gurl|reserve|playercolor|blink|blink_server|quickmenu|vrhand|bigmap|mapsend|metastruct|crash|web
 local tests = {}
 for name, fn in pairs(require 'tests.bigmap') do tests[name] = fn end
 
@@ -758,6 +758,23 @@ function tests.vrhand()
 end
 
 -- TCP and UDP over loopback with lib/socket.lua (luajitsocket)
+-- addons/web's bindings to the cef-offscreen library: they load, and a missing library or CEF is an answer, not an error
+function tests.web()
+  if require('ffi').os ~= 'Linux' then print('web skipped (Linux only)') return end
+  local cefoff = assert(lovr.filesystem.load('addons/web/lua/web/cefoff.lua'))()
+  local b, why = cefoff.start { lib = '/nonexistent/libcefoff.so' }
+  assert(b == nil and type(why) == 'string', 'a missing library gives nil and a reason')
+  assert(cefoff.keys.a == 65 and cefoff.keys.enter == 13 and cefoff.keys.f12 == 123, 'key codes')
+  local exe = lovr.filesystem.getExecutablePath()
+  local lib = exe:match('^(.*)/[^/]*$') .. '/cefoff/libcefoff.so'
+  local f = io.open(lib, 'rb')
+  if not f then print('web ok (library not installed)') return end
+  f:close()
+  b, why = cefoff.start { lib = lib, cef_dir = '/nonexistent' }
+  assert(b == nil and why:find('not found'), 'a missing CEF gives nil and a reason')
+  print('web ok')
+end
+
 function tests.socket()
   local socket = require 'socket'
   local server = assert(socket.bind('127.0.0.1', 0))
@@ -957,6 +974,7 @@ return function(which)
       tests.reserve()
       tests.playercolor()
       tests.blink()
+      tests.web()
       tests.blink_server()
       tests.quickmenu()
       tests.vrhand()

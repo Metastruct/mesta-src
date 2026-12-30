@@ -230,6 +230,12 @@ local function drawMain(pass, w, h)
   ui.rect(pass, 0, 0, w, h, 0.04, 0.04, 0.06, 0.88)
   ui.text(pass, 'Menu', 30, 22, 40, 1, 0.8, 0.3, 1)
   ui.text(pass, 'C (desktop) or Y / left B (VR) closes', w - 30, 34, 20, 0.6, 0.6, 0.6, 1, 'right')
+  if web and web.available() then -- addons/web
+    button(pass, list, 150, 18, 170, 60, 'Web page', false, function()
+      worldui.close(menus.main)
+      con.exec('web')
+    end, 'menu.web')
+  end
   local y = 110
   button(pass, list, 30, y, 290, 70, 'Weapons', false, function()
     worldui.close(menus.main)
@@ -289,7 +295,8 @@ menus.main = worldui.new('main', { w = 940, h = 450, draw = drawMain, title = 'M
   click = function(mx, my) clickList(mainButtons, mx, my) end })
 
 ---------------------------------------------------------------------------
--- VR keyboard: point and pull the trigger on keys; Send sends the line and keeps the keyboard open
+-- VR keyboard: point and pull the trigger on keys; Send sends the line and keeps the keyboard open. It types chat, unless
+-- menus.typeTarget is set: { text = fn -> the line shown, type = fn(s), erase = fn, send = fn, sendLabel, closed = fn } (addons/web)
 ---------------------------------------------------------------------------
 local ROWS = {
   { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '?' },
@@ -300,9 +307,11 @@ local ROWS = {
 local UPPER = { ['å'] = 'Å', ['ö'] = 'Ö', ['ä'] = 'Ä' }
 local kbButtons, shift = {}, false
 local function typeText(s)
+  if menus.typeTarget then return menus.typeTarget.type(s) end
   if #hud.chatText + #s <= 400 then hud.chatText = hud.chatText .. s end
 end
 local function backspace()
+  if menus.typeTarget then return menus.typeTarget.erase() end
   local t = hud.chatText
   if t == '' then return end
   local i = #t
@@ -314,7 +323,8 @@ local function drawKeyboard(pass, w, h)
   ui.rect(pass, 0, 0, w, h, 0.04, 0.04, 0.06, 0.9)
   -- the line being typed (its end, when it doesn't fit)
   ui.rect(pass, 20, 16, w - 40, 56, 0, 0, 0, 0.6)
-  local text = hud.chatText
+  local target = menus.typeTarget
+  local text = target and target.text():sub(-200) or hud.chatText
   while text ~= '' and ui.textWidth(text, 30) > w - 80 do text = text:sub(2) end
   while text ~= '' and bit.band(text:byte(1), 0xC0) == 0x80 do text = text:sub(2) end
   local caret = math.floor(lovr.timer.getTime() * 2) % 2 == 0 and '_' or ''
@@ -334,7 +344,8 @@ local function drawKeyboard(pass, w, h)
   button(pass, list, x0, y, 2 * kw + gap, kh, 'Shift', shift, function() shift = not shift end)
   button(pass, list, x0 + 2 * (kw + gap), y, 6 * kw + 5 * gap, kh, 'Space', false, function() typeText(' ') end)
   button(pass, list, x0 + 8 * (kw + gap), y, 2 * kw + gap, kh, 'Erase', false, backspace)
-  button(pass, list, x0 + 10 * (kw + gap), y, 2 * kw + gap, kh, 'Send', false, function()
+  button(pass, list, x0 + 10 * (kw + gap), y, 2 * kw + gap, kh, target and target.sendLabel or 'Send', false, function()
+    if menus.typeTarget then return menus.typeTarget.send() end
     local t = hud.chatText:gsub('^%s+', ''):gsub('%s+$', '')
     hud.chatText = ''
     if t ~= '' then cl.say(t) end
@@ -344,7 +355,11 @@ local function drawKeyboard(pass, w, h)
 end
 menus.keyboard = worldui.new('keyboard', { w = 1200, h = 560, draw = drawKeyboard, presence = false, -- typing has its chat bubble
   click = function(mx, my) clickList(kbButtons, mx, my) end,
-  onOpen = function() hud.vrTyping = true end, onClose = function() hud.vrTyping = false end })
+  onOpen = function() hud.vrTyping = not menus.typeTarget end,
+  onClose = function()
+    hud.vrTyping = false
+    if menus.typeTarget then menus.typeTarget.closed() end
+  end })
 
 ---------------------------------------------------------------------------
 -- avatar picker

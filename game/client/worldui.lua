@@ -13,6 +13,8 @@
 -- through closeAll: the VR wrist chat. An attached screen (attached = true) is also moved by follow, but keeps its
 -- clicks and survives closeAll and walk-away: the mediaplayer addon's control bar, hung under its prop.
 -- Pinned screens are moved again right before they are drawn (head-locked ones would lag a frame behind otherwise).
+-- reach = meters makes it a thing in the world: walls and props cover it, and it is pointed at only from within reach and not
+-- through them. texture = function() return tex end shows that texture instead of calling draw (addons/web).
 -- headsetOnly = true draws a screen only in the VR headset's pass (not in photos, mirrors or the desktop window).
 -- title = 'Settings' names the menu for others (addons/presence shows a blue panel with it in front of you and
 -- where you point on it); presence = false keeps a screen private (the scoreboard, the VR keyboard). Pinned and
@@ -50,6 +52,7 @@ function worldui.new(name, opts)
     scroll = opts.scroll, -- function(pixels): the VR right stick's up/down while pointing at the panel
     onOpen = opts.onOpen, onClose = opts.onClose, open = false, pose = lovr.math.newMat4(), placed = false, width = WIDTH_VR,
     pinned = opts.pinned, attached = opts.attached, follow = opts.follow, headsetOnly = opts.headsetOnly,
+    reach = opts.reach, texture = opts.texture,
     title = opts.title, presence = opts.presence,
   }
   worldui.screens[name] = s
@@ -127,6 +130,8 @@ local function pointerRay()
   return c[1], c[2], c[3], d.x, d.y, d.z
 end
 
+worldui.pointerRay = pointerRay
+
 -- ray against a screen: pixel coordinates and distance, or nil
 local function hit(s, ox, oy, oz, dx, dy, dz)
   local px, py, pz = s.pose:getPosition()
@@ -159,6 +164,8 @@ function worldui.update(dt)
     end
     if s.open and ox and s.placed and (s.attached or not s.pinned) then
       local x, y, t = hit(s, ox, oy, oz, dx, dy, dz)
+      if x and s.reach and (t > s.reach or cl.world and
+          cl.world:raycast(ox, oy, oz, ox + dx * t, oy + dy * t, oz + dz * t, 'world prop')) then x = nil end
       if x and (not bestT or t < bestT) then best, bestT = s, t s.mx, s.my = x, y end
       worldui.hoverDistance = bestT
     end
@@ -183,7 +190,7 @@ function worldui.draw(pass)
     s.shown = s.open and not (s.headsetOnly and not headset)
     if s.shown and s.pinned then place(s) end
     s.shown = s.shown and s.placed
-    if s.shown then
+    if s.shown and not s.texture then
       if not s.tex then
         s.tex = lovr.graphics.newTexture(s.w, s.h, { format = 'rgba8', mipmaps = false, usage = { 'render', 'sample' },
           label = 'worldui ' .. s.name })
@@ -203,8 +210,12 @@ function worldui.draw(pass)
       passes[#passes + 1] = s.pass
     end
   end
-  if #passes == 0 then return end
-  lovr.graphics.submit(passes)
+  local any = #passes > 0
+  if any then lovr.graphics.submit(passes) end
+  for _, s in pairs(worldui.screens) do
+    if s.shown and s.texture then s.tex = s.texture() any = true end
+  end
+  if not any then return end
   pass:push('state')
   pass:setShader()
   pass:setBlendMode('alpha', 'alphamultiply')
@@ -215,8 +226,18 @@ function worldui.draw(pass)
   pass:setColor(1, 1, 1)
   for _, s in pairs(worldui.screens) do
     if s.shown and s.tex then
+      pass:setDepthTest(s.reach and 'gequal' or 'none')
       pass:setMaterial(s.tex)
       pass:plane(mat4(s.pose):scale(s.width, s.width * s.h / s.w, 1))
+      if s.texture and s.mx then -- the pointer's spot (the others have it in their picture)
+        local k = s.width / s.w
+        pass:setMaterial()
+        for i, r in ipairs({ 0.0045, 0.003 }) do
+          pass:setColor(i - 1, i - 1, i - 1, 0.9)
+          pass:circle(mat4(s.pose):translate((s.mx - s.w / 2) * k, (s.h / 2 - s.my) * k, 0.001 * i):scale(r * s.width))
+        end
+        pass:setColor(1, 1, 1)
+      end
     end
   end
   pass:setMaterial()
