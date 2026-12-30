@@ -67,7 +67,7 @@ hybrid** only if in-world web or video, an editor, or a much larger avatar and U
   imgui, localchat, mcp_bridge, mediaplayer, minimap, mirror, notes, park_ambience, pen, photos, physgun, plane,
   player_use, pm, presence, propowner, propprotect, props_hurt, quake_weapons, radio, reserve, sit, snowball,
   textscreen, toastacuga, toolgun, tts, vehicles, video, vortex, vr_holster, vr_quickmenu, vrgestures, vrtrackers,
-  weapon_knife, weapon_medkit, weapon_switcher, weather, world_text.
+  weapon_drop, weapon_knife, weapon_medkit, weapon_switcher, weather, world_text.
 - **Netcode**: Source-style.
   - A fixed 66 Hz tick (`sv_tickrate`).
   - Usercmds every tick, each packet repeating the last 3.

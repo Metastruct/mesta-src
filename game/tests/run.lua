@@ -370,6 +370,13 @@ function tests.weapons()
     until seen[w] or n > 300
     assert(n == #weapons.list and w == weapons.byId[1], 'stuck after ' .. n .. ' of ' .. #weapons.list)
   end
+  -- those one is without (addons/weapon_drop) are in no slot
+  weapons.setGone({ [twin.id] = true, [a.id] = true })
+  local w = weapons.byId[1]
+  for _ = 1, #weapons.list - 2 do assert(w ~= twin and w ~= a) w = weapons.step(w, 1) end
+  assert(w == weapons.byId[1] and weapons.indexOf(a) == 0 and weapons.step(a, 1))
+  weapons.setGone({})
+  assert(weapons.indexOf(a) > 0)
   -- take it away again
   weapons.list[twin.id], weapons.byId[twin.id], weapons.byName.test_twin = nil, nil, nil
   table.remove(weapons.slots[a.slot], weapons.indexOf(twin))
@@ -689,6 +696,21 @@ function tests.blink()
   local dx, dy, dz = su.viewDir(0, 0)
   ok, _, _, _, why = blink.solve(world, 0, 0, -29.3, 0, 1.62, -29.6, 0, 1.62, -30.6, dx, dy, dz)
   assert(not ok and why == 'blocked', 'blocked expected, got ' .. tostring(why))
+  -- straight to where one points (!tp, +tp): the floor, before a wall, under a ceiling, nothing at all
+  local function point(fx, fz, ey, yaw, pitch)
+    local px, py, pz = su.viewDir(yaw, pitch)
+    return blink.point(world, fx, 0, fz, fx, ey, fz, fx, ey, fz, px, py, pz)
+  end
+  ok, x, y, z = point(0, 0, 1.62, math.pi, -0.03)
+  assert(ok and math.abs(y) < 0.1 and math.abs(z - 1.62 / math.tan(0.03)) < 0.2, 'far away on the floor')
+  ok, x, y, z = point(0, 0, 1.62, 0, 0)
+  assert(ok and math.abs(y) < 0.1 and z > -29.75 + 0.3 and z < -29.2, 'before the wall, on the ground')
+  ok, x, y, z = point(0, 0, 1.62, 0, math.atan2(4.4 - 1.62, 29.75))
+  assert(ok and y > 2 and z > -29.45, 'high up at the wall: in the air before it, not behind it')
+  ok, _, _, _, why = point(30, 0, 1, 0, -1.5)
+  assert(not ok and why == 'no room', 'under the low ceiling: ' .. tostring(why))
+  ok, _, _, _, why = point(0, 0, 1.62, 0, 1.2)
+  assert(not ok and why == 'nothing there', 'the sky: ' .. tostring(why))
   -- a slit 2 cm wide between two blocks: a line fits through it, the arc's ball must not
   box(59.49, 2.5, -5, 1, 5, 0.5)
   box(60.51, 2.5, -5, 1, 5, 0.5)

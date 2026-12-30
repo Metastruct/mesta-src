@@ -50,6 +50,9 @@ input.defaults = {
   delete = 'kill', v = 'noclip', z = 'undo', c = 'gamemenu',
 }
 
+-- what a key does that is bound to nothing ('unbind' leaves it that way; bind g "" makes it do nothing)
+input.unbound = { g = 'drop' }
+
 -- bump when the defaults change: a config.cfg saved with an older version gets the new defaults
 input.BINDS_VERSION = 4
 input.loadedBindsVersion = nil
@@ -65,8 +68,8 @@ function input.down(action) return input.actions[action] == true end
 
 -- returns true if handled
 function input.press(key)
-  local cmd = input.binds[key]
-  if not cmd then return false end
+  local cmd = input.binds[key] or input.unbound[key]
+  if not cmd or cmd == '' then return false end
   -- GMod-style: an addon can swallow a bind (the physics gun uses the wheel while holding something)
   if hook.Run('PlayerBindPress', cmd, key) == true then return true end
   if cmd:sub(1, 1) == '+' then
@@ -88,12 +91,14 @@ function input.release(key)
   if c then c.fn({}, '', 'bind') end
 end
 
-function input.releaseAll()
+function input.releaseAll() -- nobody let go of a key: input.releasing tells the -commands
+  input.releasing = true
   for action in pairs(input.actions) do
     local minus = '-' .. action:sub(2)
     if con.cmds[minus] then con.cmds[minus].fn({}, '', 'bind') end
   end
   input.actions = {}
+  input.releasing = false
 end
 
 -- Is the game window really the foreground window? GLFW (Windows) traps the cursor when the window is its thread's
@@ -163,7 +168,7 @@ con.cmd('bind', function(args)
   local key = args[1]
   if not key then return con.print('bind <key> [command]') end
   key = key:lower()
-  if not args[2] then return con.printf('"%s" = "%s"', key, input.binds[key] or '') end
+  if not args[2] then return con.printf('"%s" = "%s"', key, input.binds[key] or input.unbound[key] or '') end
   input.binds[key] = table.concat(args, ' ', 2)
 end, 'Bind a key to a command')
 

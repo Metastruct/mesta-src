@@ -18,15 +18,16 @@ local LENGTH = 0.28
 local RANGE = 200
 
 -- the menu: tools and the settings for each (shared, so server validation uses the same table)
+-- group: the headings in the menu, in this order
 local TOOLS = {
-  { id = 'remove', name = 'Remover', help = 'Click: remove a prop. Players are killed.' },
-  { id = 'spawn', name = 'Prop Spawner', help = 'Click: spawn the chosen prop.  Z: undo.' },
-  { id = 'weld', name = 'Weld', help = 'Click two props (or a prop, then the world).  Right click: unweld.' },
-  { id = 'rope', name = 'Rope', help = 'Click two props: they dangle on a rope (max length = their spacing).  Right click: cut.' },
-  { id = 'hinge', name = 'Hinge', help = 'Click two props: they hinge about the line between them.  Right click: cut.' },
-  { id = 'nocollide', name = 'No Collide', help = 'Click two props: they pass through each other.  Right click: collide again.' },
-  { id = 'measure', name = 'Measure', help = 'Hold Mouse1 on one spot, drag to another: the distance.  Right click: clear.' },
-  { id = 'text', name = 'Text', help = 'Click: place text.  Right click a text: restyle it.  Shift+click a text, then a prop: it follows the prop.  !text <words>: set the text.' },
+  { group = 'Construction', id = 'remove', name = 'Remover', help = 'Click: remove a prop. Players are killed.' },
+  { group = 'Construction', id = 'spawn', name = 'Prop Spawner', help = 'Click: spawn the chosen prop.  Z: undo.' },
+  { group = 'Constraints', id = 'weld', name = 'Weld', help = 'Click two props (or a prop, then the world).  Right click: unweld.' },
+  { group = 'Constraints', id = 'rope', name = 'Rope', help = 'Click two props: they dangle on a rope (max length = their spacing).  Right click: cut.' },
+  { group = 'Constraints', id = 'hinge', name = 'Hinge', help = 'Click two props: they hinge about the line between them.  Right click: cut.' },
+  { group = 'Constraints', id = 'nocollide', name = 'No Collide', help = 'Click two props: they pass through each other.  Right click: collide again.' },
+  { group = 'Other', id = 'measure', name = 'Measure', help = 'Hold Mouse1 on one spot, drag to another: the distance.  Right click: clear.' },
+  { group = 'Other', id = 'text', name = 'Text', help = 'Click: place text.  Right click a text: restyle it.  Shift+click a text, then a prop: it follows the prop.  !text <words>: set the text.' },
 }
 local PROPS = props.spawnlist
 local toolById = {}
@@ -350,7 +351,7 @@ if CLIENT then
     if b.prop then state.prop = b.prop state.mode = 'spawn' end
     send()
     sentOnce = true
-    if cl.weapon ~= toolgun.id then
+    if cl.weapon ~= toolgun.id and not weapons.gone[toolgun.id] then
       cl.lastWeapon = cl.weapon
       cl.weapon = toolgun.id
     end
@@ -551,9 +552,16 @@ if CLIENT then
     local pw, ph = math.min(w - 80, 1240), math.min(h - 120, 760)
     local x0, y0 = (w - pw) / 2 + 14, (h - ph) / 2 + 46
     ui.rect(pass, x0 - 14, y0 - 46, pw, ph, 0.03, 0.03, 0.05, 0.85)
-    ui.text(pass, 'Tools', x0, y0 - 36, 22, 1, 0.8, 0.3, 1)
-    for i, t in ipairs(TOOLS) do
-      button(pass, list, x0, y0 + (i - 1) * (bh + gap), bw, bh, t.name, state.mode == t.id, { tool = t.id }, 'tool.' .. t.id)
+    local ty, group = y0 - 36, nil
+    for _, t in ipairs(TOOLS) do
+      if t.group ~= group then
+        if group then ty = ty + 12 end
+        group = t.group
+        ui.text(pass, group, x0, ty, 22, 1, 0.8, 0.3, 1)
+        ty = ty + 36
+      end
+      button(pass, list, x0, ty, bw, bh, t.name, state.mode == t.id, { tool = t.id }, 'tool.' .. t.id)
+      ty = ty + bh + gap
     end
     local x1 = x0 + bw + 30
     local tool = TOOLS[toolById[state.mode]]

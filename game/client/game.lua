@@ -799,7 +799,7 @@ end
 
 -- the one place the local weapon changes: remembers the old one and rustles
 function cl.setWeapon(id)
-  if id == cl.weapon then return end
+  if id == cl.weapon or weapons.gone[id] then return end
   cl.lastWeapon = cl.weapon
   cl.weapon = id
   sounds.play('rustle')

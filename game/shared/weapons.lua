@@ -57,14 +57,24 @@ function weapons.wireToLocal(wireId)
   return w and w.id or 0
 end
 
+-- those you do not have now, by id (client; addons/weapon_drop): in no slot until they are back
+weapons.gone = {}
+
 local function rebuildSlots()
   for k in pairs(weapons.slots) do weapons.slots[k] = nil end
   for _, w in ipairs(weapons.list) do
-    weapons.slots[w.slot] = weapons.slots[w.slot] or {}
-    table.insert(weapons.slots[w.slot], w)
+    if not weapons.gone[w.id] then
+      weapons.slots[w.slot] = weapons.slots[w.slot] or {}
+      table.insert(weapons.slots[w.slot], w)
+    end
   end
   -- pos only says who comes first: two weapons may have the same one, or leave numbers out
   for _, s in pairs(weapons.slots) do table.sort(s, function(a, b) return a.pos < b.pos or a.pos == b.pos and a.id < b.id end) end
+end
+
+function weapons.setGone(ids)
+  weapons.gone = ids
+  rebuildSlots()
 end
 
 -- where a weapon is in its slot's list (weapons.slots), 0 when it is none of them

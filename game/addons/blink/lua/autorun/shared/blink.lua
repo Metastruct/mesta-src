@@ -110,6 +110,54 @@ function blink.solve(world, fx, fy, fz, ex, ey, ez, ox, oy, oz, dx, dy, dz, pts)
   return false, x, y, z, 'no floor', n
 end
 
+-- Straight to where one points, however far (!tp, !blink and +tp): onto the floor there; before a wall or under a ceiling,
+-- on the ground below when that is near, else in the air. When there is no room, the next place back along the aim.
+-- Takes and returns what blink.solve does; pts gets the two ends of the line.
+blink.far = 1000
+local BACK = { 0, 0.3, 0.6, 1, 1.5, 2 }
+function blink.point(world, fx, fy, fz, ex, ey, ez, ox, oy, oz, dx, dy, dz, pts)
+  local function line(x, y, z) if pts then pts[1], pts[2], pts[3], pts[4], pts[5], pts[6] = ox, oy, oz, x, y, z end end
+  if (ox - ex) ^ 2 + (oy - ey) ^ 2 + (oz - ez) ^ 2 > 1e-4 and sweep(world, ex, ey, ez, ox, oy, oz) then
+    line(ox, oy, oz)
+    return false, ox, oy, oz, 'blocked', 2
+  end
+  local far = blink.far
+  local c, _, hx, hy, hz, nx, ny, nz = world:raycast(ox, oy, oz, ox + dx * far, oy + dy * far, oz + dz * far, pm.FILTER)
+  if not c then
+    line(ox + dx * 20, oy + dy * 20, oz + dz * 20)
+    return false, ox + dx * 20, oy + dy * 20, oz + dz * 20, 'nothing there', 2
+  end
+  line(hx, hy, hz)
+  if nx * dx + ny * dy + nz * dz > 0 then nx, ny, nz = -nx, -ny, -nz end
+  local l = math.sqrt(nx * nx + ny * ny + nz * nz)
+  if l > 1e-6 then nx, ny, nz = nx / l, ny / l, nz / l end
+  if ny >= 0.7 then
+    local x, y, z = standAt(world, hx, hy, hz)
+    if x then return true, x, y, z, nil, 2 end
+  end
+  local dist = math.sqrt((hx - ox) ^ 2 + (hy - oy) ^ 2 + (hz - oz) ^ 2)
+  local off = pm.RADIUS + 0.1
+  for _, back in ipairs(BACK) do
+    if back > dist then break end
+    -- a little off the surface, in sight of where the aim hits it: never on the other side of a wall
+    local bx, by, bz = hx - dx * back + nx * 0.01, hy - dy * back + ny * 0.01, hz - dz * back + nz * 0.01
+    local px, py, pz = bx + nx * off, by + ny * off, bz + nz * off
+    if not world:raycast(bx, by, bz, px, py, pz, pm.FILTER) then
+      local g, _, gx, gy, gz, _, gny = world:raycast(px, py, pz, px, py - 2.5, pz, pm.FILTER)
+      if g then
+        if math.abs(gny) >= 0.7 then
+          local x, y, z = standAt(world, gx, gy, gz)
+          if x then return true, x, y, z, nil, 2 end
+        end
+      else
+        local feet = py - (ny < -0.7 and pm.HEIGHT or HALF)
+        if not blocked(world, px, feet, pz) then return true, px, feet, pz, nil, 2 end
+      end
+    end
+  end
+  return false, hx, hy, hz, 'no room', 2
+end
+
 local w = weapons.Register({
   name = 'blink', print = 'Blink', slot = 5, pos = 1, holdtype = 'pistol',
   muzzle = nil,
@@ -162,6 +210,33 @@ blink.weapon = w
 
 if SERVER then
   hook.Add('PlayerSpawn', 'blink', function(p) p.blink = nil end)
+
+  -- where that player points now: true, or false and why not
+  function blink.go(p, yaw, pitch)
+    local s, st = p.state, p.blink or {}
+    p.blink = st
+    if s.dead then return false, 'You are dead' end
+    if st.next and p.simTime < st.next then return false, 'Not that fast' end
+    local ox, oy, oz = pm.aimOrigin(s, p)
+    local dx, dy, dz = mutil.viewDir(yaw or p.yaw or 0, mutil.clamp(pitch or p.pitch or 0, -1.55, 1.55))
+    local ok, x, y, z, why = blink.point(SV.world, s.x, s.y, s.z, s.x, s.y + pm.eye(s), s.z, ox, oy, oz, dx, dy, dz)
+    if not ok then hook.Run('BlinkFailed', p, why) return false, "Can't go there: " .. why end
+    if hook.Run('CanBlink', p, x, y, z) == false then return false end
+    st.next = p.simTime + blink.cooldown
+    SV.teleport(p, x, y, z)
+    return true
+  end
+
+  util.AddNetworkString('blink_tp')
+  net.Receive('blink_tp', function(_, p)
+    local yaw, pitch = net.ReadFloat(), net.ReadFloat()
+    if not p or not p.ready or yaw ~= yaw or pitch ~= pitch or math.abs(yaw) > 1e6 then return end
+    local ok, why = blink.go(p, yaw, pitch)
+    if not ok and why then SV.notify(p, why, 'error') end
+  end)
+  timer.Simple(0, function() -- once every addon is there
+    if aowl then aowl.AddCommand({ 'tp', 'blink' }, function(p) return blink.go(p) end, 'tp (or blink): go where you point') end
+  end)
 end
 
 if CLIENT then
@@ -206,6 +281,20 @@ if CLIENT then
     return fx, fy, fz, ex, ey, ez, ox, oy, oz, dx, dy, dz
   end
 
+  -- +tp / -tp: the same marks while the key is held, then there. Attack2 meanwhile: not
+  local pointing, noClick = false, false -- noClick: the right click that ended it does nothing else
+  local function go()
+    if cl.state ~= 'connected' or cl.dead then return end
+    net.Start('blink_tp') net.WriteFloat(input.yaw) net.WriteFloat(input.pitch) net.SendToServer()
+  end
+  con.cmd('tp', go, 'Go where you point')
+  con.cmd('+tp', function() pointing = cl.state == 'connected' and not cl.dead end, 'Hold: shows where you would go; let go: there (bind b +tp)')
+  con.cmd('-tp', function()
+    local was = pointing
+    pointing = false
+    if was and not input.releasing then go() end -- not when the chat, a menu or another window takes the keys
+  end)
+
   hook.Add('Think', 'blink', function()
     local down = cl.weapon == w.id and not cl.dead and attackDown()
     if cl.weapon ~= w.id or cl.dead then armed = false end
@@ -224,6 +313,15 @@ if CLIENT then
     end
     wasDown = down
     blink.preview = nil
+    if pointing and (cl.dead or attack2Down()) then pointing, noClick = false, true end
+    if not input.down('+attack2') then noClick = false end
+    if pointing and cl.world then
+      local fx, fy, fz, ex, ey, ez, ox, oy, oz, dx, dy, dz = aim()
+      if not fx then return end
+      local ok, x, y, z, why, n = blink.point(cl.world, fx, fy, fz, ex, ey, ez, ox, oy, oz, dx, dy, dz, pts)
+      blink.preview = { ok = ok, x = x, y = y, z = z, why = why, n = n, dist = math.sqrt((x - ex) ^ 2 + (y - ey) ^ 2 + (z - ez) ^ 2), far = true }
+      return
+    end
     if not armed or not cl.world then return end
     local fx, fy, fz, ex, ey, ez, ox, oy, oz, dx, dy, dz = aim()
     if not fx then return end
@@ -235,6 +333,7 @@ if CLIENT then
 
   -- Think runs before this frame's usercmds are made, so the cancel goes out in the same usercmd as the dropped bit
   hook.Add('Tick', 'blink', function(cmd)
+    if noClick then cmd.buttons = bit.band(cmd.buttons, bit.bnot(proto.IN_ATTACK2)) end
     if not sendCancel then return end
     sendCancel = false
     cmd.buttons = bit.bor(cmd.buttons, proto.IN_ATTACK2)
@@ -259,6 +358,7 @@ if CLIENT then
     if desktop then mx, my, mz = view.muzzlePosition() end
     local t = lovr.timer.getTime()
     local px, py, pz, along = nil, nil, nil, 0
+    local big = math.max(1, pv.dist / 12) -- what is far away is drawn thicker, to be seen
     for i = 1, pv.n do
       local x, y, z = pts[i * 3 - 2], pts[i * 3 - 1], pts[i * 3]
       if px then along = along + math.sqrt((x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2) end
@@ -267,7 +367,8 @@ if CLIENT then
       if i > 1 then
         local pulse = 0.75 + 0.25 * math.sin(t * 10 - along * 2)
         pass:setColor(r, g, b, 0.85 * pulse)
-        pass:capsule(vec3(px, py, pz), vec3(vx, vy, vz), 0.008)
+        if not pv.far then pass:capsule(vec3(px, py, pz), vec3(vx, vy, vz), 0.008)
+        elseif not desktop then pass:capsule(vec3(px, py, pz), vec3(vx, vy, vz), 0.004) end -- on a screen the crosshair says it
       end
       px, py, pz = vx, vy, vz
     end
@@ -277,7 +378,9 @@ if CLIENT then
       pass:setColor(r, g, b, 0.9)
       -- a torus transform's x scale is the ring's diameter and its z scale twice the tube's radius
       local ring = (pm.RADIUS + 0.05) * 2
-      pass:torus(mat4(x, y + 0.03, z):rotate(-math.pi / 2, 1, 0, 0):scale(ring, ring, 0.03), 48, 8)
+      if pv.far then ring = ring * math.max(1, big * 0.6) end
+      pass:torus(mat4(x, y + 0.03, z):rotate(-math.pi / 2, 1, 0, 0):scale(ring, ring, 0.03 * (pv.far and big or 1)), 48, 8)
+      if pv.far and big > 1 then pass:capsule(vec3(x, y, z), vec3(x, y + 2 * big, z), 0.012 * big) end
       pass:setColor(r, g, b, 0.18)
       pass:capsule(x, y + HALF, z, pm.RADIUS, pm.HEIGHT - 2 * pm.RADIUS, math.pi / 2, 1, 0, 0)
       pass:setColor(r, g, b, 0.5)
@@ -310,8 +413,13 @@ if CLIENT then
   hook.Add('PostDrawOpaque', 'blink', drawPreview)
 
   hook.Add('HUDPaint', 'blink', function(pass, wd, ht)
-    if cl.weapon ~= w.id or cl.dead then return end
     local pv = blink.preview
+    if pv and pv.far then
+      ui.text(pass, pv.ok and ('Let go: there, %d m    right click: cancel'):format(pv.dist) or "Can't go there: " .. tostring(pv.why), wd / 2, ht - 120, 16,
+        0.6, 1, 0.75, 0.9, 'center')
+      return
+    end
+    if cl.weapon ~= w.id or cl.dead then return end
     local attack, cancel = 'left click', 'right click'
     if vr.enabled then attack, cancel = 'the trigger', 'left trigger' end
     local text = 'Hold ' .. attack .. ' to aim the blink, release to teleport'

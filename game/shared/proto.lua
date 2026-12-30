@@ -3,7 +3,7 @@ local buf = require 'lib.buf'
 
 local proto = {}
 
-proto.VERSION = 12 -- 12: bunny hopping (both sides must move alike)
+proto.VERSION = 13 -- 12: bunny hopping (both sides must move alike). 13: dropped weapons, !tp
 proto.DEFAULT_PORT = 27016
 
 -- enet channels

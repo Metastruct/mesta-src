@@ -13,6 +13,10 @@ A short-range teleport weapon (slot 5), and the teleport whoosh for every telepo
   panel coming under the pointer while you hold attack cancels too (the client sends attack2 in the usercmd where the
   attack bit drops, so the server doesn't take it for a release).
 - 0.6 s cooldown (the arc is grey meanwhile).
+- Without the weapon, and at any distance: `!tp` or `!blink` (or the console command `tp`) go where you point. `+tp` shows it
+  first: `bind b +tp`, hold B to see where, let go to go there; attack2 cancels, and so does a menu, the chat or another window
+  taking the keys. Before a wall or under a ceiling you land on the ground below when that is within 2.5 m, else you are in
+  the air there (`blink.point`; the server decides, `blink.go`). The same cooldown and `CanBlink`.
 - VR players carry it behind their head (`addons/vr_holster`) and can pick it from the quick menu
   (`addons/vr_quickmenu`).
 
@@ -31,7 +35,7 @@ A short-range teleport weapon (slot 5), and the teleport whoosh for every telepo
   `SV.teleport`. The client never predicts the jump; its next snapshot has the new position and prediction replays
   the newer usercmds from there, so there is no rubber band (a jump of 2 m or more snaps instead of being smoothed).
 - Hooks (server): `CanBlink(p, x, y, z)` returns false to refuse, `BlinkFailed(p, why)`.
-- Client: `blink.preview` is `{ ok, x, y, z, why, n, cooling, dist }` while aiming.
+- Client: `blink.preview` is `{ ok, x, y, z, why, n, cooling, dist, far }` while aiming (`far`: `+tp`).
 
 ## Teleport effects (`teleport_fx.lua`)
 
