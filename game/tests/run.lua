@@ -1,5 +1,5 @@
 -- Headless self tests:  lovr game --test all|buf|json|assets|level|lake|move|physics|net|socket|opus|pen|propprotect|rtc|
---   gurl|reserve|playercolor|blink|blink_server|quickmenu|vrhand|bigmap|mapsend|metastruct
+--   gurl|reserve|playercolor|blink|blink_server|quickmenu|vrhand|bigmap|mapsend|metastruct|crash
 local tests = {}
 for name, fn in pairs(require 'tests.bigmap') do tests[name] = fn end
 
@@ -911,6 +911,29 @@ function tests.physics()
   print('physics ok')
 end
 
+-- what a crash report would say is going on (lib/crash.lua), around hooks within hooks, a returned value and an error.
+-- Real crashes: tools/test_crash.py
+function tests.crash()
+  local crash = require 'lib.crash'
+  local now, seen = crash.now, {}
+  local function look() seen[#seen + 1] = now[crash.EVENT] seen[#seen + 1] = now[crash.OWNER] end
+  now[crash.EVENT], now[crash.OWNER] = 0, 0
+  hook.Add('CrashOuter', 'a', function() look() hook.Run('CrashInner') look() end)
+  hook.Add('CrashOuter', 'b', function() look() return true end)
+  hook.Add('CrashInner', 'c', function() look() error('on purpose') end)
+  local onError = hook.onError
+  hook.onError = function() end
+  local result = hook.Run('CrashOuter')
+  hook.onError = onError
+  for _, h in ipairs({ { 'CrashOuter', 'a' }, { 'CrashOuter', 'b' }, { 'CrashInner', 'c' } }) do hook.Remove(h[1], h[2]) end
+  local want = {}
+  for _, name in ipairs({ 'CrashOuter', 'a', 'CrashInner', 'c', 'CrashOuter', 'a', 'CrashOuter', 'b' }) do want[#want + 1] = crash.label(name) end
+  assert(result == true and table.concat(seen, ' ') == table.concat(want, ' '), table.concat(seen, ' '))
+  assert(now[crash.EVENT] == 0 and now[crash.OWNER] == 0, 'not put back')
+  assert(not crash.active or want[1] > 0 and want[1] ~= want[2], 'no labels')
+  print(crash.active and 'crash ok' or 'crash ok (without the library: tools/build_crash.sh)')
+end
+
 return function(which)
   local ok, err = xpcall(function()
     if which == 'all' then
@@ -937,6 +960,7 @@ return function(which)
       tests.blink_server()
       tests.quickmenu()
       tests.vrhand()
+      tests.crash()
       tests.rtc()
     else
       assert(tests[which], 'no test ' .. which)()

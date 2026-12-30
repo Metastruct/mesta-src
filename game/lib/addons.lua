@@ -16,6 +16,7 @@
 local addons = { loaded = {}, files = {}, loadedPaths = {} }
 
 local fs = lovr.filesystem
+local crash = require 'lib.crash'
 
 local function luaFiles(dir)
   local out = {}
@@ -31,13 +32,18 @@ local function run(path, name)
   -- the save folder can hold a copy of a path the game archive also has (downloaded addon files);
   -- directory listings merge across archives, so the same path can show up twice
   if addons.loadedPaths[path] then return true end
+  crash.note('addon', path)
   local ok, chunk = pcall(fs.load, path)
   if not ok or not chunk then
     print(string.format('[addon %s] failed to load %s: %s', name, path, tostring(chunk)))
     return false
   end
+  local chunk0 = crash.now[crash.CHUNK]
+  crash.now[crash.CHUNK] = crash.label(path)
   local ok2, err = xpcall(chunk, debug.traceback)
+  crash.now[crash.CHUNK] = chunk0
   if not ok2 then
+    crash.luaError('addon ' .. name, err)
     print(string.format('[addon %s] error in %s: %s', name, path, tostring(err)))
     return false
   end

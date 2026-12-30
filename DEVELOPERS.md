@@ -33,7 +33,7 @@ This builds `engine\lovr\build-win\Release\mesta.exe` (LÖVR named mesta, with
 or use the `LOVR` environment variable when it is set.
 
 Linux client: `cmake -S engine/lovr -B build -G Ninja -D CMAKE_BUILD_TYPE=Release && cmake --build build` (needs curl's headers,
-`libcurl4-openssl-dev`), then `tools/run_client.sh` or `tools/run_client.sh --vr`, or the icons that `tools/make_shortcuts.sh` makes.
+`libcurl4-openssl-dev`), `tools/build_crash.sh` for crash reports, then `tools/run_client.sh` or `tools/run_client.sh --vr`, or the icons that `tools/make_shortcuts.sh` makes.
 VR uses Monado as Envision installs it. Switch the controllers on before Monado starts; it takes none later. After a crash of Monado
 the NVIDIA driver may keep the headset's display (`vkAcquireDrmDisplayEXT failed`): unplug its display cable for a moment.
 
@@ -327,6 +327,26 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
   `+debugport 0` turns it off, and deleting the addon folder removes it.
 - Machine-specific notes for agents (local LLM, MCP targets, server access) can go in `agents_local.md` in the repo
   root; it is gitignored, so each developer keeps their own.
+
+## Crash reports (Linux)
+
+When the client or the server gets a fatal signal (SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT), it writes
+`crashes/crash-<date>-<time>-<pid>.txt` in its save folder (`~/.local/share/LOVR/mesta` or `mesta-server`; the newest is also
+`latest.txt`, the last 20 stay) and then crashes as usual: same exit status, same core dump. The next start says in the
+log where the report is. In it: the native stack, the Lua stack with files, lines and locals (also within compiled traces and
+in `lovr.thread` threads), the hook, addon file and net message that ran, the last 64 breadcrumbs, registers and modules.
+
+- `tools/build_crash.sh` builds `mesta_crash.so` next to the engine (`tools/build_server_linux.sh` does it too). Without the
+  file the game runs the same, without reports. It reads LuaJIT's internals: run it again after LuaJIT was built anew.
+- `crash_report` in the console, or `kill -USR2 <pid>`, writes a `report-...txt` and the game goes on (one a second, 20 a run).
+- Code: `game/lib/crash.lua` (`crash.note(kind, text)` adds a breadcrumb), `tools/crash/`.
+- Reports must hold no passwords, tokens or chat: strings in Lua variables show only their length, unless they are written
+  like that in a source file, and Lua errors only their place. Keep such text out of breadcrumbs. A core dump holds everything.
+- The engine's binaries are stripped, so their frames are `lovr+0x4009a`: for names, `addr2line` on a build of the same commit
+  with `RelWithDebInfo`, or `coredumpctl debug <pid>`.
+- Tests: `tools/build_crash.sh --test` (the C part alone) and `python3 -I tools/test_crash.py` (crashes a headless server and a
+  desktop client in every way; `LOVR` names the engine). `--crash-test` on the game's command line adds the console command
+  `crash_test null|loop|call|abort|overflow|thread|hook|error [seconds]`.
 
 ## Deployment (public test server)
 

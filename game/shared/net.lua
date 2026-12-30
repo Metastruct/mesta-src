@@ -15,6 +15,7 @@
 -- Debugging: net_debug 1 logs every message sent and received (shared/netdebug.lua: quiet period, filter)
 local buf = require 'lib.buf'
 local netdebug = require 'shared.netdebug' -- net_debug convar: log messages
+local crash = require 'lib.crash'
 
 local net = {}
 _G.net = net
@@ -38,6 +39,7 @@ local writer = buf.writer(1024)
 local started, startedName, startedUnreliable
 local reader, readStart
 local lastError = {}
+local lastNoted -- the message in the newest breadcrumb: cursors and strokes come many times in a row
 
 local function now() return lovr and lovr.timer and lovr.timer.getTime() or os.clock() end
 
@@ -132,7 +134,14 @@ function net.Incoming(data, ply)
   end
   local prevReader = reader
   reader = r
+  if name ~= lastNoted then
+    lastNoted = name
+    crash.note('net', name)
+  end
+  local call0 = crash.now[crash.CALL]
+  crash.now[crash.CALL] = crash.label(name)
   local ok, err = xpcall(func, debug.traceback, len, ply)
+  crash.now[crash.CALL] = call0
   local left = r:remaining()
   reader = prevReader
   local safe = net.SafeReceivers[key]
