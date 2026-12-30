@@ -806,7 +806,7 @@ function view.draw(pass, dt)
   -- the camera this frame (world UI panels go in front of it); plain numbers, temp vectors don't last the frame
   local qx, qy, qz, qw = q:unpack()
   view.cam = { cx, cy, cz, qx = qx, qy = qy, qz = qz, qw = qw, yaw = camYaw, vfov = vfov, aspect = w / h }
-  lovr.audio.setPose(cx, cy, cz, q)
+  if lovr.audio then lovr.audio.setPose(cx, cy, cz, q) end
 
   -- underwater? (the lake): the screen gets a blue tint while the camera is below the surface,
   -- denser the deeper it is (the tint is drawn after the opaque world, see below)
