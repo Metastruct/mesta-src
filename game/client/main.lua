@@ -105,7 +105,6 @@ function lovr.load(args)
   if connectTo then cl.connect(connectTo)
   elseif autoconnect:bool() then cl.connect(defaultServer.value) end
 
-  input.capture(true)
   hook.Run('Initialize')
 end
 
@@ -123,7 +122,10 @@ function lovr.errhand(message)
 end
 
 function lovr.focus(focused)
-  if not focused then input.capture(false) end
+  if not focused then
+    input.capture(false)
+    input.clicked = false
+  end
 end
 
 local function uiOpen() return console.open or hud.chatOpen or menus.settings.open end
@@ -160,6 +162,7 @@ function lovr.textinput(text)
 end
 
 function lovr.mousepressed(x, y, button)
+  input.clicked = true
   if uiOpen() then return end
   if not input.captured then input.capture(true) return end
   input.press(input.mouseKey(button))
