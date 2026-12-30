@@ -82,7 +82,11 @@ vec4 lovrmain() {
   return vec4(mix(soft(seen), fogColor.rgb, fog), mix(a, 0.95, graze * 0.5));
 #else
   vec2 p = facing.y > 0.6 ? spot.xz : facing.x > facing.z ? spot.zy : spot.xy;
-  vec2 w = fwidth(p);
+  vec2 w = fwidth(p); // before the lift: at its edge the pattern jumps
+  // the lifts are rooms that are all alike, and a ride changes one for another: in the one near the camera the pattern
+  // counts from its middle, so nothing moves on the walls when we get somewhere else (client/bigmap.lua)
+  if (all(lessThan(abs(spot - liftAt.xyz), liftHalf.xyz)))
+    p -= facing.y > 0.6 ? liftAt.xz : facing.x > facing.z ? liftAt.zy : liftAt.xy;
   int k = int(kind + 0.5) >> 4;
   if (k >= 8) return vec4(mix(soft(c * 1.2), fogColor.rgb, fog), 1.0); // a lamp's glass, a screen
   c *= max(pattern(k, p, max(w.x, w.y)), 0.0);

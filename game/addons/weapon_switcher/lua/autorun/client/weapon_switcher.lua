@@ -28,7 +28,7 @@ local function slotCmd(n)
       -- cycle within the slot and switch immediately
       local cur = weapons.byId[cl.weapon]
       local idx = 1
-      if cur and cur.slot == n then idx = cur.pos % #list + 1 end
+      if cur and cur.slot == n then idx = weapons.indexOf(cur) % #list + 1 end
       selectWeapon(list[idx].id)
       return
     end
@@ -36,32 +36,19 @@ local function slotCmd(n)
       openSelector(n, s.index % #list + 1)
     else
       local cur = weapons.byId[cl.weapon]
-      local idx = (cur and cur.slot == n) and (cur.pos % #list + 1) or 1
+      local idx = (cur and cur.slot == n) and (weapons.indexOf(cur) % #list + 1) or 1
       openSelector(n, idx)
     end
   end
 end
 for i = 1, weapons.SLOT_COUNT do con.cmd('slot' .. i, slotCmd(i), 'Select weapon slot ' .. i) end
 
-local function ordered()
-  local out = {}
-  for slot = 1, weapons.SLOT_COUNT do
-    for _, w in ipairs(weapons.slots[slot] or {}) do out[#out + 1] = w end
-  end
-  return out
-end
-
 local function cycle(dir)
   if hud.camera and input.down('+attack2') then return end
-  local list = ordered()
   local s = hud.selector
-  local current = s.open and weapons.slots[s.slot][s.index] or weapons.byId[cl.weapon]
-  local idx = 1
-  for i, w in ipairs(list) do if w == current then idx = i end end
-  idx = (idx - 1 + dir) % #list + 1
-  local w = list[idx]
+  local w = weapons.step(s.open and weapons.slots[s.slot][s.index] or weapons.byId[cl.weapon], dir)
   if fastswitch:bool() then selectWeapon(w.id) return end
-  openSelector(w.slot, w.pos)
+  openSelector(w.slot, weapons.indexOf(w))
 end
 con.cmd('invnext', function() cycle(1) end, 'Next weapon')
 con.cmd('invprev', function() cycle(-1) end, 'Previous weapon')

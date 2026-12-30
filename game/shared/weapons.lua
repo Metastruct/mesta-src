@@ -63,7 +63,26 @@ local function rebuildSlots()
     weapons.slots[w.slot] = weapons.slots[w.slot] or {}
     table.insert(weapons.slots[w.slot], w)
   end
-  for _, s in pairs(weapons.slots) do table.sort(s, function(a, b) return a.pos < b.pos end) end
+  -- pos only says who comes first: two weapons may have the same one, or leave numbers out
+  for _, s in pairs(weapons.slots) do table.sort(s, function(a, b) return a.pos < b.pos or a.pos == b.pos and a.id < b.id end) end
+end
+
+-- where a weapon is in its slot's list (weapons.slots), 0 when it is none of them
+function weapons.indexOf(w)
+  for i, o in ipairs(w and weapons.slots[w.slot] or {}) do if o == w then return i end end
+  return 0
+end
+
+-- the weapon after this one (dir 1) or before it (-1), through all slots and round again
+function weapons.step(w, dir)
+  local all, at = {}, 1
+  for slot = 1, weapons.SLOT_COUNT do
+    for _, o in ipairs(weapons.slots[slot] or {}) do
+      all[#all + 1] = o
+      if o == w then at = #all end
+    end
+  end
+  return all[(at - 1 + dir) % #all + 1]
 end
 
 function weapons.Register(def)

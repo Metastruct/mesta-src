@@ -26,7 +26,7 @@ local floor, max, min, abs, sqrt = math.floor, math.max, math.min, math.abs, mat
 local function makeShaders()
   if shaders then return end
   local lit = lovr.filesystem.read('shaders/lit.glsl')
-  lit = lit:sub(1, lit:find('vec4 lovrmain', 1, true) - 1):gsub('vec4 clipPlane;', 'vec4 mapParams; vec4 clipPlane;', 1)
+  lit = lit:sub(1, lit:find('vec4 lovrmain', 1, true) - 1):gsub('vec4 clipPlane;', 'vec4 mapParams; vec4 liftAt; vec4 liftHalf; vec4 clipPlane;', 1)
   local vert, frag = lovr.filesystem.read('shaders/map_vert.glsl'), lit .. lovr.filesystem.read('shaders/map.glsl')
   local function make(define) return lovr.graphics.newShader(define .. vert, define .. frag, { label = 'map' }) end
   shaders = { face = make('#define SHEET\n'), corner = make(''), glass = make('#define GLASS\n') }
@@ -366,12 +366,27 @@ function bigmap.seen(pieces)
   return false
 end
 
+-- the lift nearest to the camera (also for a mirror: it shows the same walls)
+local function nearLift()
+  local best, far
+  if not cur.x then return end
+  for _, l in ipairs(cur.big.lifts) do
+    local d = (l.x - cur.x) ^ 2 + (l.y - cur.y) ^ 2 + (l.z - cur.z) ^ 2
+    if not best or d < far then best, far = l, d end
+  end
+  return best
+end
+
 local function begin(pass, kind, setLighting, mirrored)
   pass:setShader(shaders[kind])
   setLighting()
   local p = cur.params
   p[1], p[2], p[3], p[4] = cur.brightest * LAMP_BRIGHT, SKY, SUN, kind == 'water' and 1 or 0
   pass:send('mapParams', p)
+  local l = nearLift()
+  pass:send('liftAt', l and l.x or 0, l and l.y or 0, l and l.z or 0, 0)
+  local s = l and l.size
+  pass:send('liftHalf', s and s[1] / 2 + 0.06 or -1, s and s[2] / 2 + 0.06 or -1, s and s[3] / 2 + 0.06 or -1, 0) -- its walls lie on the edge
   if kind == 'face' then pass:send('lightSheet', cur.sheet) end
   pass:setWinding(mirrored and 'counterclockwise' or 'clockwise') -- the file's triangles go the other way round
 end

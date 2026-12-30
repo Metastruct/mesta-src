@@ -63,8 +63,8 @@ hybrid** only if in-world web or video, an editor, or a much larger avatar and U
   | `game/tests` | 840 |
 
   On top of that there are about 250 lines of GLSL in `game/shaders`, and 6 Lua files build shaders inline.
-- **Addons**: acts, aowl, base_weapons, blink, bonfire, bots, chat_bubbles, doors, fireflies, flashlight, ignite,
-  imgui, localchat, mcp_bridge, mediaplayer, minimap, mirror, park_ambience, pen, photos, physgun, plane,
+- **Addons**: acts, aowl, base_weapons, blink, bonfire, bots, bunnyhop, chat_bubbles, doors, fireflies, flashlight, ignite,
+  imgui, localchat, mcp_bridge, mediaplayer, minimap, mirror, notes, park_ambience, pen, photos, physgun, plane,
   player_use, pm, presence, propowner, propprotect, props_hurt, quake_weapons, radio, reserve, sit, snowball,
   textscreen, toastacuga, toolgun, tts, vehicles, video, vortex, vr_holster, vr_quickmenu, vrgestures, vrtrackers,
   weapon_knife, weapon_medkit, weapon_switcher, weather, world_text.

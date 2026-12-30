@@ -17,7 +17,8 @@ local function heal(victim, amount)
 end
 
 weapons.Register({
-  name = 'weapon_medkit', print = 'Medkit', slot = 3, pos = 1, holdtype = 'pistol',
+  name = 'weapon_medkit', print = 'Medkit', slot = 6, pos = 3, -- as in Garry's Mod: between the camera and the tool gun
+  holdtype = 'pistol',
 
   OnCmd = function(p, cmd, dt, pressed, sv)
     if bit.band(pressed, proto.IN_ATTACK) == 0 then return end

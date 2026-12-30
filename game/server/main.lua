@@ -765,7 +765,7 @@ local function runCmd(p, cmd, dt)
   end
 
   local fx, fy, fz = s.x, s.y, s.z
-  local touched = pm.move(sv.world, s, cmd, dt)
+  local touched = pm.move(sv.world, s, cmd, dt, nil, p)
   if s.warped then -- one of the map's own teleports
     if p.held then grab.stop(p) end
     hook.Run('PlayerTeleported', p, s.x, s.y, s.z, fx, fy, fz)
@@ -776,7 +776,7 @@ local function runCmd(p, cmd, dt)
     local c = t[1]
     -- only what we walk into, not the prop we stand on (that kept nudging it under our feet)
     if c:getTag() == 'prop' and math.abs(t[3]) < 0.7 then
-      local speed = math.sqrt(s.vx * s.vx + s.vz * s.vz) + 1
+      local speed = math.min(math.sqrt(s.vx * s.vx + s.vz * s.vz), pm.params.maxspeed) + 1 -- a bunny hop is no cannonball
       c:applyLinearImpulse(-t[2] * speed * 4, 0.5, -t[4] * speed * 4)
     end
   end

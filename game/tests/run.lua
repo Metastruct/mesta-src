@@ -354,6 +354,121 @@ function tests.playercolor()
   print('playercolor ok')
 end
 
+-- the weapon list: the mouse wheel gets to every weapon, both ways, also when two want the same place in a slot
+function tests.weapons()
+  local weapons = require 'shared.weapons'
+  local mk, cam, tool = weapons.byName.weapon_medkit, weapons.byName.camera, weapons.byName.toolgun
+  if mk and tool then assert(mk.slot == 6 and weapons.indexOf(cam) < weapons.indexOf(mk) and weapons.indexOf(mk) < weapons.indexOf(tool), 'the medkit is where it is in GMod') end
+  local a = weapons.byName.shotgun or cam
+  local pos = a.pos
+  local twin = weapons.Register({ name = 'test_twin', slot = a.slot, pos = pos })
+  for _, dir in ipairs({ 1, -1 }) do
+    local w, seen, n = weapons.byId[1], {}, 0
+    repeat
+      assert(weapons.slots[w.slot][weapons.indexOf(w)] == w)
+      seen[w], n, w = true, n + 1, weapons.step(w, dir)
+    until seen[w] or n > 300
+    assert(n == #weapons.list and w == weapons.byId[1], 'stuck after ' .. n .. ' of ' .. #weapons.list)
+  end
+  -- take it away again
+  weapons.list[twin.id], weapons.byId[twin.id], weapons.byName.test_twin = nil, nil, nil
+  table.remove(weapons.slots[a.slot], weapons.indexOf(twin))
+  print('weapons ok (' .. #weapons.list .. ')')
+end
+
+-- addons/notes: what counts as a note, and the line in the file
+function tests.notes()
+  if not notes then print('notes skipped (addon not loaded)') return end
+  for t, want in pairs({ ['!note'] = 'only', ['!note the door'] = 'only', ['/ai x'] = 'only', [' !AI look'] = 'only', ['!note: x'] = 'only',
+    ['this flickers !note'] = 'also', ['a\n!ai b'] = 'also', ['see !Note, here'] = 'also',
+    [''] = 'no', note = 'no', ['!notes'] = 'no', ['!aim'] = 'no', ['a!note'] = 'no', ['ai !air'] = 'no', ['!noted x'] = 'no' }) do
+    assert((notes.wanted(t) or 'no') == want, t .. ': ' .. tostring(notes.wanted(t) or nil))
+  end
+  local world = lovr.physics.newWorld({ tags = { 'world', 'prop', 'player', 'held', 'ghost' } })
+  local ground = world:newBoxCollider(0, -0.5, 0, 100, 1, 100)
+  ground:setKinematic(true)
+  ground:setTag('world')
+  local t = notes.trace(world, 0, 1.6, 0, 0, -math.rad(89))
+  assert(t.hit and t.what == 'world' and math.abs(t.pos[2]) < 0.01 and math.abs(t.dist - 1.6) < 0.01)
+  assert(notes.trace(world, 0, 1.6, 0, 0, 1).hit == false)
+  assert(notes.utf8('a\195\164\226\130\172\240\159\145\187b') == 'a\195\164\226\130\172\240\159\145\187b' and notes.utf8('x\226\130') == 'x??' and notes.utf8('\255y') == '?y')
+  local file = 'notes_test.jsonl'
+  lovr.filesystem.remove(file)
+  for i = 1, 2 do
+    assert(notes.write(file, { side = 'test', text = '!note "' .. i .. '"\nx', trace = t,
+      state = notes.state({ x = 1, y = 2, z = 3, vx = 0, vy = 0, vz = 0, onground = true }, 0.5, -0.1) }))
+  end
+  local n = 0
+  for line in lovr.filesystem.read(file):gmatch('[^\n]+') do
+    n = n + 1
+    local d = require('lib.json').decode(line)
+    assert(d.text == '!note "' .. n .. '"\nx' and d.state.pos[3] == 3 and d.state.onground == true and d.time and d.game == 'lovr')
+  end
+  assert(n == 2, n)
+  lovr.filesystem.remove(file)
+  world:destroy()
+  print('notes ok')
+end
+
+-- addons/bunnyhop: what a jump does to the speed (the Move hook of shared/pmove.lua)
+function tests.bunnyhop()
+  if not bhop then print('bunnyhop skipped (addon not loaded)') return end
+  local pm = require 'shared.pmove'
+  local proto = require 'shared.proto'
+  local world = lovr.physics.newWorld({ tags = { 'world', 'prop', 'player' } })
+  local ground = world:newBoxCollider(0, -0.5, 0, 4000, 1, 4000)
+  ground:setKinematic(true)
+  ground:setTag('world')
+  local wall = world:newBoxCollider(0, 10, -1000, 4000, 20, 1)
+  wall:setKinematic(true)
+  wall:setTag('world')
+  local dt = 1 / 66
+  local who = { bhop = { enabled = true, walls = false } }
+  local function new(z, v) return { x = 0, y = 0.01, z = z or 0, vx = 0, vy = 0, vz = -(v or 7.5), onground = true, jumpheld = false } end
+  local function speed(s) return math.sqrt(s.vx ^ 2 + s.vz ^ 2) end
+  local function hop(s, w, cmd) pm.move(world, s, cmd or { buttons = proto.IN_JUMP, yaw = 0, pitch = 0, forward = 0, side = 0 }, dt, nil, w) end
+  local function near(a, b, slack, what) assert(math.abs(a - b) <= slack, string.format('%s: %.3f, not %.3f', what, a, b)) end
+
+  local s = new() hop(s, who)
+  near(speed(s), 11.25, 0.01, 'one hop') assert(not s.onground and s.jumpheld and s.vy > 5)
+  s = new() hop(s, nil) near(speed(s), 7.5, 0.01, 'nobody asked for it')
+  s = new() hop(s, { bhop = { enabled = false } }) near(speed(s), 7.5, 0.01, 'bunny_hop_enabled 0')
+  s = new() hop(s, { bot = true, bhop = { enabled = true } }) near(speed(s), 7.5, 0.01, 'a bot')
+  s = new() s.jumpheld = true hop(s, who) assert(s.onground and speed(s) < 7.5, 'a held key is no new jump')
+
+  -- hopping on: let go in the air, press on landing, as autojump does
+  s = new(900)
+  local hops, seen = 0, {}
+  for _ = 1, 66 * 12 do
+    local on = s.onground
+    hop(s, who, { buttons = on and proto.IN_JUMP or 0, yaw = 0, pitch = 0, forward = 0, side = 0 })
+    if on and not s.onground then hops = hops + 1 seen[hops] = string.format('%.1f', speed(s)) end
+    if s.z < 0 then s.z = 900 end
+  end
+  print('hops: ' .. table.concat(seen, ' '))
+  assert(hops > 10) near(speed(s), 190, 0.5, 'as fast as it gets')
+
+  -- looking straight down: up it goes, and the sparks are told
+  s = new() hop(s, who, { buttons = proto.IN_JUMP, yaw = 0, pitch = -math.rad(89), forward = 0, side = 0 })
+  assert(s.hop) near(speed(s), 11.25 / 2, 0.02, 'half as fast ahead') near(s.vy, 11.25 * 0.3 + 5.6 - 16 * dt, 0.05, 'and up')
+  s = new() hop(s, who, { buttons = proto.IN_JUMP, yaw = 0, pitch = -math.rad(50), forward = 0, side = 0 })
+  assert(not s.hop, '50 degrees is not down')
+  s = new() s.vy = -5.6 hop(s, who, { buttons = proto.IN_JUMP, yaw = 0, pitch = -math.rad(89), forward = 0, side = 0 })
+  near(s.vy, 11.25 * 0.3 + 5.6 - 16 * dt, 0.05, 'the speed of the fall is over')
+  -- a wall ahead
+  local down = { buttons = proto.IN_JUMP, yaw = 0, pitch = -math.rad(80), forward = 0, side = 0 }
+  s = new(-998.5) s.vx = 1 hop(s, who, down) assert(s.vz < 0, 'no bouncing unless asked')
+  who.bhop.walls = true
+  s = new(-998.5) s.vx = 1 hop(s, who, down) assert(s.vz > 5 and s.vx > 0, 'bounced back')
+  -- falls end as before
+  s = new() s.y, s.vy, s.onground = 500, -200, false hop(s, who) assert(s.vy >= -30)
+  bhop.factorVar:set('1')
+  s = new(0, 100) hop(s, who) near(speed(s), 29.5, 0.6, 'sv_superjump 1: the old limit')
+  bhop.factorVar:set('1.5')
+  world:destroy()
+  print('bunnyhop ok')
+end
+
 -- the 3D pen's colour codec and hold poses (addons/pen, loaded in the test realm too)
 function tests.pen()
   local pen = _G.pen
@@ -992,6 +1107,9 @@ return function(which)
       tests.metastruct()
       tests.metascreens()
       tests.move()
+      tests.weapons()
+      tests.bunnyhop()
+      tests.notes()
       tests.physics()
       tests.opus()
       tests.net()

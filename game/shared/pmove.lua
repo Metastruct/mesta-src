@@ -4,6 +4,7 @@
 -- state: { x, y, z (feet), vx, vy, vz, onground, jumpheld, ducked }
 -- cmd:   { buttons, yaw, forward, side }
 local proto = require 'shared.proto'
+local hook = require 'lib.hook'
 
 local pm = {}
 
@@ -83,6 +84,7 @@ pm.params = {
   stopspeed = 2.5,
   jumpspeed = 5.6,
   maxspeed = 30,
+  hopspeed = nil,    -- set by addons/bunnyhop: how fast anything but a fall may be instead of maxspeed
 }
 
 function pm.height(s) return s and s.ducked and pm.DUCK_HEIGHT or pm.HEIGHT end
@@ -348,6 +350,7 @@ local function ladderAt(s)
     end
   end
 end
+pm.ladderAt = ladderAt
 
 -- on a ladder: forward climbs, or goes down when looking down; jumping lets go. False: walk as usual
 local function climb(world, s, cmd, wx, wz, dt, p, touched)
@@ -381,7 +384,8 @@ local function passGates(s)
   end
 end
 
-function pm.move(world, s, cmd, dt, p)
+-- who: the player on the server, nil on the client (there it is always the local player)
+function pm.move(world, s, cmd, dt, p, who)
   p = p or pm.params
   local touched = {}
   s.warped = nil
@@ -442,6 +446,10 @@ function pm.move(world, s, cmd, dt, p)
     s.onground = false
     s.vy = math.max(s.vy, 1)
   end
+
+  -- GMod's Move: addons may change the state before the jump and the friction. The client runs it again for every
+  -- unconfirmed command, so change nothing but the state here; the Tick and PlayerPostMove hooks see each move once
+  hook.Run('Move', who, s, cmd, world)
 
   if s.onground then
     if jump and not s.jumpheld then
@@ -514,10 +522,12 @@ function pm.move(world, s, cmd, dt, p)
 
   -- clamp
   local sp = math.sqrt(s.vx * s.vx + s.vy * s.vy + s.vz * s.vz)
-  if sp > p.maxspeed then
-    local k = p.maxspeed / sp
+  local most = p.hopspeed and math.max(p.hopspeed, p.maxspeed) or p.maxspeed
+  if sp > most then
+    local k = most / sp
     s.vx, s.vy, s.vz = s.vx * k, s.vy * k, s.vz * k
   end
+  if s.vy < -p.maxspeed then s.vy = -p.maxspeed end -- falls end at the same speed as ever
 
   if #pm.gates > 0 then passGates(s) end
   categorize(world, s)

@@ -213,6 +213,9 @@ GMod-style libraries:
   `PlayerTeleported(p, x, y, z, fromx, fromy, fromz)` (after `SV.teleport`), `CanBlink(p, x, y, z)` (return false to
   refuse a blink) and `BlinkFailed(p, why)` (addons/blink) (server);
   `DrawProp(pass, prop, x, y, z, q)` draws props whose `customDraw` is set, `DrawShadowCasters(pass)`,
+  `Move(who, state, cmd, world)` (server and client, in the middle of `pm.move`: change the state's `vx, vy, vz`; `who`
+  is the player on the server and nil on the client, which runs it again for unconfirmed commands; `addons/bunnyhop`),
+  `CanAutojump()` (return false: the jump key means something else now) (client),
   `CreateMove(cmd)` (the usercmd just built from input, before it is predicted and sent: change `cmd.buttons`),
   `PreDrawWeapon(playerId, viewmodel)` and `PreDrawLaser(device)` (return true to not draw that player's weapon, or your
   VR hand's laser; the pen hides them while it is held),
