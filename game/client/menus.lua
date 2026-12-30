@@ -324,7 +324,7 @@ local function drawKeyboard(pass, w, h)
   -- the line being typed (its end, when it doesn't fit)
   ui.rect(pass, 20, 16, w - 40, 56, 0, 0, 0, 0.6)
   local target = menus.typeTarget
-  local text = target and target.text() or hud.chatText
+  local text = target and target.text():sub(-200) or hud.chatText
   while text ~= '' and ui.textWidth(text, 30) > w - 80 do text = text:sub(2) end
   while text ~= '' and bit.band(text:byte(1), 0xC0) == 0x80 do text = text:sub(2) end
   local caret = math.floor(lovr.timer.getTime() * 2) % 2 == 0 and '_' or ''

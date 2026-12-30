@@ -128,7 +128,7 @@ function Browser:open(o)
   g.size = ffi.sizeof(g)
   g.width, g.height, g.fps, g.url = o.width, o.height, o.fps or 0, o.url
   g.background = o.background or 0
-  g.flags = (o.rgba and 1 or 0) + (o.transparent and 2 or 0) + (o.audio and 4 or 0) + (o.file_urls and 8 or 0)
+  g.flags = (o.rgba and 1 or 0) + (o.transparent and 2 or 0) + (o.audio and 4 or 0) + (o.file_urls and 8 or 0) + (o.console and 16 or 0)
   local id = self.lib.cefoff_open(self.c, g)
   if id == 0 then return nil, ffi.string(self.lib.cefoff_error()) end
   local p = setmetatable({ id = id, browser = self, info = ffi.new('cefoff_frame_info') }, Page)
@@ -137,13 +137,16 @@ function Browser:open(o)
 end
 
 -- calls fn(event, page) for everything that happened; page is nil for 'ready' and 'host_gone'
+-- At most 200 events or 1 MB a call: a page can send as many as it likes, and must not hold a frame up. The rest comes next time.
 function Browser:poll(fn)
-  local e = self.event
-  while self.c and self.lib.cefoff_poll(self.c, e) == 1 do
+  local e, count, bytes = self.event, 0, 0
+  while count < 200 and bytes < 1048576 and self.c and self.lib.cefoff_poll(self.c, e) == 1 do
     local p, kind = self.pages[e.page], EVENTS[e.type]
     if kind == 'closed' then self.pages[e.page] = nil if p then p.closed = true end end
     if kind == 'host_gone' then for _, q in pairs(self.pages) do q.closed = true end self.pages = {} end
-    if fn then fn({ type = kind, a = e.a, b = e.b, text = ffi.string(e.text) }, p) end
+    local text = ffi.string(e.text)
+    count, bytes = count + 1, bytes + #text
+    if fn then fn({ type = kind, a = e.a, b = e.b, text = text }, p) end
   end
 end
 function Browser:pid() return self.c and self.lib.cefoff_host_pid(self.c) or 0 end

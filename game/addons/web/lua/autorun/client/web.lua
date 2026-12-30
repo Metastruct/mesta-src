@@ -48,6 +48,7 @@ local homeVar = var('cl_web_home', 'https://duckduckgo.com/', 'The page `web` op
 -- the browser process
 ---------------------------------------------------------------------------
 local cefoff, browser, missing
+local quitting = false -- asked to end, and not gone yet
 local idleSince
 
 local function exists(path)
@@ -79,11 +80,13 @@ function web.available()
 end
 
 local function start()
+  if browser and quitting then browser:stop() browser = nil end
   if browser then return browser end
   local ok, why = web.available()
   if not ok then return nil, why end
   local dir = libraryDir()
   browser, why = cefoff.start { lib = dir .. '/libcefoff.so', cef_dir = dir .. '/cef' }
+  quitting = false
   return browser, why
 end
 
@@ -94,6 +97,7 @@ local typing -- { panel, bar = true for the address }
 
 local function stopTyping()
   if not typing then return end
+  typing.panel.address = nil
   typing = nil
   menus.typeTarget = nil
   worldui.close(menus.keyboard)
@@ -119,8 +123,8 @@ end
 
 local function startTyping(p, bar)
   if typing and typing.panel == p and typing.bar == bar then return end
-  if typing and typing.bar then typing.panel.address = nil end
   stopTyping()
+  worldui.close(menus.keyboard) -- open for the chat, maybe: its goodbye must not end what starts here
   typing = { panel = p, bar = bar }
   if bar then p.address = '' end
   input.releaseAll()
@@ -133,7 +137,6 @@ local function startTyping(p, bar)
     sendLabel = bar and 'Go' or 'Enter',
     closed = function() if typing and typing.panel == p then typing = nil p.address = nil end menus.typeTarget = nil end,
   }
-  worldui.close(menus.keyboard)
   worldui.open(menus.keyboard)
   -- below the page's middle, tilted, within reach of the laser and not in front of what you type into
   local c = view.cam
@@ -160,7 +163,7 @@ local held = {} -- key -> the page that got its press
 local function onKey(key, _, isrepeat)
   if not keysAreOurs() or key == 'f1' or key == 'f12' then return false end
   local p = typing.panel
-  if key == 'escape' then p.address = nil stopTyping() return true end
+  if key == 'escape' then stopTyping() return true end
   if typing.bar then
     if key == 'backspace' then p.address = trimLast(p.address or '')
     elseif key == 'enter' or key == 'kpenter' then goAddress(p)
@@ -327,6 +330,7 @@ function web.navigate(p, url)
   else p.page:load(url) end
 end
 
+local dragging -- the panel whose page has the button down
 local nextId = 0
 function web.open(url)
   if #web.panels >= MAX_PANELS then return nil, 'there are ' .. MAX_PANELS .. ' web pages already' end
@@ -363,6 +367,10 @@ function web.close(p)
   if p.closed then return end
   p.closed = true
   if typing and typing.panel == p then stopTyping() end
+  if dragging == p then
+    dragging = nil
+    cl.attackBlockers.web, cl.useBlockers.web = nil, nil
+  end
   p.page:close()
   if p.source then p.source:stop() end
   for _, s in ipairs({ p.screen, p.bar }) do
@@ -390,7 +398,7 @@ local function onEvent(e, page)
   end
   local p = page and page.panel
   if not p or p.closed or p.page ~= page then return end
-  if e.type == 'title' then p.title = e.text
+  if e.type == 'title' then p.title = e.text:sub(1, 200)
   elseif e.type == 'url' then p.url = e.text
   elseif e.type == 'loading' then
     p.loading = e.a == 1
@@ -458,7 +466,7 @@ local function sound(p)
 end
 
 -- the pointer on a page: moves, clicks, drags
-local dragging, wasDown, lastClick = nil, false, { t = 0, x = 0, y = 0, count = 0 }
+local wasDown, lastClick = false, { t = 0, x = 0, y = 0, count = 0 }
 local function pointer(now)
   local down = input.down('+attack') or input.down('+use')
   local pressed, released = down and not wasDown, not down and wasDown
@@ -486,9 +494,8 @@ local function pointer(now)
       local again = c.panel == over and now - c.t < 0.4 and math.abs(c.x - over.px) + math.abs(c.y - over.py) < 12
       c.panel, c.t, c.x, c.y, c.count = over, now, over.px, over.py, again and c.count % 3 + 1 or 1
       over.page:mouse_button(over.px, over.py, 0, true, c.count)
-      if typing and typing.bar then typing.panel.address = nil stopTyping() end
+      if typing and typing.bar then stopTyping() end
     elseif not (s and s.webPanel) and s ~= menus.keyboard then
-      if typing then typing.panel.address = nil end
       stopTyping()
     end
   elseif released and dragging then
@@ -523,7 +530,7 @@ hook.Add('Think', 'web', function()
   local now = lovr.timer.getTime()
   if not web.panels[1] then
     idleSince = idleSince or now
-    if now - idleSince > IDLE_QUIT then browser:quit() end -- host_gone follows
+    if now - idleSince > IDLE_QUIT and not quitting then quitting = true browser:quit() end -- host_gone follows
     return
   end
   idleSince = nil
