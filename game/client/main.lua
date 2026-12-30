@@ -33,6 +33,7 @@ local fpsMax = con.var({ name = 'fps_max', default = 300, flags = { archive = tr
 con.luaenv = setmetatable({ cl = cl, con = con, view = view, hud = hud }, { __index = _G })
 require 'client.admin'
 require 'client.notify'
+require 'client.lifts'
 
 local CONFIG = 'config.cfg'
 
@@ -311,13 +312,21 @@ function lovr.draw(pass)
     view.draw(pass, dt)
     -- no connection: say so in front of the head, there is no HUD in the headset
     if cl.state ~= 'connected' and view.cam then
-      local msg = cl.state == 'connecting' and ('Connecting to ' .. tostring(cl.address) .. '...')
-        or cl.retryAt and ('No connection to ' .. tostring(cl.address) .. ', trying again soon') or 'Not connected'
+      local msg = cl.state == 'connecting' and (cl.progress or 'Connecting to ' .. tostring(cl.address) .. '...')
+        or cl.problem or cl.retryAt and ('No connection to ' .. tostring(cl.address) .. ', trying again soon') or 'Not connected'
       local c = view.cam
       local q = quat.pack(c.qx, c.qy, c.qz, c.qw)
       local p = vec3(c[1], c[2], c[3]) + q * vec3(0, 0, -2)
       pass:setShader()
-      worldtext.draw(pass, msg, p.x, p.y, p.z, 0.09, c.yaw)
+      local line, y = '', p.y -- lines of up to 45 letters
+      for word in (msg .. ' '):gmatch('(.-) ') do
+        if line ~= '' and #line + #word > 44 then
+          worldtext.draw(pass, line, p.x, y, p.z, 0.09, c.yaw)
+          line, y = '', y - 0.12
+        end
+        line = line == '' and word or line .. ' ' .. word
+      end
+      worldtext.draw(pass, line, p.x, y, p.z, 0.09, c.yaw)
     end
     return
   end

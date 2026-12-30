@@ -87,6 +87,51 @@ Filter them with `log_level debug|info|warn|error`, `log_channels name1,name2` a
 - Hitscan shots are lag compensated: the server rewinds player capsules to the shooter's view tick.
 - Voice: 16 kHz mono, 20 ms frames, mu-law, relayed over an unreliable channel and played back spatially.
 
+## Maps
+
+Built-in maps are tables in `shared/level.lua` (`dunes`, `map2`); `sv_mapname` chooses one when the server starts.
+
+### Maps from a file
+
+When `sv_mapname` names no built-in map, the server looks for `<name>.mmap` in `maps/` beside `game/`, then in `maps/`
+and `download/maps/` in the save folder. There is one so far, `metastruct` (Garry's Mod's gm_construct_m3, 15 MB):
+
+```sh
+tools/run_server.sh +sv_mapname metastruct
+```
+
+- **The file is not in git and must not get there**: its data comes from Valve's and Metastruct's files. `maps/` and
+  `*.mmap` are git-ignored, and `metastruct.mmap.json` with the credits belongs beside it. The file and the converter that
+  makes it from the BSP are on the private branch `metastruct-map-data` of the Godot version's repository; both versions
+  read the same file.
+- **Clients that lack it** get it from the server before they join (`sv_allowdownload`, `sv_maprate` KB/s for all
+  together; `cl_allowdownload`), into the save folder, checked by SHA-256. When that is not possible, the HUD, the headset and
+  the console say which file is missing and where to put it. Clients from before maps from files are told to update.
+- It needs `libzstd` on both sides (Debian: `libzstd1`; Windows: a `libzstd.dll` or `zstd.dll` next to the game, untested).
+- The format is described at the top of `shared/mapfile.lua`, which also checks every number of a file before
+  anything uses it: a file may come from a stranger's server.
+
+| File | What |
+|---|---|
+| `shared/mapfile.lua` | Finding, reading and checking the file. |
+| `shared/bigmap.lua` | Walls and ground in Jolt, doors, lifts, spawn points; the same on both sides. |
+| `shared/pmove.lua` | Ladders, pools and teleports are part of the predicted movement (`pm.ladders`, `pm.pools`, `pm.gates`; `pm.surface(x, y, z)` is the water's surface there, also on built-in maps). |
+| `server/bigmap.lua` | Sends the file, E on doors, lift rides. |
+| `client/mapfetch.lua` | Gets the file before joining. |
+| `client/bigmap.lua`, `shaders/map*.glsl` | Drawing: what can be seen from each 16 m of the map is in the file, and of that only what is in the view is drawn. The lamps' light is in the file; people and props get the light of the air around the camera, with the nearest lamps as real lights. |
+| `client/lifts.lua` | The panel in a lift, and its sounds. |
+
+Convars: `r_mapstats 1` prints what is drawn, `r_novis 1` ignores what the file says about what can be seen, `r_maplamps` is
+the number of real lamps. In addons, `level.current.big` (client: `CL.level.big`) is set on such a map: the ground
+is not flat, there is no camp, and "above" may be another storey.
+
+Known gaps: colours and patterns instead of the textures; one ladder of the ten cannot be climbed to its top; the map's zones
+are not used; chrome cubes show no reflection there.
+
+Measured on a RTX 4080 SUPER (2026-12-30, simulated headset with an Index's 2 x 2016x2240 pixels, 4x antialiasing): 2.2 ms a
+frame (median; 95 % under 3.8 ms, 144 Hz allows 6.9), 0.03 % of the frames over 6.9 ms on a walk (`dunes`: 0.22 %).
+The server loads the map in 0.24 s and then takes 90 MB (`dunes`: 51 MB); one player's move costs 0.11 ms (`dunes`: 0.013 ms).
+
 ## Addons
 
 Addons are loaded like in Garry's Mod:
@@ -239,6 +284,7 @@ Avatar addons: put models in `game/addons/<addon>/assets/avatars/` and they show
 - `lovr game --test all`: headless tests (byte buffers, JSON, asset credits, level loading and collision, movement,
   net library, TCP/UDP sockets over loopback, the blink weapon's arc and its server side, the VR quick menu's choice
   and the holster zone, the VR hand frame; one alone with `--test blink`, `blink_server`, `quickmenu`, `vrhand`, ...).
+  `--test metastruct` walks all over the real map from a file and is skipped where the file is missing; `bigmap` and `mapsend` use a made-up one.
   CI runs them on Windows (the Linux CI jobs are switched off to save CI minutes).
 - `powershell -File tools\test_mp.ps1 -Seconds 10 -Bots 2 -BotMode 2 -ViewerArgs "+thirdperson 1 +net_graph 2"`:
   starts a server, bots (`cl_bot 1` wanders, `cl_bot 2` aims and shoots) and a viewer, then saves a screenshot of the viewer.

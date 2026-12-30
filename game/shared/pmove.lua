@@ -15,7 +15,7 @@ pm.DUCK_EYE = 0.98
 pm.DUCK_SPEED = 0.4 -- move speed scale while crouched
 pm.STEP = 0.4
 pm.SKIN = 0.005
-pm.FILTER = 'world prop'
+pm.FILTER = 'world prop' -- level.load adds 'clip' (walls for people only) on maps from a file
 
 -- Water: the lake is a disc (pm.water, set by level.load from the level def; nil on waterless maps).
 -- A body in the water gets buoyancy (pm.SWIM.buoy > 1 floats you), jump swims up, duck sinks, and
@@ -23,6 +23,40 @@ pm.FILTER = 'world prop'
 -- prediction agree. Tunables here are not replicated: both sides run the same constants.
 pm.water = nil
 pm.SWIM = { buoy = 1.3, drag = 2.0, up = 3.0, down = 2.2, speed = 0.5 }
+
+-- Maps from a file (shared/bigmap.lua) bring pools (volumes of water), ladders (boxes) and gates (volume -> where it
+-- leads) instead. level.load sets all of them, empty for the other maps.
+pm.pools, pm.ladders, pm.gates = {}, {}, {}
+pm.CLIMB = 3.0 -- m/s on a ladder
+
+-- does a body from y up to y + tall touch this volume?
+local function touches(v, x, y, z, tall, slack)
+  return y < v.Y and y + tall > v.y and v:has(x, math.max(v.y, math.min(v.Y, y)), z, slack)
+end
+
+-- how high the water stands there for a body (or a prop) with its feet at y, or nil: in no water
+function pm.surface(x, y, z, tall)
+  local w = pm.water
+  if w and y < w.level then
+    local dx, dz = x - w.cx, z - w.cz
+    if dx * dx + dz * dz < w.radius * w.radius then return w.level end
+  end
+  local pools = pm.pools
+  if #pools == 0 then return nil end
+  local top
+  for i = 1, #pools do
+    local v = pools[i]
+    if (not top or v.Y > top) and touches(v, x, y, z, tall or 0) then top = v.Y end
+  end
+  if not top then return nil end
+  for _ = 1, 4 do -- pools stand on each other
+    local more = top
+    for i = 1, #pools do if pools[i].Y > more and pools[i]:has(x, top + 0.02, z) then more = pools[i].Y end end
+    if more == top then break end
+    top = more
+  end
+  return top
+end
 
 -- Lifts (the vortex addon): upright cylinders { x, y, z (base center), r, h } that float a body up at about
 -- LIFT.up m/s, swirling it around the axis and drawing it gently inward. Also pure math on shared state: the
@@ -78,6 +112,13 @@ local function cast(world, x, y, z, dx, dy, dz, ducked)
   if not collider then return 1 end
   -- normals of mesh triangles can face either way; make it oppose the motion
   if nx * dx + ny * dy + nz * dz > 0 then nx, ny, nz = -nx, -ny, -nz end
+  -- On the edge of a solid piece the normal may be that of its other face: the top of a wall, or the underside of a
+  -- ladder's rung, while we rise along it, and it would hold us there. The way from the contact to the capsule's axis
+  -- tells: when the normal does not point along it at all, that way is the normal.
+  local ax, ay, az = x + dx * frac - px, y + dy * frac + pm.RADIUS - py, z + dz * frac - pz
+  ay = ay + math.max(0, math.min(2 * half - 2 * pm.RADIUS, -ay))
+  local l = math.sqrt(ax * ax + ay * ay + az * az)
+  if l > 1e-4 and nx * ax + ny * ay + nz * az < 0.1 * l and shape:getType() ~= 'mesh' then nx, ny, nz = ax / l, ay / l, az / l end
   return frac, nx, ny, nz, collider, px, py, pz
 end
 pm.cast = cast
@@ -299,9 +340,51 @@ local function roomMove(world, s, dx, dz, dt, touched)
   s.vx, s.vy, s.vz = vx, vy, vz
 end
 
+local function ladderAt(s)
+  local reach = pm.RADIUS + 0.05
+  for _, b in ipairs(pm.ladders) do
+    if s.y < b.Y and s.y + pm.height(s) > b.y and s.x > b.x - reach and s.x < b.X + reach and s.z > b.z - reach and s.z < b.Z + reach then
+      return b
+    end
+  end
+end
+
+-- on a ladder: forward climbs, or goes down when looking down; jumping lets go. False: walk as usual
+local function climb(world, s, cmd, wx, wz, dt, p, touched)
+  if #pm.ladders == 0 or bit.band(cmd.buttons, proto.IN_JUMP) ~= 0 then return false end
+  local b = ladderAt(s)
+  if not b then return false end
+  local look = math.sin(cmd.pitch or 0)
+  if cmd.pose then look = 2 * (cmd.pose[7] * cmd.pose[4] - cmd.pose[5] * cmd.pose[6]) end -- VR: the pitch is the hand's; look with the head
+  local up = cmd.forward * (look < -0.35 and -1 or 1) * pm.CLIMB
+  if s.onground then
+    local tx, tz = (b.x + b.X) / 2 - s.x, (b.z + b.Z) / 2 - s.z
+    if up <= 0 or wx * tx + wz * tz <= 0 then return false end -- walks past, or steps off
+    s.onground = false
+  end
+  local speed = math.min(p.speed, 1.5)
+  s.vx, s.vy, s.vz = wx * speed, up, wz * speed
+  slideMove(world, s, dt, touched)
+  return true
+end
+
+-- the map's teleports, here so that the client knows as soon as the server. s.warped: it happened in this move
+local function passGates(s)
+  for _, g in ipairs(pm.gates) do
+    if touches(g.volume, s.x, s.y, s.z, pm.height(s), pm.RADIUS) then
+      s.x, s.y, s.z = g.x, g.y, g.z
+      s.vx, s.vy, s.vz = 0, 0, 0
+      s.onground = false
+      s.warped = true
+      return
+    end
+  end
+end
+
 function pm.move(world, s, cmd, dt, p)
   p = p or pm.params
   local touched = {}
+  s.warped = nil
 
   if s.dead then s.ducked = false return touched end
 
@@ -325,18 +408,11 @@ function pm.move(world, s, cmd, dt, p)
   duck(world, s, bit.band(cmd.buttons, proto.IN_DUCK) ~= 0)
   unstick(world, s)
   categorize(world, s)
-  -- water: the fraction of the body under the lake's surface (0 dry, 1 fully under). Feet are s.y
+  -- water: the fraction of the body under its surface (0 dry, 1 fully under). Feet are s.y
   local sub = 0
-  local w = pm.water
-  if w and not s.dead and not s.noclip then
-    local dx, dz = s.x - w.cx, s.z - w.cz
-    if dx * dx + dz * dz < w.radius * w.radius then
-      local h = pm.height(s)
-      if s.y + h <= w.level then sub = 1
-      elseif s.y < w.level then sub = (w.level - s.y) / h
-      end
-    end
-  end
+  local h = pm.height(s)
+  local top = pm.surface(s.x, s.y, s.z, h)
+  if top then sub = math.max(0, math.min(1, (top - s.y) / h)) end
   if cmd.roomx then roomMove(world, s, cmd.roomx, cmd.roomz, dt, touched) end
 
   -- wish direction
@@ -353,6 +429,12 @@ function pm.move(world, s, cmd, dt, p)
 
   local jump = bit.band(cmd.buttons, proto.IN_JUMP) ~= 0
   local duckHeld = bit.band(cmd.buttons, proto.IN_DUCK) ~= 0
+
+  if climb(world, s, cmd, wx, wz, dt, p, touched) then
+    s.jumpheld = jump
+    if #pm.gates > 0 then passGates(s) end
+    return touched
+  end
 
   local lift, ldx, ldz = liftAt(s)
   if duckHeld then lift = nil end -- duck drops you out
@@ -437,6 +519,7 @@ function pm.move(world, s, cmd, dt, p)
     s.vx, s.vy, s.vz = s.vx * k, s.vy * k, s.vz * k
   end
 
+  if #pm.gates > 0 then passGates(s) end
   categorize(world, s)
   return touched
 end

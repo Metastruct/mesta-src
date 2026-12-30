@@ -81,7 +81,7 @@ function worldui.closeAll()
 end
 
 function worldui.anyOpen()
-  for _, s in pairs(worldui.screens) do if s.open and not s.pinned then return true end end
+  for _, s in pairs(worldui.screens) do if s.open and not s.pinned and not s.attached then return true end end
   return false
 end
 

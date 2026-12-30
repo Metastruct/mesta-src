@@ -78,6 +78,7 @@ if SERVER then
 
   -- the campfire's mirror, between the fire and the radio tower, facing the camp
   hook.Add('PropsSpawned', 'mirror', function()
+    if level.current and level.current.big then return end -- a map from a file has no camp
     local x, z = 10.5, 2.5
     local gy = level.groundAt(SV.world, x, z) or 0
     local pr = SV.spawnProp('crate', mirror.entry.size, x, gy + mirror.H / 2 + 0.05, z, {})

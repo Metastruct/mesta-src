@@ -20,6 +20,7 @@ proto.C_VOICE = 4
 proto.C_SETINFO = 5
 proto.C_RCON = 6
 proto.C_NET = 7          -- net library message (shared/net.lua)
+proto.C_MAP = 8          -- before joining: u8 1 + u32 piece (send me that piece of the map file), u8 2 (the map is loaded)
 
 -- server -> client
 proto.S_WELCOME = 101
@@ -34,6 +35,8 @@ proto.S_PRINT = 109
 proto.S_NET = 110        -- net library message
 proto.S_NETSTRINGS = 111 -- u16 count, then (u16 id, str name): network string table entries
 proto.S_WEAPONLIST = 112 -- u16 count, then count x str weapon names, in server weapon id order (ids are 1-based)
+proto.S_MAPINFO = 114    -- before the welcome, only when the map is a file: str name, u32 size, str sha256 (hex), str credits (JSON), u8 may be asked for
+proto.S_MAPDATA = 115    -- u32 piece, then up to 16 KB of the map file (server/bigmap.lua, client/mapfetch.lua)
 proto.S_ADDONMANIFEST = 113 -- u16 count, then count x (str path, u32 size): the server's addon files, for clients to download
 
 -- events

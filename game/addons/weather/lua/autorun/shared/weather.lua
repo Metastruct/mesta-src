@@ -155,12 +155,13 @@ elseif CLIENT then
 
   local groundY, groundWorld
   local function ground()
+    if level.current and level.current.big then return nil end -- a map from a file has no place for the station
     if cl.world ~= groundWorld then groundWorld, groundY = cl.world, cl.world and level.groundAt(cl.world, weather.x, weather.z) end
     return groundY or 0
   end
 
   local function near()
-    if cl.state ~= 'connected' or cl.dead then return false end
+    if cl.state ~= 'connected' or cl.dead or not ground() then return false end
     local mx, _, mz = cl.localPosition()
     if not mx then return false end
     return (mx - weather.x) ^ 2 + (mz - weather.z) ^ 2 < PANEL_DIST * PANEL_DIST
@@ -197,6 +198,7 @@ elseif CLIENT then
   local function drawStation(pass)
     local x, z = weather.x, weather.z
     local y = ground()
+    if not y then return end
     pass:setColor(0.55, 0.57, 0.6)
     pass:cylinder(x, y + MAST / 2, z, 0.035, MAST, math.pi / 2, 1, 0, 0)
     pass:setColor(0.62, 0.64, 0.66)

@@ -14,6 +14,7 @@ local sounds = require 'client.sounds'
 local voice = require 'client.voice'
 local footsteps = require 'client.footsteps'
 local shadows = require 'client.shadows'
+local bigmap = require 'client.bigmap'
 local worldtext = require 'client.worldtext'
 local corpses = require 'client.corpses'
 local playercolor = require 'shared.playercolor'
@@ -37,8 +38,9 @@ function view.init()
   view.models.tree = lovr.graphics.newModel('assets/models/tree.glb')
   cl.events.levelLoaded = function(info)
     corpses.clear() -- death bodies belong to the old map
-    view.levelModel = lovr.graphics.newModel(info.def.model)
-    view.levelTransform = level.rootTransform(info.def)
+    bigmap.load(info) -- a map from a file has no models
+    view.levelModel = info.def.model and lovr.graphics.newModel(info.def.model) or nil
+    view.levelTransform = info.def.model and level.rootTransform(info.def)
     view.treeModel = lovr.graphics.newModel(info.def.trees and info.def.trees.model or 'assets/models/tree.glb')
     view.staticModels = {}
     for _, m in ipairs(info.models or {}) do
@@ -429,10 +431,13 @@ end
 local NOCLIP = { 0, 0, 0, 1 }
 local clipPlane = NOCLIP -- view.drawWorld sets a mirror's plane meanwhile
 
-local function setLighting(pass, skyName)
+-- forMap: for the shaders of a map from a file, which has its own lamps' light in it
+local function setLighting(pass, skyName, forMap)
   local L = sky.lighting(skyName)
+  if not forMap then bigmap.air(L) end
   pass:send('clipPlane', clipPlane)
   local n = math.min(#frameLights, MAX_LIGHTS)
+  while forMap and n > 0 and frameLights[n].inMap do n = n - 1 end -- they come last
   for i = 1, n do
     local l = frameLights[i]
     local p, c = lightPos[i], lightColor[i]
@@ -451,6 +456,11 @@ local function setLighting(pass, skyName)
   pass:send('groundAmbient', { L.groundAmb[1], L.groundAmb[2], L.groundAmb[3], 1 })
   pass:send('fogColor', { L.fog[1], L.fog[2], L.fog[3], L.fog[4] * r_fog:num() })
   shadows.send(pass)
+end
+
+local function setLit(pass, skyName)
+  pass:setShader(view.lit)
+  setLighting(pass, skyName)
 end
 
 -- The lake surface: a thin cylinder at the water level, waves in the fragment shader
@@ -488,8 +498,7 @@ local wasUnder = {}  -- player id -> was in the water last Think
 local dripParts = {} -- { x, y, z, vx, vy, vz, age, life }
 
 hook.Add('Think', 'waterdrip', function()
-  local w = pm.water
-  if not w then return end
+  if not pm.water and #pm.pools == 0 then return end
   local now = lovr.timer.getTime()
   local dt = lovr.timer.getDelta()
   for id in pairs(cl.players) do
@@ -497,8 +506,7 @@ hook.Add('Think', 'waterdrip', function()
     local st = s and #s > 0 and s[#s] or nil
     local under = false
     if st then
-      local dx, dz = st.x - w.cx, st.z - w.cz
-      under = dx * dx + dz * dz < w.radius * w.radius and st.y < w.level
+      under = pm.surface(st.x, st.y, st.z, 0) ~= nil
     end
     if wasUnder[id] and not under then dripUntil[id] = now + DRIP_TIME end
     wasUnder[id] = under
@@ -555,6 +563,7 @@ local function drawCasters(pass)
     for _, t in ipairs(cl.level.trees) do pass:draw(view.treeModel, t[1], t[2], t[3], t[5], t[4], 0, 1, 0) end
   end
   for _, m in ipairs(view.staticModels or {}) do pass:draw(m.model, m.transform) end
+  bigmap.drawCasters(pass)
   for _, l in ipairs(cl.level and cl.level.lights or {}) do
     if l.lamp then pass:cylinder(l.x, (l.ground + l.y) / 2, l.z, 0.06, l.y - l.ground, math.pi / 2, 1, 0, 0) end
   end
@@ -601,6 +610,8 @@ function view.drawWorld(pass, clip, mirrored)
   end
   pass:setColor(1, 1, 1)
   if view.levelModel then pass:draw(view.levelModel, view.levelTransform) end
+  bigmap.draw(pass, function() setLighting(pass, skyName, true) end, function() setLit(pass, skyName) end, mirrored)
+  bigmap.drawPlain(pass)
   pass:setFaceCull('none')
   if cl.level and view.treeModel then
     for _, t in ipairs(cl.level.trees) do pass:draw(view.treeModel, t[1], t[2], t[3], t[5], t[4], 0, 1, 0) end
@@ -640,6 +651,7 @@ function view.drawWorld(pass, clip, mirrored)
   end
   if ents then ents.draw(pass) end
   view.drawWater(pass, skyName)
+  bigmap.drawGlass(pass, function() setLighting(pass, skyName, true) end, function() setLit(pass, skyName) end, mirrored)
   hook.Run('DrawShadowCasters', pass)
   clipPlane = NOCLIP
   -- transparent effects last; they draw with their own shaders, so they skip what is behind the clip plane themselves
@@ -799,18 +811,16 @@ function view.draw(pass, dt)
   -- denser the deeper it is (the tint is drawn after the opaque world, see below)
   view.underwater = false
   view.underwaterAlpha = 0
-  local wdef = pm.water
-  if wdef then
-    local dx, dz = cx - wdef.cx, cz - wdef.cz
-    if dx * dx + dz * dz < wdef.radius * wdef.radius and cy < wdef.level then
-      view.underwater = true
-      view.underwaterAlpha = math.min(0.55, (wdef.level - cy) * 0.6)
-    end
+  local top = pm.surface(cx, cy, cz, 0)
+  if top and cy < top then
+    view.underwater = true
+    view.underwaterAlpha = math.min(0.55, (top - cy) * 0.6)
   end
 
   sky.draw(pass, skyName)
 
   shadows.update(cx, cy, cz, input.yaw, sky.lighting(skyName).sun)
+  bigmap.follow(cx, cy, cz, dt, sky.lighting(skyName))
   gatherLights()
   pass:setShader(view.lit)
   setLighting(pass, skyName)
@@ -839,6 +849,8 @@ function view.draw(pass, dt)
     pass:setColor(1, 1, 1)
     pass:draw(view.levelModel, view.levelTransform)
   end
+  bigmap.draw(pass, function() setLighting(pass, skyName, true) end, function() setLit(pass, skyName) end)
+  bigmap.drawPlain(pass)
   if cl.level and view.treeModel then
     pass:setFaceCull('none')
     for _, t in ipairs(cl.level.trees) do
@@ -1031,8 +1043,9 @@ function view.draw(pass, dt)
   -- networked entities (shared/ents.lua): each entity draws itself here
   if ents then ents.draw(pass) end
   view.drawWater(pass, skyName)
+  bigmap.drawGlass(pass, function() setLighting(pass, skyName, true) end, function() setLit(pass, skyName) end)
 
-  shadows.render(drawCasters)
+  if bigmap.sunny() then shadows.render(drawCasters) else shadows.clear() end
   drawDecals(pass, dt)
   hook.Run('PostDrawOpaque', pass)
   -- underwater: a blue tint over everything while the camera is below the lake's surface

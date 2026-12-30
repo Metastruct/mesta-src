@@ -347,8 +347,18 @@ function hud.draw(pass, w, h, dt)
   ui.begin(pass, w, h)
 
   if cl.state ~= 'connected' then
-    local msg = cl.state == 'connecting' and ('Connecting to ' .. tostring(cl.address) .. '...') or 'Not connected. Open the console (`) and type: connect <host>'
-    ui.text(pass, msg, w / 2, h / 2, 26, 1, 1, 1, 1, 'center', 'middle')
+    local msg = cl.state == 'connecting' and (cl.progress or 'Connecting to ' .. tostring(cl.address) .. '...')
+      or cl.problem or 'Not connected. Open the console (`) and type: connect <host>'
+    -- a problem can be long: break it into lines
+    local line, y = '', h / 2
+    for word in (msg .. ' '):gmatch('(.-) ') do
+      if line ~= '' and ui.textWidth(line .. ' ' .. word, 26) > w * 0.8 then
+        ui.text(pass, line, w / 2, y, 26, 1, 1, 1, 1, 'center', 'middle')
+        line, y = '', y + 32
+      end
+      line = line == '' and word or line .. ' ' .. word
+    end
+    ui.text(pass, line, w / 2, y, 26, 1, 1, 1, 1, 'center', 'middle')
   end
 
   if not drawhud:bool() then if shouldDraw('NetGraph') then drawNetGraph(pass, w, h) end return end
