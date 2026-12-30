@@ -1,6 +1,7 @@
 -- Entry point: dispatches to the server, the client or a headless self test.
 -- Windows: the dedicated server opens its own console window (lib/wincon.lua), unless its output is redirected
 if MESTA_SERVER then require('lib.wincon').open('Mesta server') end
+local crash = require 'lib.crash' -- first: it reports crashes from here on, and the libraries below use it
 -- GMod-style globals available to everything (and to addons / the REPL)
 hook = require 'lib.hook'
 timer = require 'lib.timer'
@@ -31,6 +32,10 @@ do
   os.execute(package.config:sub(1, 1) == '\\' and ('mkdir "' .. dir:gsub('/', '\\') .. '" 2>nul') or ('mkdir -p "' .. dir .. '"'))
   con.openLog(dir .. '/' .. role .. id .. '.console.log')
 end
+crash.ready()
+if crash.active then
+  for i = 1, #arg do if arg[i] == '--crash-test' then require 'lib.crashtest' end end
+end
 local addons = require 'lib.addons'
 con.cmd('credits', function()
   local credits = require 'lib.credits'
@@ -47,4 +52,15 @@ elseif MESTA_SERVER then
 else
   require 'client.main'
   addons.load('client')
+end
+if crash.active then
+  crash.install()
+  timer.Simple(10, crash.install)
+  -- a Lua error that ends the game: a crash while it shuts down should name it
+  local errhand = lovr.errhand
+  function lovr.errhand(message)
+    crash.luaError('the game ends', message)
+    if errhand then return errhand(message) end
+    error(message, 0) -- to LÖVR's own handler
+  end
 end

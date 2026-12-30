@@ -28,3 +28,9 @@ fonts in `game/assets`) are credited one by one in the `.json` file next to each
 | Microsoft Visual C++ runtime | `vcruntime140*.dll`, `msvcp140.dll` in the Windows zip | Microsoft Visual Studio redistributable files |
 
 lua-enet and ENet have no license file in the LÖVR tree. Both are MIT: lua-enet by Leaf Corcoran, ENet by Lee Salzman.
+
+The crash reports (`tools/crash`, `mesta_crash.so`) were written for mesta after the ideas of
+[plugin_crashcapture](https://github.com/blueshank-gh/plugin_crashcapture) by BlueShank (Apache-2.0),
+[gmsv_segfault](https://github.com/python1320/gmsv_segfault) by Python1320 and others (Apache-2.0) and
+[GCrash](https://github.com/Thomasims/GCrash) by Thomasims; no code of theirs is in it. The walk over Lua's stack follows
+LuaJIT (MIT, Mike Pall).
