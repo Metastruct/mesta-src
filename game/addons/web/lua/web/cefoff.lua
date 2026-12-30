@@ -30,6 +30,7 @@ typedef struct cefoff_page_config {
   int32_t fps;
   uint32_t background;
   const char *url;
+  const char *gpu;
 } cefoff_page_config;
 typedef enum cefoff_event_type {
   CEFOFF_READY = 1,
@@ -45,6 +46,7 @@ typedef enum cefoff_event_type {
   CEFOFF_MESSAGE,
   CEFOFF_CONSOLE,
   CEFOFF_FULLSCREEN,
+  CEFOFF_GPU_FAILED,
   CEFOFF_PAGE_CRASHED
 } cefoff_event_type;
 typedef struct cefoff_event {
@@ -82,6 +84,15 @@ typedef struct cefoff_frame_info {
  void cefoff_js(cefoff *c, uint32_t page, const char *code);
  int cefoff_frame(cefoff *c, uint32_t page, cefoff_frame_info *f);
  void cefoff_frame_done(cefoff *c, uint32_t page);
+typedef struct cefoff_gpu_frame_info {
+  int32_t set, image;
+  int32_t width, height, mipmaps;
+  int32_t new_set;
+  int32_t fds[4];
+  uint64_t bytes;
+} cefoff_gpu_frame_info;
+ int cefoff_gpu_frame(cefoff *c, uint32_t page, cefoff_gpu_frame_info *f);
+ void cefoff_gpu_free(cefoff *c, uint32_t page, int set, int image);
  int cefoff_audio(cefoff *c, uint32_t page, float *samples, int max_frames);
  void cefoff_focus(cefoff *c, uint32_t page, int focused);
  void cefoff_mouse_move(cefoff *c, uint32_t page, int x, int y, int mods);
@@ -90,11 +101,12 @@ typedef struct cefoff_frame_info {
  void cefoff_wheel(cefoff *c, uint32_t page, int x, int y, int dx, int dy, int mods);
  void cefoff_key(cefoff *c, uint32_t page, int key, int down, int mods);
  void cefoff_text(cefoff *c, uint32_t page, const char *utf8);
+int close(int fd);
 ]]
 
 local web = {}
 local EVENTS = { 'ready', 'host_gone', 'closed', 'title', 'url', 'loading', 'loaded', 'load_error', 'cursor', 'text_input',
-  'message', 'console', 'fullscreen', 'page_crashed' }
+  'message', 'console', 'fullscreen', 'gpu_failed', 'page_crashed' }
 
 -- names of keys -> Windows virtual key codes (LÖVR's and LÖVE's names)
 web.keys = {
@@ -105,6 +117,8 @@ web.keys = {
 }
 for c in ('abcdefghijklmnopqrstuvwxyz0123456789'):gmatch('.') do web.keys[c] = c:upper():byte() end
 for i = 1, 12 do web.keys['f' .. i] = 111 + i end
+web.GPU_IMAGES = 4 -- in a set, numbered from 0
+function web.close_fd(fd) ffi.C.close(fd) end
 web.SHIFT, web.CTRL, web.ALT, web.REPEAT = 1, 2, 4, 8
 
 local Browser, Page = {}, {}
@@ -113,7 +127,7 @@ Browser.__index, Page.__index = Browser, Page
 function web.start(o)
   local ok, lib = pcall(ffi.load, o.lib or 'cefoff')
   if not ok then return nil, tostring(lib) end
-  if lib.cefoff_version() ~= 1 then return nil, 'libcefoff is of another version than its Lua bindings' end
+  if lib.cefoff_version() ~= 2 then return nil, 'libcefoff is of another version than its Lua bindings' end
   local g, out = ffi.new('cefoff_config'), ffi.new('cefoff *[1]')
   g.size = ffi.sizeof(g)
   g.flags = o.no_sandbox and 1 or 0
@@ -128,10 +142,11 @@ function Browser:open(o)
   g.size = ffi.sizeof(g)
   g.width, g.height, g.fps, g.url = o.width, o.height, o.fps or 0, o.url
   g.background = o.background or 0
-  g.flags = (o.rgba and 1 or 0) + (o.transparent and 2 or 0) + (o.audio and 4 or 0) + (o.file_urls and 8 or 0) + (o.console and 16 or 0)
+  g.flags = (o.rgba and 1 or 0) + (o.transparent and 2 or 0) + (o.audio and 4 or 0) + (o.file_urls and 8 or 0) + (o.console and 16 or 0) + (o.gpu and 32 or 0)
+  g.gpu = o.gpu
   local id = self.lib.cefoff_open(self.c, g)
   if id == 0 then return nil, ffi.string(self.lib.cefoff_error()) end
-  local p = setmetatable({ id = id, browser = self, info = ffi.new('cefoff_frame_info') }, Page)
+  local p = setmetatable({ id = id, browser = self, info = ffi.new('cefoff_frame_info'), gpu_info = ffi.new('cefoff_gpu_frame_info') }, Page)
   self.pages[id] = p
   return p
 end
@@ -163,6 +178,11 @@ function Page:frame()
   local b = self.browser
   if b.c and b.lib.cefoff_frame(b.c, self.id, self.info) == 1 then return self.info end
 end
+-- pages opened with gpu = '<64 hex digits>': nil, or f.set, f.image, f.width, f.height, f.mipmaps, f.new_set, f.fds[0 ... 3], f.bytes
+function Page:gpu_frame()
+  local b = self.browser
+  if b.c and b.lib.cefoff_gpu_frame(b.c, self.id, self.gpu_info) == 1 then return self.gpu_info end
+end
 -- up to max stereo frames into a float[max * 2]; returns how many
 function Page:audio(samples, max)
   local b = self.browser
@@ -178,7 +198,7 @@ local function method(name, convert)
 end
 local function same(...) return ... end
 local function bool(v) return flag(v) end
-for _, name in ipairs { 'frame_done', 'close', 'load', 'resize', 'set_fps', 'back', 'forward', 'reload', 'stop_load', 'zoom', 'js',
+for _, name in ipairs { 'frame_done', 'gpu_free', 'close', 'load', 'resize', 'set_fps', 'back', 'forward', 'reload', 'stop_load', 'zoom', 'js',
   'mouse_leave', 'text' } do method(name, same) end
 method('hide', bool)
 method('focus', bool)
