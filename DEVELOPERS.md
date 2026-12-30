@@ -141,7 +141,7 @@ no copy. Such a list of an original map is made by `tools/gmod_screens.py`; like
 ```lua
 ENT.Width, ENT.Height, ENT.Scale = 240, 56, 0.3   -- inches, and inches per pixel, as in Garry's Mod
 if SERVER then return end
-function ENT:Key() return os.time() end           -- ours: drawn again only when this changes (without it: 30 times a second)
+function ENT:Key() return os.time() end           -- ours: made again only when this changes (without it: 30 times a second)
 function ENT:Draw3D2D(w, h)
   surface.SetDrawColor(12, 14, 18)
   surface.DrawRect(0, 0, w, h)
@@ -155,9 +155,24 @@ friends that there is. Of the 71 screens of Meta Construct, 17 draw a first pict
 `EyePos`, `CreateMaterial`, or pictures from the web. Kinds so far, all written anew: `motd`, `welcome_info_screen`, `clock_digital`,
 `weather`, `addonlist`, `elev` (the lift's panel).
 
-A screen has a picture only while one is near (8 m + 6 x its size), in front of it, and the map's visibility data says that it can be
-seen; it is drawn anew only in view and when its `Key` changes. `r_screens 0` turns them off except the lifts', `r_screens_max` limits
-how many have a picture at a time. They are not lit by the map: like monitors, they shine at the same brightness everywhere.
+Boxes, letters and pictures become one mesh in the screen's plane, which is drawn right into the world: letters come from the font's
+distance fields (`shaders/screen.glsl`), so they stay sharp from close up. The mesh is there only while one is near (8 m + 6 x its
+size), in front of the screen, and the map's visibility data says that it can be seen; it is made anew only in view and when its
+`Key` changes. The layers of a screen cannot fight for the depth: they are drawn in order without writing it, then the whole screen
+writes it once. `r_screens 0` turns the screens off except the lifts', `r_screens_max` limits how many are drawn at a time. They are not
+lit by the map: like monitors, they shine at the same brightness everywhere.
+
+Measured against the way before, a 2048 pixel wide texture with mipmaps (the news page of `motd`, error against a picture made
+at 8 times the resolution, 0-255; RTX 4080 SUPER, both eyes of 2016x2240, 4x antialiasing):
+
+| From | Texture | Mesh, 1 look per pixel | Mesh, 4 looks (used) | GPU, texture / mesh |
+|---|---|---|---|---|
+| 2 m | 13.6 | 8.1 | 8.2 | 83 / 60 us |
+| 8 m | 14.0 | 4.9 | 5.3 | 14 / 12 us |
+| 25 m | 9.7 | 14.1 | 8.7 | 2 / 2 us |
+| 40 m | 11.4 | 14.4 | 10.5 | 1 / 1 us |
+| 7 m, slanted by 70 degrees | 7.1 | 7.4 | 5.6 | 8 / 7 us |
+| 18 m, slanted by 70 degrees | 8.1 | 11.2 | 8.1 | 2 / 3 us |
 
 ## Addons
 

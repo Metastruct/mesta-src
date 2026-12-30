@@ -5,12 +5,13 @@
 --   ENT:MousePos()                  where one points, or -1, -1; ENT:MouseInBox(x, y, w, h); self.targeted
 --   ENT:OnMouseClick(), OnMouseRelease()   with either, one can point at it
 -- and these, which are ours:
---   ENT:Key()          what the picture depends on: it is drawn again only when this changes. Without it, 30 times a second.
+--   ENT:Key()          what the picture depends on: it is made again only when this changes. Without it, 30 times a second.
 --   ENT:GetPlace()     x, y, z, yaw, pitch, for one that moves or belongs to something
 --   ENT.Reach          metres from which one can point at it (default 6)
 --   self.data          the texts from the map's list
--- Each picture is a texture. It exists only while one is near and in front of the screen and the map says that it can be
--- seen from here, and it is drawn anew only while it is in view: a wall full of screens that stand still costs nothing.
+-- A screen is drawn into the world as triangles, its text from the font's distance fields. That list of triangles exists only
+-- while one is near and in front of the screen and the map says that it can be seen from here, and it is made anew only while it
+-- is in view and Key has changed.
 local cl = require 'client.game'
 local net = require 'shared.net'
 local input = require 'client.input'
@@ -19,13 +20,12 @@ local bigmap = require 'client.bigmap'
 local gsurface = require 'client.gsurface'
 local shared = require 'shared.screens'
 
-local screens = { list = {}, stats = { drawn = 0, shown = 0 } }
+local screens = { list = {}, stats = { made = 0, shown = 0 } }
 local view -- set by init (client/view.lua needs this module)
 
 local on = con.var({ name = 'r_screens', default = 1, min = 0, max = 1, flags = { archive = true }, help = 'Draw the screens that hang on a map' })
-local most = con.var({ name = 'r_screens_max', default = 6, min = 1, max = 32, flags = { archive = true },
-  help = 'So many of the nearest screens have a picture at a time' })
-local MAX_PIXELS = 2048
+local most = con.var({ name = 'r_screens_max', default = 12, min = 1, max = 64, flags = { archive = true },
+  help = 'So many of the nearest screens are drawn at a time' })
 local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 
 function screens.init(v) view = v end
@@ -76,9 +76,6 @@ function screens.add(kind, x, y, z, yaw, pitch, data, fields)
   for k, v in pairs(fields or {}) do s[k] = v end
   s.w, s.h = ENT.Width * shared.UNIT, ENT.Height * shared.UNIT
   s.pw, s.ph = ENT.Width / ENT.Scale, ENT.Height / ENT.Scale
-  -- finer than the original, whose letters get sharper when one steps up to them
-  local k = min(2, MAX_PIXELS / max(s.pw, s.ph))
-  s.tw, s.th = max(1, floor(s.pw * k)), max(1, floor(s.ph * k))
   s.range = 8 + 6 * max(s.w, s.h) -- metres; beyond it nobody could read it
   place(s)
   if s.OnMouseClick or s.OnMouseRelease then
@@ -91,8 +88,7 @@ function screens.add(kind, x, y, z, yaw, pitch, data, fields)
 end
 
 local function forget(s)
-  if s.tex then s.pass:release() s.tex:release() end
-  s.tex, s.pass, s.drawnKey = nil, nil, nil
+  s.picture, s.madeKey = nil, nil
 end
 
 function screens.remove(s)
@@ -124,7 +120,7 @@ end)
 hook.Add('ClientDisconnected', 'screens', screens.clear)
 
 ---------------------------------------------------------------------------
--- which of them have a picture
+-- which of them are drawn
 ---------------------------------------------------------------------------
 local near = {}
 hook.Add('Think', 'screens', function()
@@ -149,7 +145,7 @@ hook.Add('Think', 'screens', function()
     end
   end
   for _, s in ipairs(screens.list) do
-    if s.tex and not s.shown and s.distance > s.range * 1.3 then forget(s) end
+    if s.picture and not s.shown and s.distance > s.range * 1.3 then forget(s) end
     if s.ui then
       local open = s.shown and s.distance < (s.Reach or 6) + s.w
       if open and not s.ui.open then worldui.open(s.ui) elseif s.ui.open and not open then worldui.close(s.ui) end
@@ -166,29 +162,18 @@ end)
 ---------------------------------------------------------------------------
 -- drawing
 ---------------------------------------------------------------------------
-local function paint(s)
-  if not s.tex then
-    s.tex = lovr.graphics.newTexture(s.tw, s.th, { format = 'rgba8', mipmaps = true, usage = { 'render', 'sample', 'transfer' }, label = 'screen ' .. s.kind })
-    s.pass = lovr.graphics.newPass({ s.tex, samples = 1, label = 'screen ' .. s.kind })
-  end
-  local p = s.pass
-  p:reset()
-  p:setClear(0, 0, 0, 0)
-  gsurface.begin(p, s.pw, s.ph)
+local function make(s)
+  gsurface.begin(s.pw, s.ph)
   screens.call(s, 'Draw3D2D', s.pw, s.ph)
   if s.broken then
-    gsurface.begin(p, s.pw, s.ph)
-    p:setColor(0.1, 0.1, 0.12)
-    p:plane(s.pw / 2, s.ph / 2, 0, s.pw, s.ph)
-    gsurface.globals.draw.SimpleText(s.kind .. ' does not work', 'Trebuchet24', s.pw / 2, s.ph / 2, { r = 255, g = 90, b = 80, a = 255 }, 1, 1)
+    gsurface.begin(s.pw, s.ph)
+    local G = gsurface.globals
+    G.surface.SetDrawColor(25, 25, 30)
+    G.surface.DrawRect(0, 0, s.pw, s.ph)
+    G.draw.SimpleText(s.kind .. ' does not work', 'Trebuchet24', s.pw / 2, s.ph / 2, G.Color(255, 90, 80), 1, 1)
   end
-  if s.mx and view.vr and view.vr.enabled then -- the laser's spot; the crosshair needs none
-    local k = s.pw * 0.006
-    p:setMaterial()
-    p:setColor(0, 0, 0, 0.8) p:circle(s.mx, s.my, 0, k * 1.5)
-    p:setColor(1, 1, 1) p:circle(s.mx, s.my, 0, k)
-  end
-  return p
+  s.picture = gsurface.finish(s.picture)
+  screens.stats.made = screens.stats.made + 1
 end
 
 -- is any of it in front of the camera?
@@ -197,54 +182,52 @@ local function ahead(s, c)
   return (s.x - c[1]) * d.x + (s.y - c[2]) * d.y + (s.z - c[3]) * d.z > -(s.w + s.h) / 2
 end
 
-local function keyOf(s)
+-- does it have to be made (again)?
+function screens.due(s)
   local key
   if s.broken then key = 'broken'
   elseif s.Key then key = screens.call(s, 'Key')
   else key = floor(lovr.timer.getTime() * 30) end
-  if s.mx and view.vr and view.vr.enabled then return tostring(key) .. floor(s.mx) .. ',' .. floor(s.my) end
-  return key
-end
-
--- does its picture have to be drawn (again)?
-function screens.due(s)
-  local key = keyOf(s)
-  if key == s.drawnKey then return false end
-  s.drawnKey = key
+  if key == s.madeKey then return false end
+  s.madeKey = key
   return true
 end
 
 local sampler
--- Into the world, after its walls. restore: sets the lit shader again. clip: a mirror's plane, whose pass shows the
--- pictures there are and makes none
+-- Into the world, after its walls. restore: sets the lit shader again. clip: a mirror's plane, whose pass shows what there
+-- is and makes nothing
 function screens.draw(pass, restore, clip)
   if #near == 0 then return end
   if not clip then
-    local passes = {}
+    if gsurface.moved() then for _, s in ipairs(screens.list) do s.madeKey = nil end end
     for _, s in ipairs(near) do
-      if ahead(s, view.cam) and screens.due(s) then passes[#passes + 1] = paint(s) end
+      s.ahead = ahead(s, view.cam)
+      if s.ahead and screens.due(s) then make(s) end
     end
-    if #passes > 0 then lovr.graphics.submit(passes) end
-    screens.stats.drawn, screens.stats.shown = screens.stats.drawn + #passes, #near
+    -- a letter that was new to the font may have moved the others
+    if gsurface.moved() then for _, s in ipairs(near) do if s.picture then make(s) end end end
+    screens.stats.shown = #near
   end
   sampler = sampler or lovr.graphics.newSampler({ filter = 'linear', wrap = 'clamp', anisotropy = 8 })
   local x, y, z = pass:getViewPose(1)
   pass:push('state')
-  pass:setShader()
-  pass:setBlendMode('alpha', 'premultiplied')
+  pass:setBlendMode('alpha', 'alphamultiply')
   pass:setFaceCull('none')
   pass:setSampler(sampler)
   for _, s in ipairs(near) do
-    if s.tex and (x - s.x) * s.nx + (y - s.y) * s.ny + (z - s.z) * s.nz > 0
+    if s.picture and (clip or s.ahead) and (x - s.x) * s.nx + (y - s.y) * s.ny + (z - s.z) * s.nz > 0
       and not (clip and s.x * clip[1] + s.y * clip[2] + s.z * clip[3] + clip[4] < 0) then
       -- it fades in rather than popping up
-      local a = min(1, (s.range - s.distance) / (s.range * 0.15))
-      pass:setColor(a, a, a, a)
-      pass:setMaterial(s.tex)
-      pass:plane(mat4(s.pose):scale(s.w, s.h, 1))
+      gsurface.draw(pass, s.picture, s.pose, s.w, min(1, (s.range - s.distance) / (s.range * 0.15)))
+      if s.mx and view.vr and view.vr.enabled and not clip then -- the laser's spot; the crosshair needs none
+        local k = s.w / s.pw
+        for i, r in ipairs({ 0.009, 0.006 }) do
+          pass:setColor(i - 1, i - 1, i - 1, 0.9)
+          pass:circle(mat4(s.pose):translate((s.mx - s.pw / 2) * k, (s.ph / 2 - s.my) * k, 0.001 * i):scale(r * s.w))
+        end
+      end
     end
   end
-  pass:setMaterial()
   pass:setSampler('linear')
   pass:setColor(1, 1, 1)
   restore() -- before the pop: docs/agents-lua.md

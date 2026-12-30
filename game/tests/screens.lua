@@ -1,25 +1,11 @@
 -- Tests of the screens on a map (shared/screens.lua, client/screens.lua, client/gsurface.lua, lua_screens/).
---   screens       reading a list and refusing bad ones, every kind draws, pointing, and drawing again only after a change
+--   screens       reading a list and refusing bad ones, every kind draws, what sticks out is cut off, pointing, and making a
+--                 picture again only after a change
 --   metascreens   those of the real map hang free in front of a wall; skipped where maps/metastruct.* are not
 local json = require 'lib.json'
 local shared = require 'shared.screens'
 
 local M = {}
-
--- a pass that only notes what is asked of it
-local function paper()
-  local p = { calls = {}, texts = {} }
-  return setmetatable(p, { __index = function(_, name)
-    return function(_, ...)
-      p.calls[name] = (p.calls[name] or 0) + 1
-      if name == 'text' then p.texts[#p.texts + 1] = (...) end
-      for i = 1, select('#', ...) do
-        local v = select(i, ...)
-        assert(type(v) ~= 'number' or v == v and math.abs(v) < 1e6, name .. ' got a bad number')
-      end
-    end
-  end })
-end
 
 function M.screens()
   local ok = { kind = 'motd', at = { 1, 2, 3 }, yaw = 90 }
@@ -39,7 +25,16 @@ function M.screens()
 
   -- the client's side, without a window: a font whose letters are all as wide
   local ui = require 'client.ui'
-  local font = { getHeight = function() return 1 end, getWidth = function(_, s) return #s * 0.5 end }
+  local atlas, asked = {}, 0
+  local font = { getHeight = function() return 1 end, getAscent = function() return 0.8 end, getWidth = function(_, s) return #s * 0.5 end,
+    getVertices = function(_, text)
+      local v = {}
+      for i = 1, #text do
+        for k = 0, 3 do v[#v + 1] = { i * 0.5 + k % 2 * 0.4, 0.7 - math.floor(k / 2) * 0.7, k % 2, math.floor(k / 2) } end
+      end
+      asked = asked + 1
+      return v, atlas
+    end }
   local realFont = ui.font
   ui.font = function() return font end
   local screens = require 'client.screens'
@@ -54,6 +49,40 @@ function M.screens()
   -- textures need a graphics card
   G.Material = function(name) return texture(name) == 'circle' and 'circle' or function() return {} end end
 
+  -- boxes, letters and pictures share as few draws as they can, in their order
+  gsurface.begin(100, 50)
+  G.surface.SetDrawColor(255, 255, 255)
+  G.surface.DrawRect(10, 10, 20, 20)
+  G.draw.SimpleText('ab', 'Default', 10, 10)
+  G.surface.DrawRect(0, 0, 5, 5)
+  G.surface.SetMaterial(G.Material('metal'))
+  G.surface.DrawTexturedRect(50, 10, 10, 10)
+  local list = gsurface.finish()
+  assert(#list.runs == 2 and list.count == 30 and list.runs[1].count == 24 and list.runs[2].first == 24)
+  -- what is outside is not there, and what sticks out is cut off
+  gsurface.begin(100, 50)
+  G.surface.DrawRect(200, 0, 10, 10)
+  G.surface.DrawRect(0 / 0, 0, 10, 10)
+  G.surface.DrawRect(-10, -10, 0, 0)
+  assert(gsurface.finish().count == 0)
+  G.draw.NoTexture()
+  gsurface.begin(100, 50)
+  G.surface.DrawPoly({ { x = -50, y = -50 }, { x = 200, y = -50 }, { x = 200, y = 100 }, { x = -50, y = 100 } })
+  G.surface.DrawTexturedRectRotated(95, 45, 30, 30, 30)
+  G.draw.SimpleText(('x'):rep(500), 'DermaLarge', 50, 40)
+  local n, out = gsurface.finish().count, gsurface.corners()
+  assert(n > 20)
+  for i = 0, n - 1 do
+    assert(out[i].x >= 0 and out[i].x <= 100.001 and out[i].y >= 0 and out[i].y <= 50.001, 'something sticks out of the screen')
+  end
+  -- the same text is not laid out twice, until the font moves its letters
+  local before = asked
+  gsurface.begin(100, 50)
+  G.draw.SimpleText('ab', 'Default', 10, 10)
+  assert(asked == before and not gsurface.moved())
+  atlas = {}
+  assert(gsurface.moved() and not gsurface.moved())
+
   local lifts = { { name = 'Here', index = 1 }, { name = 'There', index = 2 } }
   local extra = { elev = { lift = lifts[1], all = lifts, lifts = { going = {}, ask = function(to) lifts.asked = to end } } }
   local count = 0
@@ -63,12 +92,11 @@ function M.screens()
     for _, data in ipairs({ {}, { title = {}, text = 5, news = 'x', links = { 'x', {}, { name = 'A', url = 'b' } } } }) do
       local s = assert(screens.add(kind, 0, 0, 0, 0, 0, data, extra[kind]))
       s.distance = 3
-      local p = paper()
-      gsurface.begin(p, s.pw, s.ph)
+      gsurface.begin(s.pw, s.ph)
       screens.due(s)
       screens.call(s, 'Draw3D2D', s.pw, s.ph)
       assert(not s.broken, s.broken)
-      assert(#p.texts > 0 and s.pw <= 2048 and s.tw <= 2048 and s.th <= 2048, kind)
+      assert(gsurface.finish().count > 50, kind .. ' is nearly empty')
     end
     count = count + 1
   end

@@ -1,17 +1,154 @@
 -- A little of Garry's Mod's 2D drawing (surface, draw, Color, Material, ...) for the files in lua_screens/, so that simple
--- screens written for its lua_screen run here nearly as they are. gsurface.globals is what such a file sees; it draws into
--- the pass gsurface.begin was given. Same units: pixels from the top left, colours 0..255, a text's size is its line's height.
+-- screens written for its lua_screen run here nearly as they are. gsurface.globals is what such a file sees. Same units:
+-- pixels from the top left, colours 0..255, a text's size is its line's height.
 -- Differences: one typeface for all fonts; the few materials here are made by this file, Valve's are not; no EyePos, cam or
 -- render: a file that needs those has to be changed.
+-- Nothing is drawn at once. What is asked for between gsurface.begin and gsurface.finish becomes triangles in a buffer, cut
+-- off at the screen's edge, which gsurface.draw then draws into the world: letters stay sharp from close up (shaders/screen.glsl).
+local ffi = require 'ffi'
 local ui = require 'client.ui'
 local cl = require 'client.game'
 
 local gsurface = {}
-local pass
 
-function gsurface.begin(p, w, h)
-  pass = p
-  ui.begin(p, w, h)
+ffi.cdef 'typedef struct { float x, y, u, v; uint8_t r, g, b, a; float kind; } mesta_screen_vertex;'
+local SIZE = ffi.sizeof('mesta_screen_vertex')
+local PLAIN, LETTER, PICTURE = 0, 1, 2
+local LIMIT = 200000 -- triangles' corners in one screen; what is more is left out
+
+---------------------------------------------------------------------------
+-- triangles
+---------------------------------------------------------------------------
+local blob, out, room = nil, nil, 0 -- used again for every screen
+local count, wide, tall = 0, 0, 0
+local runs -- { material (a texture, the font's material or false), first, count }
+
+local function grow()
+  room = math.max(4096, room * 2)
+  local bigger = lovr.data.newBlob(room * SIZE, 'screens')
+  local to = ffi.cast('mesta_screen_vertex*', bigger:getPointer())
+  if count > 0 then ffi.copy(to, out, count * SIZE) end
+  blob, out = bigger, to
+end
+
+-- plain corners go along with whatever comes before or after them
+local function run(material)
+  local last = runs[#runs]
+  if last and (last.material == material or not material) then return last end
+  if last and not last.material then last.material = material return last end
+  last = { material = material, first = count, count = 0 }
+  runs[#runs + 1] = last
+  return last
+end
+
+-- keeps the part of a convex shape where sign * p[axis] <= limit. A shape: { { x, y, u, v }, ... }
+local function cut(shape, axis, sign, limit)
+  local kept, n = {}, #shape
+  for i = 1, n do
+    local a, b = shape[i], shape[i % n + 1]
+    local da, db = limit - sign * a[axis], limit - sign * b[axis]
+    if da >= 0 then kept[#kept + 1] = a end
+    if da * db < 0 then
+      local t = da / (da - db)
+      local c = {}
+      for k = 1, 4 do c[k] = a[k] + (b[k] - a[k]) * t end
+      kept[#kept + 1] = c
+    end
+  end
+  return kept
+end
+
+local function add(shape, kind, material, r, g, b, a)
+  if a <= 0 then return end
+  local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+  for _, p in ipairs(shape) do
+    x0, y0, x1, y1 = math.min(x0, p[1]), math.min(y0, p[2]), math.max(x1, p[1]), math.max(y1, p[2])
+  end
+  if not (x1 > 0 and y1 > 0 and x0 < wide and y0 < tall) then return end -- not (...): NaN too
+  if x0 < 0 then shape = cut(shape, 1, -1, 0) end
+  if y0 < 0 then shape = cut(shape, 2, -1, 0) end
+  if x1 > wide then shape = cut(shape, 1, 1, wide) end
+  if y1 > tall then shape = cut(shape, 2, 1, tall) end
+  local n = (#shape - 2) * 3
+  if n <= 0 or count + n > LIMIT then return end
+  while count + n > room do grow() end
+  local into = run(material)
+  r, g, b, a = r * 255, g * 255, b * 255, a * 255
+  for i = 2, #shape - 1 do
+    for k = 0, 2 do
+      local p, o = shape[k == 0 and 1 or i + k - 1], out[count]
+      o.x, o.y, o.u, o.v, o.kind = p[1], p[2], p[3], p[4], kind
+      o.r, o.g, o.b, o.a = r, g, b, a
+      count = count + 1
+    end
+  end
+  into.count = into.count + n
+end
+
+-- the letters of a text, for a line whose font is 1 high per pixel. Kept, as most texts stay the same
+local words, kept, atlas = {}, 0, nil
+local function letters(text, across)
+  local id = across .. text
+  local v = words[id]
+  if not v then
+    local material
+    v, material = ui.font():getVertices(text, 0, across, 'top')
+    if material ~= atlas then words, kept, atlas = {}, 0, material end -- the font moved its letters to a larger picture
+    if kept > 500 then words, kept = {}, 0 end
+    words[id], kept = v, kept + 1
+  end
+  return v
+end
+
+-- has the font moved its letters since? Then every screen has to be made anew
+function gsurface.moved()
+  local _, material = ui.font():getVertices('A')
+  if material == atlas then return false end
+  words, kept, atlas = {}, 0, material
+  return true
+end
+
+function gsurface.begin(w, h) count, wide, tall, runs = 0, w, h, {} end
+
+-- list: what this gave for the same screen before, or nil
+function gsurface.finish(list)
+  list = list or {}
+  list.w, list.h, list.runs, list.count = wide, tall, runs, count
+  if count > 0 and lovr.graphics then
+    if not list.buffer or list.room < count then
+      list.room = math.ceil(count * 1.3)
+      list.buffer = lovr.graphics.newBuffer({ { name = 'VertexPosition', type = 'vec2', offset = 0 }, { name = 'VertexUV', type = 'vec2', offset = 8 },
+        { name = 'VertexColor', type = 'un8x4', offset = 16 }, { name = 'Kind', type = 'float', offset = 20 }, stride = SIZE }, list.room)
+    end
+    list.buffer:setData(blob, 0, 0, count * SIZE)
+  end
+  return list
+end
+
+function gsurface.corners() return out end -- for the tests: x, y, u, v, r, g, b, a, kind of each
+
+local shader
+-- pose: the middle of the screen, in a pass whose state is the caller's to put back. width: in metres; a: 0..1
+function gsurface.draw(pass, list, pose, width, a)
+  if not shader then
+    local code = lovr.filesystem.read('shaders/screen.glsl')
+    shader = lovr.graphics.newShader('#define VERTEX\n' .. code, code, { label = 'screen' })
+  end
+  local at = mat4(pose):scale(width / list.w, -width / list.w, 1):translate(-list.w / 2, -list.h / 2, 0)
+  -- all in one plane: the parts cover each other in their order, and only then does the screen hide what is behind it
+  pass:setDepthWrite(false)
+  pass:setShader(shader)
+  pass:setColor(1, 1, 1, a)
+  for _, r in ipairs(list.runs) do
+    if r.material then pass:setMaterial(r.material) else pass:setMaterial() end
+    pass:mesh(list.buffer, at, r.first + 1, r.count)
+  end
+  pass:setMaterial()
+  pass:setShader()
+  pass:setDepthWrite(true)
+  pass:setColorWrite(false)
+  pass:plane(mat4(pose):scale(width, width * list.h / list.w, 1))
+  pass:setColorWrite(true)
 end
 
 ---------------------------------------------------------------------------
@@ -83,14 +220,19 @@ function surface.GetTextSize(text)
   local f = ui.font()
   return f:getWidth(tostring(text)) * size / f:getHeight(), size
 end
-local function put(text, x, y, halign, valign, r, g, b, a)
+local function put(text, x, y, across, down, r, g, b, a)
   local f = ui.font()
-  pass:setFont(f)
-  pass:setColor(r, g, b, a)
-  pass:text(tostring(text), x, y, 0, size / f:getHeight(), 0, 0, 1, 0, 0, halign or 'left', valign or 'top')
+  local k = size / f:getHeight()
+  y = y + (f:getAscent() - down * f:getHeight()) * k -- the letters' line
+  local v = letters(tostring(text), across)
+  for i = 1, #v, 4 do
+    local p, q = v[i], v[i + 3] -- two corners across from each other
+    local x0, y0, x1, y1 = x + p[1] * k, y - p[2] * k, x + q[1] * k, y - q[2] * k
+    add({ { x0, y0, p[3], p[4] }, { x1, y0, q[3], p[4] }, { x1, y1, q[3], q[4] }, { x0, y1, p[3], q[4] } }, LETTER, atlas, r, g, b, a)
+  end
 end
 function surface.DrawText(text)
-  put(text, tx, ty, 'left', 'top', tr, tg, tb, ta)
+  put(text, tx, ty, 'left', 0, tr, tg, tb, ta)
   tx = tx + surface.GetTextSize(text)
 end
 function surface.SetMaterial(m) material = m or false end
@@ -98,8 +240,7 @@ surface.SetTexture = surface.SetMaterial
 surface.GetTextureID = Material
 
 function surface.DrawRect(x, y, w, h)
-  pass:setColor(R, G, B, A)
-  pass:plane(x + w / 2, y + h / 2, 0, w, h)
+  add({ { x, y, 0, 0 }, { x + w, y, 0, 0 }, { x + w, y + h, 0, 0 }, { x, y + h, 0, 0 } }, PLAIN, false, R, G, B, A)
 end
 function surface.DrawOutlinedRect(x, y, w, h, t)
   t = t or 1
@@ -109,26 +250,31 @@ function surface.DrawOutlinedRect(x, y, w, h, t)
   surface.DrawRect(x + w - t, y + t, t, h - 2 * t)
 end
 function surface.DrawLine(x1, y1, x2, y2)
-  pass:setColor(R, G, B, A)
-  pass:line(x1, y1, 0, x2, y2, 0)
+  local dx, dy = x2 - x1, y2 - y1
+  local k = 0.5 / math.max(math.sqrt(dx * dx + dy * dy), 1e-6) -- one pixel wide
+  dx, dy = dx * k, dy * k
+  add({ { x1 - dy, y1 + dx, 0, 0 }, { x2 - dy, y2 + dx, 0, 0 }, { x2 + dy, y2 - dx, 0, 0 }, { x1 + dy, y1 - dx, 0, 0 } }, PLAIN, false, R, G, B, A)
 end
 -- a convex shape: { { x = , y = }, ... }
 function surface.DrawPoly(points)
   local p = {}
-  for _, v in ipairs(points) do p[#p + 1], p[#p + 2], p[#p + 3] = v.x, v.y, 0 end
-  pass:setColor(R, G, B, A)
-  pass:polygon(p)
+  for i, v in ipairs(points) do p[i] = { v.x, v.y, 0, 0 } end
+  add(p, PLAIN, false, R, G, B, A)
 end
 -- x, y: the middle; degrees against the clock
 function surface.DrawTexturedRectRotated(x, y, w, h, degrees)
-  pass:setColor(R, G, B, A)
+  local shape = {}
   if material == 'circle' then
-    pass:circle(mat4(x, y, 0):scale(w / 2, h / 2, 1))
+    for i = 1, 40 do shape[i] = { x + math.cos(i * math.pi / 20) * w / 2, y + math.sin(i * math.pi / 20) * h / 2, 0, 0 } end
+    add(shape, PLAIN, false, R, G, B, A)
     return
   end
-  if material then pass:setMaterial(material()) end
-  pass:plane(x, y, 0, w, -h, -math.rad(degrees or 0), 0, 0, 1)
-  if material then pass:setMaterial() end
+  local c, s = math.cos(math.rad(degrees or 0)), math.sin(math.rad(degrees or 0))
+  for i, p in ipairs({ { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } }) do
+    local px, py = (p[1] - 0.5) * w, (p[2] - 0.5) * h
+    shape[i] = { x + px * c + py * s, y - px * s + py * c, p[1], p[2] }
+  end
+  add(shape, material and PICTURE or PLAIN, material and material(), R, G, B, A)
 end
 function surface.DrawTexturedRect(x, y, w, h) surface.DrawTexturedRectRotated(x + w / 2, y + h / 2, w, h, 0) end
 
@@ -137,7 +283,7 @@ function surface.DrawTexturedRect(x, y, w, h) surface.DrawTexturedRectRotated(x 
 ---------------------------------------------------------------------------
 local draw = {}
 local LEFT, CENTER, RIGHT, TOP, BOTTOM = 0, 1, 2, 3, 4 -- TEXT_ALIGN_*
-local ACROSS, DOWN = { [LEFT] = 'left', [CENTER] = 'center', [RIGHT] = 'right' }, { [TOP] = 'top', [CENTER] = 'middle', [BOTTOM] = 'bottom' }
+local ACROSS, DOWN = { [LEFT] = 'left', [CENTER] = 'center', [RIGHT] = 'right' }, { [TOP] = 0, [CENTER] = 0.5, [BOTTOM] = 1 }
 
 function draw.NoTexture() material = false end
 function draw.SimpleText(text, font, x, y, color, across, down)
