@@ -226,6 +226,8 @@ function M.bigmap()
   refused('too few cells', function(h) h.views.size = { 1, 2, 2 } end)
   refused('a door without a way', function(h) h.movers[1].move = nil end)
   refused('a volume without a box', function(h) h.water[1] = {} end)
+  refused('a door that brings a box', function(h) h.movers[1].box = 'x' end)
+  refused('a door of a lift', function(h) h.movers[1].class = 'lift_door' end)
   refused('text for a number', function(h) h.light = 'x' end)
   os.remove(path)
   os.remove(path .. '.json')
@@ -297,6 +299,12 @@ function M.mapsend()
     end
   end
 
+  -- asking for nothing that exists does not keep the place
+  assert(server.hold(p, true) and server.patient(p), 'time to answer')
+  local till = p.mapWait.till
+  for _ = 1, 100 do server.receive(p, proto.reader(proto.writer(8):u8(1):u32(1e6):tostring())) end
+  assert(p.mapWait.till == till, 'no more time for nothing')
+  p.mapWait, toClient = nil, {}
   assert(server.hold(p, false) and p.refused and said[1]:find(name, 1, true), 'an old client is told')
   -- the server's folder is the client's as well: found there, not sent
   play()
@@ -313,6 +321,13 @@ function M.mapsend()
     if data:byte(1) == proto.S_MAPDATA then return data:sub(1, 50) .. string.char((data:byte(51) + 1) % 256) .. data:sub(52) end
   end)
   assert(not joined and cl.problem and cl.problem:find('whole', 1, true) and not io.open(got), 'a damaged one is not kept')
+  -- one that is too large to be fetched without being asked for
+  local size = proto.writer(4):u32(300 * 1024 * 1024):tostring()
+  play(function(data)
+    if data:byte(1) == proto.S_MAPINFO then return data:sub(1, 3 + #name) .. size .. data:sub(8 + #name) end
+    assert(data:byte(1) ~= proto.S_MAPDATA, 'nothing was asked for')
+  end)
+  assert(not joined and cl.problem and cl.problem:find('too large', 1, true) and cl.problem:find(name .. '.mmap', 1, true), 'too large: ' .. tostring(cl.problem))
   con.get('sv_allowdownload'):set(0)
   play()
   assert(not joined and cl.problem and cl.problem:find(name .. '.mmap', 1, true), 'told what is missing')

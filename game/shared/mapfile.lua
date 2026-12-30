@@ -341,6 +341,8 @@ function Map:check(solidOnly)
   for _, m in ipairs(h.movers) do
     if type(m) ~= 'table' or not nums(m.x, 12) or type(m.class) ~= 'string' or type(m.name) ~= 'string' or not num(m.seconds)
       or type(m.hulls) ~= 'table' or not rotationOk(m.x, 1) then return 'a door' end
+    -- what only shared/bigmap.lua gives its lifts' doors
+    if m.box ~= nil or m.class == 'lift_door' or (m.swing ~= nil and type(m.swing) ~= 'boolean') then return 'a door' end
     if not nums(m.move, 3) then
       if not nums(m.axis, 3) or not num(m.degrees) or m.axis[1] ^ 2 + m.axis[2] ^ 2 + m.axis[3] ^ 2 < 1e-6 then return 'a door that goes nowhere' end
     end

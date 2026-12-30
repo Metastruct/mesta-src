@@ -105,7 +105,7 @@ tools/run_server.sh +sv_mapname metastruct
   makes it from the BSP are on the private branch `metastruct-map-data` of the Godot version's repository; both versions
   read the same file.
 - **Clients that lack it** get it from the server before they join (`sv_allowdownload`, `sv_maprate` KB/s for all
-  together; `cl_allowdownload`), into the save folder, checked by SHA-256. When that is not possible, the HUD, the headset and
+  together; `cl_allowdownload`; up to 256 MB), into the save folder, checked by SHA-256. When that is not possible, the HUD, the headset and
   the console say which file is missing and where to put it. Clients from before maps from files are told to update.
 - It needs `libzstd` on both sides (Debian: `libzstd1`; Windows: a `libzstd.dll` or `zstd.dll` next to the game, untested).
 - The format is described at the top of `shared/mapfile.lua`, which also checks every number of a file before

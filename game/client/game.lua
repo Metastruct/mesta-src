@@ -102,7 +102,13 @@ function cl.loadLevel(name, path, hash)
   cl.level.hash = hash
   if old and old.big then old.big.file:close() end
   cl.world = cl.level.world
-  if cl.events.levelLoaded then cl.events.levelLoaded(cl.level) end
+  if cl.events.levelLoaded then
+    local ok, err = pcall(cl.events.levelLoaded, cl.level)
+    if not ok then -- not half of it: the next try starts anew
+      cl.level, cl.world = nil, nil
+      error(err, 0)
+    end
+  end
 end
 
 ---------------------------------------------------------------------------

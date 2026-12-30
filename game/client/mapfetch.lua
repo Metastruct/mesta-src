@@ -12,6 +12,7 @@ local allow = con.var({ name = 'cl_allowdownload', default = 1, min = 0, max = 1
 local fetch = {}
 local PIECE = 16384 -- server/bigmap.lua
 local AHEAD = 32
+local LARGEST = 256 * 1024 * 1024 -- bytes: nothing larger is fetched without being asked for
 local cl -- client/game.lua
 local job -- { name, size, sha256, credits, path, file, pieces, got, asked, have = {} }
 
@@ -67,10 +68,12 @@ function fetch.info(r)
     local sha, size = mapfile.sha256(path)
     if size == j.size and sha == j.sha256 then return use(path) end
   end
-  if not offered or not allow:bool() then
+  local large = j.size > LARGEST
+  if not offered or not allow:bool() or large then
     local folders = mapfile.folders()
     return giveUp(string.format('You need the map "%s" (%s.mmap, %.0f MB) for this server. %s put the file into %s', j.name, j.name,
-      j.size / 1e6, offered and 'Set cl_allowdownload to 1 to get it from there, or' or 'It does not hand it out:', folders[#folders - 1] or folders[1]))
+      j.size / 1e6, not offered and 'It does not hand it out:' or large and 'That is too large to get it from there:'
+        or 'Set cl_allowdownload to 1 to get it from there, or', folders[#folders - 1] or folders[1]))
   end
   lovr.filesystem.createDirectory(mapfile.DOWNLOADS)
   j.path = lovr.filesystem.getSaveDirectory() .. '/' .. mapfile.DOWNLOADS .. '/' .. j.name .. '.mmap'
@@ -121,7 +124,10 @@ net.Receive('mover', function()
   local which, open, other, part = net.ReadUInt(16), net.ReadBool(), net.ReadBool(), net.ReadFloat()
   local big = cl.level and cl.level.big
   if not big or part ~= part then return end
-  big:setOpen(which, open, other and -1 or 1, part >= 0 and part or nil)
+  local side = other and -1 or 1
+  -- the server's door may have been shut already, and this one not quite: it swings the server's way all the same
+  if big.movers[which] then big.movers[which].side = side end
+  big:setOpen(which, open, side, part >= 0 and part or nil)
   if part < 0 then hook.Run('MoverStarted', which, open) end
 end)
 

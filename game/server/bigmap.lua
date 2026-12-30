@@ -28,6 +28,7 @@ util.AddNetworkString('lift')
 ---------------------------------------------------------------------------
 server.PIECE = 16384
 local QUEUE = 64 -- pieces a client may ask for ahead
+local SLOWEST = 20000 -- bytes per second a client has to manage, or it loses its place
 
 -- after the level is loaded
 function server.init(sv_)
@@ -53,12 +54,12 @@ function server.hold(p, knows)
   end
   sv.send(p, proto.writer(512):u8(proto.S_MAPINFO):str(sv.level.name):u32(offer.size):str(offer.sha256):str(offer.credits)
     :bool(allow:bool()):tostring())
-  p.mapWait = { queue = {}, till = sv.time + 60, last = sv.time + 1800 }
+  p.mapWait = { queue = {}, till = sv.time + 60, asked = 0 }
   return true
 end
 
 -- how long this client may take for the handshake
-function server.patient(p) return p.mapWait ~= nil and sv.time < p.mapWait.till and sv.time < p.mapWait.last end
+function server.patient(p) return p.mapWait ~= nil and sv.time < p.mapWait.till end
 
 -- u8 1, u32 piece: send that one; u8 2: ready. True: it is ready now
 function server.receive(p, r)
@@ -70,8 +71,11 @@ function server.receive(p, r)
     return true
   end
   local piece = r:u32()
-  if what == 1 and allow:bool() and piece * server.PIECE < offer.size and #w.queue < QUEUE then w.queue[#w.queue + 1] = piece end
-  w.till = sv.time + 60
+  if what == 1 and allow:bool() and piece * server.PIECE < offer.size and #w.queue < QUEUE and w.asked * server.PIECE < offer.size then
+    w.queue[#w.queue + 1] = piece
+    w.asked = w.asked + 1 -- each piece once
+    w.till = w.till + server.PIECE / SLOWEST
+  end
   return false
 end
 
@@ -92,6 +96,7 @@ local function sendPieces(dt)
       if #p.mapWait.queue == 0 then table.remove(waiting, i) end
     end
   end
+  for _, p in ipairs(waiting) do p.mapWait.till = p.mapWait.till + dt end -- they wait for us
 end
 
 ---------------------------------------------------------------------------
@@ -219,7 +224,10 @@ local function swap(big, a, b)
     end
     for _, pr in ipairs(sv.props) do
       local x, y, z = pr.collider:getPosition()
-      local fits = bigmap.inLift(from, x, y, z) and (pr.size or 1) <= LARGEST and not pr.heldBy
+      local fits = bigmap.inLift(from, x, y, z) and (pr.size or 1) <= LARGEST
+      local by = pr.heldBy -- goes with who holds it, or is let go when it cannot
+      local comes = by and by.state and bigmap.inLift(from, by.state.x, by.state.y + 0.1, by.state.z)
+      if by and not comes then fits = false end
       for _, w in ipairs(pr.welds) do -- tied to something that stays
         local o = w.a == pr and w.b or w.a
         if not o then fits = false else fits = fits and bigmap.inLift(from, o.collider:getPosition()) end
@@ -229,9 +237,9 @@ local function swap(big, a, b)
           pr.collider:setPosition(x + dx, y + dy, z + dz)
           pr.collider:setAwake(true)
         end
+      elseif comes then moves[#moves + 1] = function() sv.grab.stop(by) end
       end
     end
-    -- what someone in there carries comes along by itself (server/grab.lua holds it where they look)
   end
   for _, go in ipairs(moves) do go() end
 end
