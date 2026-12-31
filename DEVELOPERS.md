@@ -305,7 +305,7 @@ GMod-style libraries:
   `https://raw.githubusercontent.com/Metastruct/mesta-src/main/game/`; the http plugin refuses jsDelivr's `repo@branch` URLs), then the server machine's nginx (TCP 27016) and its own
   web port (27018, `server/http.lua` serves `/addons/` and `/assets/` like nginx does). The radio's songs come this way.
 - Web pages (`game/addons/web`, Linux, its README): `web [url]` hangs a page on a panel in front of you, only for you.
-  Chromium runs in its own process (the cef-offscreen library); without it the command says what is missing. From
+  Chromium runs in its own process (the [cef-offscreen library](https://github.com/Metastruct/lovr-cef-offscreen)); without it the command says what is missing. From
   Lua: `web.open(url)`, `web.close(panel)`, `web.onMessage(panel, text)`. World panels made for it: `worldui.new(name, { attached = true,
   reach = 8, texture = fn })` (covered by walls, pointed at only from nearby, shows a texture); `menus.typeTarget` makes
   the VR keyboard type into something else than the chat.

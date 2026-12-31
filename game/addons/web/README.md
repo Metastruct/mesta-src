@@ -4,10 +4,10 @@
 it. Point with the crosshair, in VR with the right hand's laser; click a text field to type (Escape stops), use the wheel or
 the right stick to scroll. The comment at the top of `lua/autorun/client/web.lua` lists commands, convars and the Lua API.
 
-Linux only so far. It needs the cef-offscreen library (its own repository) next to the engine:
+Linux only so far. It needs the [cef-offscreen library](https://github.com/Metastruct/lovr-cef-offscreen) next to the engine:
 
 ```sh
-cd cef-offscreen
+git clone https://github.com/Metastruct/lovr-cef-offscreen && cd lovr-cef-offscreen
 tools/get_cef.sh && cmake -S . -B build -G Ninja && ninja -C build
 tools/install.sh <mesta>/build/bin/cefoff          # links to CEF; a second argument names another CEF folder
 ```
