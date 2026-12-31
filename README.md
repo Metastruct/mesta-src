@@ -1,6 +1,9 @@
-# mesta
+# mesta on LÖVR
 
-[![Build](https://github.com/Metastruct/mesta-src/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Metastruct/mesta-src/actions/workflows/build.yml)
+> [!IMPORTANT]
+> **This is a proof of concept, not a usable game.** It exists to try out ideas: things are missing, break and change without
+> notice, and nobody supports it. There are two separate implementations of the same idea, which cannot play together:
+> **LÖVR (this repository)** and **[Godot (godot-mesta)](https://github.com/Metastruct/godot-mesta)**.
 
 ![mesta: an eggboy and a cosmic avatar by a bonfire at night in the dunes, under a "mesta" text sign](docs/screenshot.jpg)
 
@@ -22,25 +25,21 @@ map (and in the spawn list) plays music that everyone around it hears.
 It uses a Source-engine-style netcode: a fixed tick, client prediction, interpolation and lag compensation.
 
 This is a ground-up rewrite, on branch `main` of [mesta-src](https://github.com/Metastruct/mesta-src).
-The old code and its history stay on the `dev` branch.
+The old code and its history stay on the [`old`](https://github.com/Metastruct/mesta-src/tree/old) branch.
 
 ## Play (join the public test server)
 
 **Read the warning at the top first: run mesta in a VM or under a separate, restricted Windows user account.**
 
-Download the latest automatic build from the [nightly release](https://github.com/Metastruct/mesta-src/releases/tag/nightly):
+There are no downloads for now; build it from source (below).
 
 **Windows is broken for now**: the latest changes were made and tried on Linux only, so expect the Windows version not to work.
-
-- **Windows**: [mesta-windows.zip](https://github.com/Metastruct/mesta-src/releases/download/nightly/mesta-windows.zip).
-  Unzip it and run `mesta.bat`.
-- **Linux**: there is no download for now; build it from source (below).
 
 It joins `meta3.duckdns.org:27020` on start. Open the console with `` ` `` or F1 and type `name yourname` to set your name,
 `connect host[:port]` to join another server. A Vulkan capable GPU is needed. In a VM that means GPU passthrough or a
 hypervisor with Vulkan support for the guest (Hyper-V, VirtualBox and VMware usually don't offer it); a separate Windows
-user account works on any PC. The Windows zip includes the MSVC runtime and the third-party license texts (`licenses/`).
-The builds are unsigned, so Windows may warn before running them. The nightly release is rebuilt by GitHub Actions when a push to `main` changes the network protocol or the engine, or when started by hand.
+user account works on any PC. GitHub Actions, which would build a Windows
+download (`.github/workflows/build.yml`), is switched off.
 
 ### Linux (build from source)
 
