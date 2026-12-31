@@ -1,6 +1,7 @@
 -- reserve: an activity (a minigame, a duel, a show) reserves the players taking part, so other code can see who is
 -- busy and leave them alone, and everyone sees "in <activity>" on their name tag and the scoreboard. A port of
 -- Metastruct's GMod reserveplayer.lua (srvaddons/minigames): one reservation per player at a time.
+-- license not defined
 --
 -- Server (players are FindMetaTable('Player') objects):
 --   ply:Reserve(name, data) -> true | false, why   name: the activity, 1-32 characters. Fails while the player is

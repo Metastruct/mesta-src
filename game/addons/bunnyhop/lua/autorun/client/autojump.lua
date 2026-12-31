@@ -1,6 +1,7 @@
 -- Holding the jump key jumps again the moment you land: autojump 1. It lets go of the key while you are in the air, so
 -- that every landing counts as a new press. With bunnyhop.lua this is how one gets fast.
 -- A port of Metastruct's fast_addons/client/autojump.lua (Jule, Python1320, Ducky_Canard, notcake, PotcFdk and others).
+-- license not defined
 --
 -- Convars: autojump, autojump_speed. Hook: CanAutojump() - return false where the jump key means something else.
 local con = require 'shared.convar'

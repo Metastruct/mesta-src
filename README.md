@@ -30,11 +30,13 @@ The old code and its history stay on the `dev` branch.
 
 Download the latest automatic build from the [nightly release](https://github.com/Metastruct/mesta-src/releases/tag/nightly):
 
+**Windows is broken for now**: the latest changes were made and tried on Linux only, so expect the Windows version not to work.
+
 - **Windows**: [mesta-windows.zip](https://github.com/Metastruct/mesta-src/releases/download/nightly/mesta-windows.zip).
   Unzip it and run `mesta.bat`.
 - **Linux**: there is no download for now; build it from source (below).
 
-It joins `meta3.duckdns.org:27016` on start. Open the console with `` ` `` or F1 and type `name yourname` to set your name,
+It joins `meta3.duckdns.org:27020` on start. Open the console with `` ` `` or F1 and type `name yourname` to set your name,
 `connect host[:port]` to join another server. A Vulkan capable GPU is needed. In a VM that means GPU passthrough or a
 hypervisor with Vulkan support for the guest (Hyper-V, VirtualBox and VMware usually don't offer it); a separate Windows
 user account works on any PC. The Windows zip includes the MSVC runtime and the third-party license texts (`licenses/`).

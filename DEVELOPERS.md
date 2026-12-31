@@ -61,7 +61,7 @@ powershell -File tools\run_client.ps1 +name yourname
 
 - The server listens on UDP **27016** (`sv_port`). It runs `cfg/server.cfg` if it exists. `+convar value` on the command line sets convars.
 - The client connects to `cl_defaultserver` on start when `cl_autoconnect 1`. The shipped default is the public test server
-  `meta3.duckdns.org:27016`, set in `game/cfg/client_defaults.cfg`. Your own `config.cfg` and `+cl_defaultserver localhost`
+  `meta3.duckdns.org:27020`, set in `game/cfg/client_defaults.cfg`. Your own `config.cfg` and `+cl_defaultserver localhost`
   on the command line override it. Use `connect host[:port]`, `disconnect` and `retry` in the console.
 - Your name: `name yourname` in the console (sent to the server and saved in `config.cfg`), or `+name yourname`.
 - The server reads commands from stdin: `status`, `say`, `kick`, `slay`, `resetprops`, `quit`, `lua <code>`, `= <expr>`, and any convar.

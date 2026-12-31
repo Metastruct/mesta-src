@@ -3,6 +3,7 @@
 Player reservations for activities: a minigame (or a duel, a show, ...) reserves the players taking part, so other code
 can see who is busy and leave them alone, and everyone sees "in <activity>" in orange under their name tag and on the
 scoreboard. A port of Metastruct's GMod `reserveplayer.lua` (srvaddons/minigames): one reservation per player.
+License of the original: not defined.
 
 ## Example
 

@@ -1,6 +1,7 @@
 -- Bunny hopping as on Metastruct: every jump off the ground makes you faster, so hopping without a pause (see
 -- autojump.lua) adds up; looking down while you jump turns speed into height, and then you may also bounce off walls.
 -- A port of Metastruct's fast_addons/bunnyhop.lua (CapsAdmin, Python1320, SpiralP, Jule, Tenrys and others).
+-- license not defined
 --
 -- The rule is in the Move hook, which the server and the client's prediction both run (shared/pmove.lua).
 --

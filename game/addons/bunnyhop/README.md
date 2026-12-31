@@ -19,3 +19,4 @@ Both sides run the rule in the `Move` hook of `shared/pmove.lua`, so it is predi
 Port of Metastruct's `fast_addons/bunnyhop.lua` (CapsAdmin, Python1320, SpiralP, Jule, Tenrys, Datamats and others) and
 `fast_addons/client/autojump.lua` (Jule, Python1320, Ducky_Canard, notcake, PotcFdk and others). Metres instead of
 Source's units (10000 u/s = 190 m/s, 1000 u/s = 19 m/s). The sounds are new (`tools/gen_bhop_sounds.py`, CC0).
+License of the original: not defined.
