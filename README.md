@@ -25,7 +25,7 @@ map (and in the spawn list) plays music that everyone around it hears.
 It uses a Source-engine-style netcode: a fixed tick, client prediction, interpolation and lag compensation.
 
 This is a ground-up rewrite, on branch `main` of [mesta-src](https://github.com/Metastruct/mesta-src).
-The old code and its history stay on the [`old`](https://github.com/Metastruct/mesta-src/tree/old) branch.
+The old code and its history stay on the [`old-pre-ai`](https://github.com/Metastruct/mesta-src/tree/old-pre-ai) branch.
 
 ## Play (join the public test server)
 

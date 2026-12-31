@@ -7,7 +7,7 @@ Back to [AGENTS.md](../AGENTS.md). Full details: [DEVELOPERS.md](../DEVELOPERS.m
 
 - Development is local for now: **don't push to GitHub** (and don't start CI) unless the developer asks. The
   developer's machines share work through git hubs of their own (`agents_local.md` says where).
-- The GitHub repo is [Metastruct/mesta-src](https://github.com/Metastruct/mesta-src); `main` holds this project, `old`
+- The GitHub repo is [Metastruct/mesta-src](https://github.com/Metastruct/mesta-src); `main` holds this project, `old-pre-ai`
   is the previous mesta (unrelated history: don't merge or rebase across it).
 - Commit to `main` with messages that say what changed and why. Never force-push, and never rewrite shared history.
 - Files the developer keeps out of git: `.vscode/`, `ideas.md`, `bugs.md`, `agents_local.md`, `logs/`,
